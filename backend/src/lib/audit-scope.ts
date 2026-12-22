@@ -34,6 +34,10 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   SlaTimer: 'machine clock state — high-frequency sweep writes; SlaExtension/SlaPolicy are audited',
   SlaTimerEvent: 'machine clock state — derived from SlaTimer',
 
+  // Number-series counters: incremented by the system each time a record
+  // number is issued. The record that receives the number is audited.
+  LimsCounter: 'machine counter state — the numbered record itself is audited',
+
   // Superseded by a richer hand-written entry that renders the whole
   // permission set as a before/after diff (user.service.ts, department.service.ts).
   UserPermission: 'covered by the permission-diff entry written in user.service.ts',
@@ -46,7 +50,7 @@ export const EXCLUDED_MODELS: Record<string, string> = {
  * removing the model from this list.
  */
 export const MANUALLY_AUDITED_MODELS = new Set([
-  'Analyte', 'AuditRegister', 'Capa', 'Certification', 'Coa', 'CoaTemplate',
+  'Analyte', 'AuditRegister', 'Capa', 'Certification', 'Coa', 'CoaTemplate', 'LimsFile',
   'ControlLibraryItem', 'Customer', 'Document', 'Equipment', 'HazardLibraryItem',
   'Lab', 'LmsAssessmentAttempt', 'LmsCourse', 'LmsCurriculum', 'LmsEnrollment',
   'LmsTrainingMatrixRule', 'OosInvestigation', 'Product', 'QcMaterial', 'QcResult',
@@ -107,6 +111,11 @@ const MODULE_OVERRIDES: Record<string, AuditModule> = {
   StorageLocation: 'LIMS', Aliquot: 'LIMS', CustodyEvent: 'LIMS', Result: 'LIMS',
   Worklist: 'LIMS', OosInvestigation: 'LIMS', Product: 'LIMS', Analyte: 'LIMS',
   UnitOfMeasure: 'LIMS', SamplingPoint: 'LIMS', Customer: 'LIMS', Supplier: 'LIMS',
+  Batch: 'LIMS', BatchComponent: 'LIMS',
+  ResultRevision: 'LIMS', StabilityExcursion: 'LIMS', EquipmentLog: 'LIMS', MonitoringPoint: 'LIMS', MonitoringResult: 'LIMS', MediaFill: 'LIMS', CalcFormula: 'LIMS', LimsFile: 'LIMS', BatchRelease: 'LIMS', RetainedSample: 'LIMS', RetainedWithdrawal: 'LIMS',
+  Reagent: 'LIMS', ReferenceStandard: 'LIMS', StandardIssuance: 'LIMS', WorkingStandard: 'LIMS',
+  Solution: 'LIMS', SolutionRecipe: 'LIMS', SolutionReagent: 'LIMS', LabColumn: 'LIMS',
+  LabColumnMethod: 'LIMS', LabColumnEvent: 'LIMS', AnalystAuthorisation: 'LIMS',
   HazardLibraryItem: 'QMS', ControlLibraryItem: 'QMS',
 };
 

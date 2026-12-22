@@ -402,7 +402,8 @@ export const update = async (id: string, input: UpdateUserInput) => {
 export const resetPassword = async (id: string, { password }: ResetPasswordInput) => {
   const user = await getById(id);
   const passwordHash = await hashPassword(password);
-  await prisma.user.update({ where: { id }, data: { passwordHash } });
+  // An administrator's reset also clears a lock, which is how a locked-out user gets back in.
+  await prisma.user.update({ where: { id }, data: { passwordHash, passwordChangedAt: new Date(), failedLoginCount: 0, lockedUntil: null } });
   // The automatic interceptor redacts credential fields, so a password reset
   // would otherwise leave no trace at all. The fact of the change is recorded;
   // neither the old nor the new value ever is.

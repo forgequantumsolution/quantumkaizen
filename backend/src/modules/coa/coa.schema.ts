@@ -26,14 +26,15 @@ export const GenerateCoaSchema = z.object({
   conclusion: z.string().optional().nullable(),
 });
 export const IssueCoaSchema = z.object({
-  credential: z.string().optional(),
+  credential: z.string().optional().nullable(), // required
+  reason: z.string().optional().nullable(), // required, at least 10 characters
   // Release despite unresolved unacceptable risk on the batch, its product or
   // its supplier. Requires `risk.override_gate`; the reason is written to the
   // trail against the CoA and stays with the record (EU GMP Annex 16).
   riskGateOverride: z.boolean().optional(),
   riskOverrideReason: z.string().max(1000).optional().nullable(),
 });
-export const RevokeCoaSchema = z.object({ reason: z.string().optional().nullable(), credential: z.string().optional() });
+export const RevokeCoaSchema = z.object({ reason: z.string().optional().nullable(), credential: z.string().optional().nullable() }); // both required
 
 export type ListTemplateQuery = z.infer<typeof ListTemplateQuerySchema>;
 export type CoaTemplateUpsertInput = z.infer<typeof CoaTemplateUpsertSchema>;

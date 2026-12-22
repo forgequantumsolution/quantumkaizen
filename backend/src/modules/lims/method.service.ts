@@ -1,13 +1,21 @@
 /** LIMS — Test Methods (analytical methods referenced by spec parameters + tests). */
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
-import { NotFound } from '../../lib/httpError';
+import { BadRequest, NotFound } from '../../lib/httpError';
 import { writeTrail } from '../audit/compliance.service';
 import type { ListMethodQuery, MethodUpsertInput } from './method.schema';
 
 const nextCode = async (): Promise<string> => {
   const count = await prisma.testMethod.count();
   return `MTH-${String(count + 1).padStart(3, '0')}`;
+};
+
+const day = (v?: string | null): Date | null | undefined => {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) throw BadRequest('Date is not valid');
+  return d;
 };
 
 const serialize = (m: Prisma.TestMethodGetPayload<object>) => ({
@@ -21,6 +29,9 @@ const serialize = (m: Prisma.TestMethodGetPayload<object>) => ({
   default_unit: m.defaultUnit,
   price: m.price,
   is_active: m.isActive,
+  status: m.status, version: m.version, pharmacopoeia_ref: m.pharmacopoeiaRef,
+  validation_status: m.validationStatus, validated_on: m.validatedOn, valid_until: m.validUntil,
+  validation_expired: !!m.validUntil && m.validUntil < new Date(),
   created_at: m.createdAt,
   updated_at: m.updatedAt,
 });
@@ -63,6 +74,8 @@ export const createMethod = async (input: MethodUpsertInput, userId?: string) =>
       defaultUnit: input.default_unit ?? null,
       price: input.price ?? null,
       isActive: input.is_active ?? true,
+      status: input.status ?? 'APPROVED', version: input.version ?? 1, pharmacopoeiaRef: input.pharmacopoeia_ref ?? null,
+      validationStatus: input.validation_status ?? null, validatedOn: day(input.validated_on) ?? null, validUntil: day(input.valid_until) ?? null,
       createdById: userId ?? null,
     },
   });
@@ -83,6 +96,11 @@ export const updateMethod = async (id: string, input: MethodUpsertInput, userId?
       defaultUnit: input.default_unit ?? null,
       price: input.price ?? null,
       isActive: input.is_active ?? existing.isActive,
+      status: input.status ?? existing.status, version: input.version ?? existing.version,
+      pharmacopoeiaRef: input.pharmacopoeia_ref !== undefined ? input.pharmacopoeia_ref : existing.pharmacopoeiaRef,
+      validationStatus: input.validation_status !== undefined ? input.validation_status : existing.validationStatus,
+      validatedOn: input.validated_on !== undefined ? day(input.validated_on) ?? null : existing.validatedOn,
+      validUntil: input.valid_until !== undefined ? day(input.valid_until) ?? null : existing.validUntil,
     },
   });
   await writeTrail({ entityType: 'TestMethod', entityId: id, action: 'UPDATE' }, userId);

@@ -7,6 +7,9 @@ import { Prisma, type CustodyAction, type SampleStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, NotFound } from '../../lib/httpError';
 import { writeTrail } from '../audit/compliance.service';
+import { nextNumber, refuse } from '../../lib/lims-kit';
+import { markBatchUnderTest, resolveBatchForSample } from '../batch/batch.service';
+import type { ReceiveSampleInput } from './sample.schema';
 import type {
   AddAliquotInput,
   AddCustodyInput,
@@ -56,10 +59,9 @@ export const deleteStorage = async (id: string, userId?: string) => {
 
 // ─── Samples ────────────────────────────────────────────────────────────────
 
-const nextSampleNumber = async (year: number) => {
-  const count = await prisma.sample.count({ where: { sampleNumber: { startsWith: `SMP-${year}-` } } });
-  return `SMP-${year}-${String(count + 1).padStart(4, '0')}`;
-};
+// `year` is kept for the callers; the series is always the current year's.
+const nextSampleNumber = (_year: number) =>
+  nextNumber('SMP', { perYear: true, existing: async (p) => (await prisma.sample.findMany({ where: { sampleNumber: { startsWith: p } }, select: { sampleNumber: true } })).map((s) => s.sampleNumber) });
 
 type SampleRow = Prisma.SampleGetPayload<{ include: { custodyEvents: true; aliquots: true } }>;
 
@@ -72,10 +74,14 @@ const storageNames = async (ids: (string | null)[]) => {
 const serializeSample = async (s: SampleRow, full = false) => {
   const base = {
     id: s.id, sample_number: s.sampleNumber, barcode: s.barcode, product_name: s.productName, product_id: s.productId,
-    batch_no: s.batchNo, sample_type: s.sampleType, source_site: s.sourceSite, specification_id: s.specificationId,
+    batch_no: s.batchNo, batch_id: s.batchId, sample_type: s.sampleType, source_site: s.sourceSite, specification_id: s.specificationId,
     quantity: s.quantity, unit: s.unit, collected_at: s.collectedAt, received_at: s.receivedAt,
     status: s.status, lab_id: s.labId, current_location_id: s.currentLocationId, priority: s.priority,
     customer_id: s.customerId, supplier_id: s.supplierId, sampling_point_id: s.samplingPointId,
+    ar_number: s.arNumber, due_at: s.dueAt, disposition: s.disposition,
+    receipt_status: s.receiptStatus, receipt_at: s.receiptAt, receipt_remarks: s.receiptRemarks, receipt_temp_c: s.receiptTempC,
+    receipt_checklist: s.receiptChecklist ?? null,
+    sampling_plan: s.samplingPlan, containers_total: s.containersTotal, containers_sampled: s.containersSampled,
     remarks: s.remarks, aliquot_count: s.aliquots.length, created_at: s.createdAt, updated_at: s.updatedAt,
   };
   if (!full) return base;
@@ -116,6 +122,7 @@ export const listSamples = async (q: ListSampleQuery) => {
     { barcode: { contains: q.search, mode: 'insensitive' } },
     { productName: { contains: q.search, mode: 'insensitive' } },
     { batchNo: { contains: q.search, mode: 'insensitive' } },
+    { arNumber: { contains: q.search, mode: 'insensitive' } },
   ];
   const [total, rows] = await Promise.all([
     prisma.sample.count({ where }),
@@ -133,6 +140,85 @@ const getRow = async (id: string): Promise<SampleRow> => {
 
 export const getSample = async (id: string) => serializeSample(await getRow(id), true);
 
+// ── A.R. number, sampling plan, due date ─────────────────────────────────────
+/** RM / PM / IP / FP / ST / GN: the middle part of the analytical reference number. */
+const arTypeCode = (materialType?: string | null, sampleType?: string | null): string => {
+  if (materialType === 'RM' || materialType === 'PM' || materialType === 'FP') return materialType;
+  if (materialType === 'IPC') return 'IP';
+  const t = (sampleType ?? '').toLowerCase();
+  if (t.includes('raw')) return 'RM';
+  if (t.includes('pack')) return 'PM';
+  if (t.includes('process')) return 'IP';
+  if (t.includes('finish')) return 'FP';
+  if (t.includes('stab')) return 'ST';
+  return 'GN';
+};
+
+/**
+ * Containers to sample out of `total` received.
+ *  ROOT_N_PLUS_1  √n + 1, rounded up (the usual plan for raw-material containers)
+ *  ALL            every container
+ *  FIXED          the number given
+ */
+export const containersToSample = (plan?: string | null, total?: number | null, fixed?: number | null): number | null => {
+  if (!plan) return fixed ?? null;
+  if (!total) throw refuse('CONTAINERS_REQUIRED', 'Enter how many containers were received to apply the sampling plan.');
+  if (plan === 'ALL') return total;
+  if (plan === 'FIXED') {
+    if (!fixed) throw refuse('CONTAINERS_SAMPLED_REQUIRED', 'Enter how many containers are sampled.');
+    if (fixed > total) throw refuse('CONTAINERS_SAMPLED_TOO_MANY', 'Containers sampled cannot exceed containers received.');
+    return fixed;
+  }
+  return Math.min(total, Math.ceil(Math.sqrt(total)) + 1);
+};
+
+/** Turnaround by priority, in days from receipt. */
+const TURNAROUND_DAYS: Record<string, number> = { urgent: 2, high: 4, normal: 7, low: 10 };
+const dueDate = (priority: string | null | undefined, from: Date): Date =>
+  new Date(from.getTime() + (TURNAROUND_DAYS[(priority ?? 'normal').toLowerCase()] ?? 7) * 86_400_000);
+
+// ── Receipt in QC ────────────────────────────────────────────────────────────
+export const RECEIPT_CHECKS: Array<[string, string]> = [
+  ['container', 'Container intact, no damage or leakage'],
+  ['seal', 'Seal / tamper-evident closure intact'],
+  ['label', 'Label legible and matches the request (name, batch, quantity)'],
+  ['quantity', 'Quantity sufficient for full testing and a reserve'],
+  ['storage', 'Received within the required storage condition'],
+  ['documents', 'Sampling record / request received with the sample'],
+];
+
+/**
+ * Receipt of a sample in QC. Accepting needs every check to pass; accepting with
+ * remarks or rejecting needs the remarks. A rejected sample cannot be tested.
+ */
+export const receiveSample = async (id: string, input: ReceiveSampleInput, userId?: string) => {
+  const s = await getRow(id);
+  if (s.receiptStatus) throw refuse('ALREADY_RECEIVED', `Receipt is already recorded (${s.receiptStatus.toLowerCase().replace(/_/g, ' ')}).`);
+  if (s.status !== 'REGISTERED') throw refuse('SAMPLE_NOT_AT_RECEIPT', 'Receipt can only be recorded before testing starts.');
+  const answers = new Map(input.checklist.map((c) => [c.key, c.ok]));
+  const checklist = RECEIPT_CHECKS.map(([key, label]) => {
+    if (!answers.has(key)) throw refuse('CHECKLIST_INCOMPLETE', `Answer the check: ${label}.`);
+    return { key, label, ok: answers.get(key)! };
+  });
+  const failed = checklist.filter((c) => !c.ok);
+  const remarks = (input.remarks ?? '').trim();
+  if (input.decision === 'ACCEPTED' && failed.length) throw refuse('CHECKS_FAILED', `${failed.length} check${failed.length === 1 ? '' : 's'} failed. Accept with remarks or reject the sample.`);
+  if (input.decision !== 'ACCEPTED' && remarks.length < 10) throw refuse('REMARKS_REQUIRED', 'Give remarks of at least 10 characters.');
+  const rejected = input.decision === 'REJECTED';
+  const now = new Date();
+  await prisma.sample.update({
+    where: { id },
+    data: {
+      receiptStatus: input.decision, receiptChecklist: checklist, receiptRemarks: remarks || null, receiptTempC: input.temperature_c ?? null,
+      receiptById: userId ?? null, receiptAt: now, receivedAt: s.receivedAt ?? now,
+      ...(rejected ? { status: 'CANCELLED' as SampleStatus } : {}),
+      custodyEvents: { create: { action: 'RECEIVED', toLocationId: s.currentLocationId, handledById: userId ?? null, remarks: `Receipt in QC: ${input.decision.toLowerCase().replace(/_/g, ' ')}${remarks ? ` — ${remarks}` : ''}` } },
+    },
+  });
+  await writeTrail({ entityType: 'Sample', entityId: id, action: 'TRANSITION', field: 'receiptStatus', newValue: input.decision, reason: remarks || undefined }, userId);
+  return getSample(id);
+};
+
 export const registerSample = async (input: RegisterSampleInput, userId?: string) => {
   const year = new Date().getFullYear();
   const sampleNumber = await nextSampleNumber(year);
@@ -142,16 +228,26 @@ export const registerSample = async (input: RegisterSampleInput, userId?: string
     ? await prisma.product.findFirst({ where: { id: input.product_id, isDeleted: false }, select: { name: true } })
     : null;
   if (input.product_id && !product) throw BadRequest('Linked product not found');
+  const batch = input.batch_id ? await resolveBatchForSample(input.batch_id, input.product_id, input.sample_type) : null;
+  const typeRow = input.product_id ? await prisma.product.findUnique({ where: { id: input.product_id }, select: { materialType: true } }) : null;
+  const arNumber = await nextNumber(`AR/${arTypeCode(typeRow?.materialType, input.sample_type)}`, { perYear: true, sep: '/' });
+  const containersSampled = containersToSample(input.sampling_plan, input.containers_total, input.containers_sampled);
   const created = await prisma.sample.create({
     data: {
       sampleNumber,
+      arNumber,
+      samplingPlan: input.sampling_plan ?? null,
+      containersTotal: input.containers_total ?? null,
+      containersSampled,
+      dueAt: dueDate(input.priority, input.received_at ? new Date(input.received_at) : new Date()),
       barcode: sampleNumber,
       productName: product?.name ?? input.product_name,
       productId: input.product_id ?? null,
       customerId: input.customer_id ?? null,
       supplierId: input.supplier_id ?? null,
       samplingPointId: input.sampling_point_id ?? null,
-      batchNo: input.batch_no ?? null,
+      batchId: batch?.id ?? null,
+      batchNo: batch?.batchNo ?? input.batch_no ?? null,
       sampleType: input.sample_type ?? null,
       sourceSite: input.source_site ?? null,
       specificationId: input.specification_id ?? null,
@@ -174,6 +270,7 @@ export const registerSample = async (input: RegisterSampleInput, userId?: string
       },
     },
   });
+  if (batch) await markBatchUnderTest(batch.id);
   await writeTrail({ entityType: 'Sample', entityId: created.id, action: 'CREATE', newValue: sampleNumber }, userId);
   return getSample(created.id);
 };

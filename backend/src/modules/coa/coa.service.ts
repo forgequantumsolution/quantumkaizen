@@ -7,9 +7,10 @@ import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, NotFound } from '../../lib/httpError';
-import { writeTrail, recordSignature } from '../audit/compliance.service';
+import { writeTrail } from '../audit/compliance.service';
 import type { CoaTemplateUpsertInput, GenerateCoaInput, IssueCoaInput, RevokeCoaInput, ListCoaQuery, ListTemplateQuery } from './coa.schema';
 import { assertReleasable } from '../risk/risk-gate.service';
+import { assertOtherPerson, commitSignature, nextNumber, refuse, verifySigner } from '../../lib/lims-kit';
 
 // ── templates ─────────────────────────────────────────────────────────────────
 const nextTemplateCode = async () => `COAT-${String((await prisma.coaTemplate.count()) + 1).padStart(3, '0')}`;
@@ -45,7 +46,7 @@ export const deleteTemplate = async (id: string, userId?: string) => {
 };
 
 // ── certificates ────────────────────────────────────────────────────────────
-const nextCoaNumber = async () => `COA-${new Date().getFullYear()}-${String((await prisma.coa.count()) + 1).padStart(4, '0')}`;
+const nextCoaNumber = () => nextNumber('COA', { perYear: true, existing: async (p) => (await prisma.coa.findMany({ where: { coaNumber: { startsWith: p } }, select: { coaNumber: true } })).map((c) => c.coaNumber) });
 
 const serializeCoa = (c: Prisma.CoaGetPayload<object>, withResults = false) => ({
   id: c.id, coa_number: c.coaNumber, sample_id: c.sampleId, product_name: c.productName, batch_no: c.batchNo,
@@ -55,16 +56,35 @@ const serializeCoa = (c: Prisma.CoaGetPayload<object>, withResults = false) => (
   ...(withResults ? { results: c.resultsJson ? JSON.parse(c.resultsJson) : [] } : {}),
 });
 
+const loadSampleForCoa = (sampleId: string) => prisma.sample.findFirst({
+  where: { id: sampleId, isDeleted: false },
+  include: {
+    oosInvestigations: { where: { status: { not: 'CLOSED' } }, select: { code: true } },
+    sampleTests: { where: { status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'asc' }, include: { testDefinition: { include: { method: true } }, results: { include: { specLine: true }, orderBy: { createdAt: 'asc' } } } },
+  },
+});
+type CoaSample = NonNullable<Awaited<ReturnType<typeof loadSampleForCoa>>>;
+
+/** What the certificate prints: values, limits and method wording, frozen together. */
+const snapshotOf = (sample: CoaSample) => sample.sampleTests.map((t) => ({
+    test_name: t.testName, status: t.status, review_status: t.reviewStatus, overall_result: t.overallResult,
+    // method and limit wording are frozen with the values, so a later master-data edit cannot change an issued certificate
+    method_code: t.testDefinition?.method?.code ?? null, method_ref: t.testDefinition?.method?.sopRef ?? t.testDefinition?.method?.name ?? null,
+    results: t.results.map((r) => ({
+      analyte_name: r.analyteName, value: r.numericValue ?? r.textValue, unit: r.unit, evaluation: r.evaluation, min_value: r.minValue, max_value: r.maxValue,
+      decimals: r.decimals ?? r.specLine?.decimals ?? null, text_criteria: r.specLine?.textCriteria ?? null,
+    })),
+}));
+
 /** Snapshot a sample's tests + results into a DRAFT certificate. */
 export const generateCoa = async (input: GenerateCoaInput, userId?: string) => {
-  const sample = await prisma.sample.findFirst({ where: { id: input.sample_id, isDeleted: false }, include: { sampleTests: { include: { results: true } } } });
+  const sample = await loadSampleForCoa(input.sample_id);
   if (!sample) throw NotFound('Sample not found');
   if (!sample.sampleTests.length) throw BadRequest('Sample has no tests to certify');
+  const open = await prisma.coa.findFirst({ where: { sampleId: sample.id, isDeleted: false, status: { in: ['DRAFT', 'ISSUED'] } }, select: { coaNumber: true, status: true } });
+  if (open) throw refuse('COA_EXISTS', `Certificate ${open.coaNumber} (${open.status.toLowerCase()}) already exists for this sample. Revoke it before generating another.`);
 
-  const snapshot = sample.sampleTests.map((t) => ({
-    test_name: t.testName, status: t.status, review_status: t.reviewStatus, overall_result: t.overallResult,
-    results: t.results.map((r) => ({ analyte_name: r.analyteName, value: r.numericValue ?? r.textValue, unit: r.unit, evaluation: r.evaluation, min_value: r.minValue, max_value: r.maxValue })),
-  }));
+  const snapshot = snapshotOf(sample);
   const coaNumber = await nextCoaNumber();
   const c = await prisma.coa.create({
     data: {
@@ -107,6 +127,16 @@ export const issueCoa = async (id: string, input: IssueCoaInput, userId?: string
   if (!c) throw NotFound('Certificate not found');
   if (c.status !== 'DRAFT') throw BadRequest('Only draft certificates can be issued');
 
+  // Release gates. A certificate states what approved records say, so every test
+  // must be reviewed, no investigation may be open, and the person issuing it
+  // must not be the person who prepared it.
+  const tested = c.sampleId ? await loadSampleForCoa(c.sampleId) : null;
+  if (!tested || !tested.sampleTests.length) throw refuse('COA_NO_TESTS', 'There are no tests behind this certificate.');
+  const unreviewed = tested.sampleTests.filter((t) => t.reviewStatus !== 'APPROVED');
+  if (unreviewed.length) throw refuse('COA_TESTS_NOT_REVIEWED', `${unreviewed.length} test${unreviewed.length === 1 ? ' is' : 's are'} not yet reviewed and approved: ${unreviewed.slice(0, 5).map((t) => t.testName).join(', ')}${unreviewed.length > 5 ? '…' : ''}.`);
+  if (tested.oosInvestigations.length) throw refuse('COA_INVESTIGATION_OPEN', `Investigation ${tested.oosInvestigations.map((o) => o.code).join(', ')} is still open.`);
+  assertOtherPerson(userId, [c.createdById], 'COA_SAME_PERSON', 'The certificate must be issued by a different person from the one who prepared it.');
+
   // Certifying a batch whose product-quality risk is unresolved is the exact
   // failure mode ICH Q9 exists to prevent and EU GMP Annex 16 asks the QP to
   // confirm has not happened. Checked before the signature so a refused
@@ -125,9 +155,11 @@ export const issueCoa = async (id: string, input: IssueCoaInput, userId?: string
     { overridden: input.riskGateOverride, overrideReason: input.riskOverrideReason, userId },
   );
 
-  if (input.credential) await recordSignature({ entity_type: 'Coa', entity_id: id, meaning: 'CoA issued', credential: input.credential }, userId);
+  const signer = await verifySigner({ credential: input.credential, reason: input.reason }, userId);
   const token = randomUUID().replace(/-/g, '');
-  const u = await prisma.coa.update({ where: { id }, data: { status: 'ISSUED', verifyToken: token, issuedById: userId ?? null, issuedAt: new Date() } });
+  // The content is frozen now, from the approved results, not from when the draft was made.
+  const u = await prisma.coa.update({ where: { id }, data: { status: 'ISSUED', verifyToken: token, issuedById: signer.userId, issuedAt: new Date(), resultsJson: JSON.stringify(snapshotOf(tested)) } });
+  await commitSignature({ entityType: 'Coa', entityId: id, meaning: 'CoA issued', reason: input.reason }, signer);
   await writeTrail({ entityType: 'Coa', entityId: id, action: 'SIGN', field: 'status', newValue: 'ISSUED' }, userId);
   return serializeCoa(u, true);
 };
@@ -136,8 +168,9 @@ export const revokeCoa = async (id: string, input: RevokeCoaInput, userId?: stri
   const c = await prisma.coa.findFirst({ where: { id, isDeleted: false } });
   if (!c) throw NotFound('Certificate not found');
   if (c.status !== 'ISSUED') throw BadRequest('Only issued certificates can be revoked');
-  if (input.credential) await recordSignature({ entity_type: 'Coa', entity_id: id, meaning: 'CoA revoked', credential: input.credential }, userId);
-  const u = await prisma.coa.update({ where: { id }, data: { status: 'REVOKED', revokedById: userId ?? null, revokedAt: new Date() } });
+  const signer = await verifySigner({ credential: input.credential, reason: input.reason }, userId);
+  const u = await prisma.coa.update({ where: { id }, data: { status: 'REVOKED', revokedById: signer.userId, revokedAt: new Date() } });
+  await commitSignature({ entityType: 'Coa', entityId: id, meaning: 'CoA revoked', reason: input.reason }, signer);
   await writeTrail({ entityType: 'Coa', entityId: id, action: 'TRANSITION', field: 'status', newValue: 'REVOKED', reason: input.reason ?? undefined }, userId);
   return serializeCoa(u, true);
 };

@@ -25,6 +25,16 @@ export const EnterResultsSchema = z.object({
     numeric_value: z.number().optional().nullable(),
     text_value: z.string().optional().nullable(),
   })).min(1),
+  // Required when a value that was already entered is being changed.
+  change_reason: z.string().optional().nullable(),
+});
+
+export const CalculateSchema = z.object({
+  formula_id: z.string().min(1),
+  inputs: z.record(z.unknown()),
+  preview: z.boolean().optional(),
+  instrument_id: z.string().optional().nullable(),
+  change_reason: z.string().optional().nullable(),
 });
 
 export const StartTestSchema = z.object({
@@ -34,14 +44,16 @@ export const StartTestSchema = z.object({
 
 export const ReviewTestSchema = z.object({
   decision: z.enum(['APPROVED', 'REJECTED']),
+  // The reviewer's comment doubles as the signature reason (at least 10 characters).
   remarks: z.string().optional().nullable(),
-  credential: z.string().optional(), // e-signature credential
+  reason: z.string().optional().nullable(),
+  credential: z.string().optional().nullable(), // e-signature credential — required
 });
 
 export const DisposeSampleSchema = z.object({
   disposition: z.enum(['RELEASED', 'REJECTED']),
   reason: z.string().optional().nullable(),
-  credential: z.string().optional(),
+  credential: z.string().optional().nullable(), // required
 });
 
 export const ListWorklistQuerySchema = z.object({
@@ -62,6 +74,7 @@ export const WorklistUpsertSchema = z.object({
 export type AssignTestsInput = z.infer<typeof AssignTestsSchema>;
 export type ListSampleTestQuery = z.infer<typeof ListSampleTestQuerySchema>;
 export type StartTestInput = z.infer<typeof StartTestSchema>;
+export type CalculateInput = z.infer<typeof CalculateSchema>;
 export type EnterResultsInput = z.infer<typeof EnterResultsSchema>;
 export type ReviewTestInput = z.infer<typeof ReviewTestSchema>;
 export type DisposeSampleInput = z.infer<typeof DisposeSampleSchema>;

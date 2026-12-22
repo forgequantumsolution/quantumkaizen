@@ -7,11 +7,13 @@ export const OpenInvestigationSchema = z.object({
   sample_id: z.string().optional().nullable(),
   sample_test_id: z.string().optional().nullable(),
   result_id: z.string().optional().nullable(),
+  kind: z.enum(['OOS', 'OOT']).optional(),
 });
 
 export const ListInvestigationQuerySchema = z.object({
   status: z.string().optional(),
   phase: z.string().optional(),
+  kind: z.enum(['OOS', 'OOT']).optional(),
   sample_id: z.string().optional(),
   search: z.string().optional(),
   page_size: z.coerce.number().int().positive().max(500).optional(),
@@ -24,6 +26,8 @@ export const UpdateInvestigationSchema = z.object({
   retest_required: z.boolean().optional(),
   resample_required: z.boolean().optional(),
   classification: z.string().optional().nullable(),
+  // Phase Ia laboratory checks: the full list, each item answered.
+  phase1_checklist: z.array(z.object({ key: z.string(), label: z.string(), ok: z.boolean().nullable(), note: z.string().optional().nullable() })).optional(),
 });
 
 export const AdvancePhaseSchema = z.object({
@@ -36,7 +40,7 @@ export const CloseInvestigationSchema = z.object({
   classification: z.enum(['LAB_ERROR', 'NON_LAB_ERROR', 'CONFIRMED_OOS', 'INVALIDATED']),
   conclusion: z.string().optional().nullable(),
   capa_id: z.string().optional().nullable(),
-  credential: z.string().optional(),
+  credential: z.string().optional().nullable(), // required; the conclusion is the signature reason
 });
 
 // Raise a QMS CAPA directly from this OOS investigation (LIMS → QMS bridge).

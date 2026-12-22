@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { NewPassword } from '../../lib/password-policy';
 
 const employeeIdRegex = /^[A-Z0-9_-]{2,32}$/;
 
@@ -14,7 +15,7 @@ const AvatarValue = z
 
 export const CreateUserSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
+  password: NewPassword,
   employeeId: z
     .string()
     .regex(employeeIdRegex, 'Employee ID: 2–32 chars A-Z 0-9 _ -')
@@ -39,7 +40,7 @@ export const CreateUserSchema = z.object({
 export const UpdateUserSchema = CreateUserSchema.omit({ password: true }).partial();
 
 export const ResetPasswordSchema = z.object({
-  password: z.string().min(8, 'Password must be at least 8 characters'),
+  password: NewPassword,
 });
 
 // Per-user permission overrides. The payload is the FULL desired override set —
