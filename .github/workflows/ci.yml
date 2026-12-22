@@ -39,8 +39,8 @@ jobs:
 
       - name: Assert .env files not tracked in git
         run: |
-          if git ls-files | grep -E "^server/\.env$|^client/\.env$"; then
-            echo ".env file is tracked in git — remove with: git rm --cached server/.env"
+          if git ls-files | grep -E "^backend/\.env$|^client/\.env$"; then
+            echo ".env file is tracked in git — remove with: git rm --cached backend/.env"
             exit 1
           fi
           echo ".env files not tracked"
@@ -127,11 +127,11 @@ jobs:
       - name: Install workspaces
         run: npm ci
       - name: Prisma generate & migrate
-        working-directory: server
+        working-directory: backend
         run: npx prisma generate && npx prisma migrate deploy
       - name: Run server tests
-        working-directory: server
-        run: npx --no-install jest --passWithNoTests 2>/dev/null || echo "No tests configured (jest not installed)"
+        working-directory: backend
+        run: npm run test:unit
 
   test-client:
     name: Test Client
@@ -167,7 +167,7 @@ jobs:
         run: npm ci
 
       - name: Build server
-        working-directory: server
+        working-directory: backend
         run: |
           npx prisma generate
           # tsc emits dist/ even on type errors (noEmitOnError defaults to false).
@@ -183,7 +183,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: server-dist-${{ github.sha }}
-          path: server/dist/
+          path: backend/dist/
           retention-days: 7
 
       - uses: actions/upload-artifact@v4
@@ -208,7 +208,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./server/Dockerfile
+          file: ./backend/Dockerfile
           push: false
           tags: qk-server:scan
           load: true

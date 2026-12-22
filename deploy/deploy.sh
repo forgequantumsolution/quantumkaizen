@@ -50,6 +50,24 @@ for i in {1..30}; do
   sleep 2
 done
 
+# A dump before every migration: the one thing that makes a bad migration recoverable.
+# Kept in ./backups (newest 14). Restore with:
+#   gunzip -c backups/<file>.sql.gz | docker exec -i qk-postgres psql -U "$POSTGRES_USER" "$POSTGRES_DB"
+# Copy these files off the host as well: a backup on the same disk does not survive the disk.
+echo "==> Backing up the database before migrating"
+mkdir -p backups
+BACKUP_FILE="backups/pre-${IMAGE_TAG}-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+if docker exec qk-postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' | gzip > "${BACKUP_FILE}.part" && [ -s "${BACKUP_FILE}.part" ] && gunzip -t "${BACKUP_FILE}.part"; then
+  mv "${BACKUP_FILE}.part" "$BACKUP_FILE"
+  chmod 600 "$BACKUP_FILE"
+  echo "    Saved $BACKUP_FILE ($(du -h "$BACKUP_FILE" | cut -f1))"
+  ls -1t backups/pre-*.sql.gz 2>/dev/null | tail -n +15 | xargs -r rm -f
+else
+  rm -f "${BACKUP_FILE}.part"
+  echo "Backup failed — refusing to migrate. Set SKIP_DB_BACKUP=1 to deploy without one (first deploy on an empty database)."
+  [ "${SKIP_DB_BACKUP:-0}" = "1" ] || exit 1
+fi
+
 echo "==> Running Prisma migrations (one-shot container)"
 $COMPOSE run --rm api npx prisma migrate deploy --schema prisma/schema.prisma
 
