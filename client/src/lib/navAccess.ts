@@ -72,12 +72,26 @@ export const NAV_ACCESS: NavModuleAccess[] = [
     tabs: [
       { key: 'lims.dashboard', label: 'LIMS Dashboard', permission: 'lims_dashboard.read', entity: 'lims_dashboard' },
       { key: 'lims.samples', label: 'Samples', permission: 'sample.read', entity: 'sample' },
+      { key: 'lims.batches', label: 'Batches', permission: 'batch.read', entity: 'batch' },
+      // Batch Release shares the batch entity: it is gated on batch.read, like the Batches tab.
+      { key: 'lims.retained', label: 'Retained Samples', permission: 'retained.read', entity: 'retained' },
       { key: 'lims.worklists', label: 'Worklists', permission: 'worklist.read', entity: 'worklist' },
       { key: 'lims.qc', label: 'Quality Control', permission: 'qc.read', entity: 'qc' },
       { key: 'lims.stability', label: 'Stability', permission: 'stability.read', entity: 'stability' },
       { key: 'lims.oos', label: 'OOS Investigations', permission: 'oos.read', entity: 'oos' },
       { key: 'lims.coa', label: 'Certificates (CoA)', permission: 'coa.read', entity: 'coa' },
       { key: 'lims.dataReview', label: 'Data Review', permission: 'data_review.read', entity: 'data_review' },
+      { key: 'lims.monitoring', label: 'Monitoring (EM / Water / Media Fill)', permission: 'monitoring.read', entity: 'monitoring' },
+      // The Reports tab has no entry of its own: it is gated on lims_dashboard.read, like the LIMS Dashboard.
+      // Lab Resources (the "Resources" tab → features/lims/resources/LabResourcesLayout).
+      // `reagent.read` also gates the Resources tab itself and its Overview.
+      { key: 'lims.reagents', label: 'Resources — Reagents', permission: 'reagent.read', entity: 'reagent' },
+      { key: 'lims.referenceStandards', label: 'Resources — Reference Standards', permission: 'ref_standard.read', entity: 'ref_standard' },
+      { key: 'lims.workingStandards', label: 'Resources — Working Standards', permission: 'working_standard.read', entity: 'working_standard' },
+      { key: 'lims.solutions', label: 'Resources — Solutions', permission: 'solution.read', entity: 'solution' },
+      { key: 'lims.solutionRecipes', label: 'Resources — Solution Recipes', permission: 'solution_recipe.read', entity: 'solution_recipe' },
+      { key: 'lims.labColumns', label: 'Resources — Columns', permission: 'lab_column.read', entity: 'lab_column' },
+      { key: 'lims.analystAuthorisation', label: 'Resources — Analyst Authorisation', permission: 'analyst_auth.read', entity: 'analyst_auth' },
     ],
   },
   {
@@ -96,6 +110,9 @@ export const NAV_ACCESS: NavModuleAccess[] = [
       { key: 'lims.customers', label: 'Customers', permission: 'customer.read', entity: 'customer' },
       { key: 'lims.suppliers', label: 'Suppliers', permission: 'supplier.read', entity: 'supplier' },
       { key: 'lims.methods', label: 'Test Methods', permission: 'method.read', entity: 'method' },
+      // Viewing is gated on result.read (the page is read by everyone who sees results);
+      // the matrix row carries the calc_formula.* keys (write a version, approve / retire).
+      { key: 'lims.formulas', label: 'Calculation Formulas', permission: 'result.read', entity: 'calc_formula' },
       { key: 'lims.tests', label: 'Test Definitions', permission: 'test_definition.read', entity: 'test_definition' },
       { key: 'lims.panels', label: 'Test Panels', permission: 'test_panel.read', entity: 'test_panel' },
       { key: 'lims.specifications', label: 'Specifications', permission: 'specification.read', entity: 'specification' },

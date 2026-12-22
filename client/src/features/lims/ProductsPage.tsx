@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Drawer, Input, Select, Space, Switch, Table } from 'antd';
+import { App, Button, Drawer, Input, InputNumber, Select, Space, Switch, Table } from 'antd';
 import { Package, Plus, Search, Edit3, Trash2 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { ActiveBadge } from '@/components/ui';
 import { useHasPermission } from '@/stores/authStore';
 import {
   useProducts, useCreateProduct, useUpdateProduct, useDeleteProduct,
-  type Product, type ProductUpsert,
+  MATERIAL_TYPE_LABELS, type MaterialType, type Product, type ProductUpsert,
 } from '@/lib/api/product';
 import { useTestPanels } from '@/lib/api/testDefinition';
 
@@ -49,6 +49,7 @@ export default function ProductsPage() {
         columns={[
           { title: 'Code', dataIndex: 'code', width: 110, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
           { title: 'Name', dataIndex: 'name', width: 240, ellipsis: true },
+          { title: 'Type', dataIndex: 'material_type', width: 150, render: (v: MaterialType | null) => (v ? MATERIAL_TYPE_LABELS[v] : '—') },
           { title: 'Grade', dataIndex: 'grade', width: 120, render: (v: string | null) => v ?? '—' },
           { title: 'Dosage Form', dataIndex: 'dosage_form', width: 130, render: (v: string | null) => v ?? '—' },
           { title: 'Category', dataIndex: 'category', width: 130, render: (v: string | null) => v ?? '—' },
@@ -81,6 +82,8 @@ function ProductDrawer({ open, onClose, product }: { open: boolean; onClose: () 
     if (open) setForm(product ? {
       name: product.name, grade: product.grade, dosage_form: product.dosage_form, strength: product.strength,
       category: product.category, markets: product.markets, default_panel_id: product.default_panel_id, is_active: product.is_active,
+      material_type: product.material_type, shelf_life_months: product.shelf_life_months, retest_months: product.retest_months,
+      storage_condition: product.storage_condition,
     } : { name: '', is_active: true });
   }, [open, product]);
 
@@ -108,6 +111,19 @@ function ProductDrawer({ open, onClose, product }: { open: boolean; onClose: () 
           <F label="Strength"><Input value={form.strength ?? ''} onChange={(e) => set('strength', e.target.value)} placeholder="e.g. 500 mg" /></F>
           <F label="Category"><Input value={form.category ?? ''} onChange={(e) => set('category', e.target.value)} placeholder="e.g. Analgesic" /></F>
         </div>
+        <F label="Material Type">
+          <Select
+            allowClear className="w-full" placeholder="Not set" value={form.material_type ?? undefined}
+            onChange={(v) => set('material_type', v ?? null)}
+            options={(Object.keys(MATERIAL_TYPE_LABELS) as MaterialType[]).map((t) => ({ value: t, label: MATERIAL_TYPE_LABELS[t] }))}
+          />
+          <div className="mt-1 text-[11px] text-gray-500">Decides what a batch of this product must record. It cannot be changed once the product has batches.</div>
+        </F>
+        <div className="grid grid-cols-2 gap-3">
+          <F label="Shelf Life (months)"><InputNumber value={form.shelf_life_months ?? undefined} onChange={(v) => set('shelf_life_months', v ?? null)} min={1} max={240} precision={0} className="w-full" /></F>
+          <F label="Retest Period (months)"><InputNumber value={form.retest_months ?? undefined} onChange={(v) => set('retest_months', v ?? null)} min={1} max={240} precision={0} className="w-full" /></F>
+        </div>
+        <F label="Storage Condition"><Input value={form.storage_condition ?? ''} onChange={(e) => set('storage_condition', e.target.value)} placeholder="e.g. Store below 25 °C, protect from light" /></F>
         <F label="Markets"><Input value={form.markets ?? ''} onChange={(e) => set('markets', e.target.value)} placeholder="Comma-separated, e.g. US, EU, IN" /></F>
         <F label="Default Test Panel"><Select allowClear showSearch optionFilterProp="label" className="w-full" placeholder="Auto-attached at sample login" value={form.default_panel_id ?? undefined} onChange={(v) => set('default_panel_id', v ?? null)} options={panelOpts} /></F>
         <div className="flex items-center gap-2"><Switch checked={form.is_active ?? true} onChange={(v) => set('is_active', v)} /><span className="text-sm text-gray-700">Active</span></div>

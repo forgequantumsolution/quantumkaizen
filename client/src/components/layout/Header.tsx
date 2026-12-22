@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Search, Bell, Menu, LogOut, User, ChevronDown,
   ChevronRight, AlertTriangle, Clock, Shield, PenLine, Building2, Check,
-  CalendarClock,
+  CalendarClock, KeyRound,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { useSiteStore } from '@/stores/siteStore';
@@ -17,6 +17,7 @@ import NotificationPanel from '@/components/shared/NotificationPanel';
 import { LanguageSwitcher } from '@/components/shared/LanguageSwitcher';
 import { cn } from '@/lib/utils';
 import GlobalSearch from '@/components/shared/GlobalSearch';
+import ChangePasswordModal from './ChangePasswordModal';
 
 const breadcrumbMap: Record<string, string> = {
   dashboard: 'Dashboard', qms: 'Quality', dms: 'Documents',
@@ -162,6 +163,7 @@ export default function Header() {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -418,6 +420,13 @@ export default function Header() {
                     <CalendarClock size={13} className="text-ink-tertiary" />
                     Out of Office
                   </button>
+                  <button
+                    onClick={() => { setShowUserMenu(false); setPasswordOpen(true); }}
+                    className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-ink hover:bg-surface-bg transition-colors"
+                  >
+                    <KeyRound size={13} className="text-ink-tertiary" />
+                    Change password
+                  </button>
                   <div className="h-px bg-surface-border my-1 mx-2" />
                   <button
                     onClick={() => { logout(); navigate('/login'); }}
@@ -434,6 +443,7 @@ export default function Header() {
       </header>
 
       {searchOpen && <GlobalSearch onClose={() => setSearchOpen(false)} />}
+      <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
     </>
   );
 }

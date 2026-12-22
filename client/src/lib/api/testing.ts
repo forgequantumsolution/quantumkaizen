@@ -11,6 +11,25 @@ export type ReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 export type WorklistStatus = 'OPEN' | 'IN_PROGRESS' | 'CLOSED';
 export type Disposition = 'RELEASED' | 'REJECTED';
 
+/** What a calculation stored: formula version, raw inputs, intermediate steps, unrounded and rounded value. */
+export interface CalcRecord {
+  /** Id of the formula version used (the server sends this one key in camelCase). */
+  formulaId?: string;
+  code: string;
+  name: string;
+  version: number;
+  kind: string;
+  constants: Record<string, number>;
+  inputs: Record<string, unknown>;
+  steps: { label: string; value: string }[];
+  unrounded: number;
+  rounded: number;
+  decimals: number;
+  /** Outcome of a staged acceptance rule (dissolution, content uniformity). */
+  complies?: boolean;
+  stage?: string;
+}
+
 export interface Result {
   id: string;
   analyte_name: string;
@@ -21,9 +40,29 @@ export interface Result {
   is_out_of_spec: boolean;
   min_value: number | null;
   max_value: number | null;
+  /** Alert (trend) limits: a value inside the specification but outside these is OOT. */
+  alert_min?: number | null;
+  alert_max?: number | null;
   decimals: number | null;
+  /** Formula version the value was calculated with, e.g. "CALC-ASSAY v1". */
   calculation: string | null;
+  calc_record?: CalcRecord | null;
   entered_at: string;
+}
+
+/** An earlier value of a result, kept when the value was changed. */
+export interface ResultRevision {
+  id: string;
+  result_id: string;
+  analyte_name: string;
+  unit: string | null;
+  numeric_value: number | null;
+  text_value: string | null;
+  evaluation: Evaluation;
+  calc_record?: CalcRecord | null;
+  reason: string | null;
+  changed_by: string | null;
+  changed_at: string;
 }
 
 export interface SampleTest {
@@ -31,6 +70,8 @@ export interface SampleTest {
   sample_id: string;
   test_definition_id: string;
   test_name: string;
+  /** Method of the test definition: decides which calculation formula is required. */
+  method_id?: string | null;
   spec_version_id: string | null;
   worklist_id: string | null;
   status: SampleTestStatus;
@@ -88,18 +129,21 @@ export interface EnterResultsBody {
   analyst_name?: string;
   instrument_id?: string;
   results: { result_id: string; numeric_value?: number | null; text_value?: string | null }[];
+  /** Required (10+ characters) when a value that was already saved is changed. */
+  change_reason?: string | null;
 }
 
 export interface ReviewTestBody {
   decision: 'APPROVED' | 'REJECTED';
-  remarks?: string;
-  credential?: string;
+  /** The signature reason, at least 10 characters. */
+  reason: string;
+  credential: string;
 }
 
 export interface DisposeSampleBody {
   disposition: Disposition;
-  reason?: string;
-  credential?: string;
+  reason: string;
+  credential: string;
 }
 export interface DisposeSampleResponse {
   id: string;
@@ -179,6 +223,14 @@ export const useEnterResults = (testId: string) => {
     },
   });
 };
+
+/** Earlier values of this test's results, newest first. */
+export const useResultHistory = (testId: string | undefined) =>
+  useQuery<{ data: ResultRevision[] }>({
+    queryKey: [...keys.test(testId ?? ''), 'history'],
+    queryFn: () => api.get(`/testing/tests/${testId}/history`).then((r) => r.data),
+    enabled: !!testId,
+  });
 
 export const useReviewTest = (testId: string) => {
   const qc = useQueryClient();
@@ -318,14 +370,54 @@ export function acceptanceText(r: Pick<Result, 'min_value' | 'max_value' | 'unit
   return 'Qualitative (no numeric limit)';
 }
 
-// Live PASS/OOS preview as the analyst types, before saving.
+// Live PASS/OOS/OOT preview as the analyst types, before saving. The server
+// decides on save (it also applies rounding); this is only a hint.
 export function previewEvaluation(
-  r: Pick<Result, 'min_value' | 'max_value'>,
+  r: Pick<Result, 'min_value' | 'max_value' | 'alert_min' | 'alert_max'>,
   value: number | null | undefined,
-): 'PASS' | 'OOS' | null {
+): 'PASS' | 'OOS' | 'OOT' | null {
   if (value == null || (r.min_value == null && r.max_value == null)) return null;
   const oos = (r.min_value != null && value < r.min_value) || (r.max_value != null && value > r.max_value);
-  return oos ? 'OOS' : 'PASS';
+  if (oos) return 'OOS';
+  const oot = (r.alert_min != null && value < r.alert_min) || (r.alert_max != null && value > r.alert_max);
+  return oot ? 'OOT' : 'PASS';
+}
+
+/** True when the result already holds a saved value. */
+export const hasSavedValue = (r: Pick<Result, 'numeric_value' | 'text_value'>): boolean =>
+  r.numeric_value != null || (r.text_value != null && r.text_value !== '');
+
+type ResultEdits = Record<string, { numeric_value?: number | null; text_value?: string | null }>;
+
+/**
+ * Turn the unsaved grid edits into the request rows, and count how many replace
+ * a value that was already saved (the server wants a reason for those).
+ */
+export function buildResultRows(results: Result[], edits: ResultEdits): { rows: EnterResultsBody['results']; changed: number } {
+  const byId = new Map(results.map((r) => [r.id, r]));
+  const rows: EnterResultsBody['results'] = [];
+  let changed = 0;
+  for (const [result_id, v] of Object.entries(edits)) {
+    if (v.numeric_value === undefined && v.text_value === undefined) continue;
+    const saved = byId.get(result_id);
+    if (!saved) continue;
+    const numeric = v.numeric_value ?? null;
+    const text = v.text_value ?? null;
+    const same = saved.numeric_value === numeric && (saved.text_value ?? '') === (text ?? '');
+    if (hasSavedValue(saved)) {
+      if (same) continue; // nothing actually changed
+      changed += 1;
+    }
+    rows.push({ result_id, ...v });
+  }
+  return { rows, changed };
+}
+
+export function alertLimitText(r: Pick<Result, 'alert_min' | 'alert_max'>): string | null {
+  if (r.alert_min != null && r.alert_max != null) return `${r.alert_min} – ${r.alert_max}`;
+  if (r.alert_max != null) return `≤ ${r.alert_max}`;
+  if (r.alert_min != null) return `≥ ${r.alert_min}`;
+  return null;
 }
 
 export const OVERALL_RESULT_BADGE: Record<OverallResult, string> = {

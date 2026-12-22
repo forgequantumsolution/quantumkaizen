@@ -1,12 +1,19 @@
 import { useState, useEffect, useRef } from 'react';
 import { App, Button, Input, InputNumber, Modal, Radio, Select, Table, Tooltip } from 'antd';
-import { FlaskConical, Plus, ClipboardCheck, ShieldCheck, Play, Upload, FlaskRound, Microscope, FileText } from 'lucide-react';
+import { FlaskConical, Plus, ClipboardCheck, ShieldCheck, Play, Upload, FlaskRound, Microscope, FileText, History } from 'lucide-react';
+import SignDialog, { type SignValues } from './resources/SignDialog';
+import ReasonDialog from './ReasonDialog';
+import RecordFiles from './RecordFiles';
+import { CalcAction, CalcTag } from './CalcDialog';
+import { useUsableFormulas, formulaLabel } from '@/lib/api/calcFormulas';
+import { extractErrCode } from './resources/shared';
+import { formatDateTime } from '@/lib/utils';
 import { useHasPermission } from '@/stores/authStore';
 import {
-  useSampleTestsForSample, useAssignTests, useStartTest, useEnterResults, useReviewTest, useDisposeSample,
+  useSampleTestsForSample, useAssignTests, useStartTest, useEnterResults, useReviewTest, useDisposeSample, useResultHistory,
   SAMPLE_TEST_STATUS_BADGE, SAMPLE_TEST_STATUS_LABELS, EVALUATION_BADGE, EVALUATION_LABELS,
-  OVERALL_RESULT_BADGE, acceptanceText, previewEvaluation,
-  type SampleTest, type Result, type AssignTestsBody,
+  OVERALL_RESULT_BADGE, acceptanceText, alertLimitText, buildResultRows, previewEvaluation,
+  type SampleTest, type Result, type AssignTestsBody, type EnterResultsBody,
 } from '@/lib/api/testing';
 import { useTestPanels, useTestDefinitions } from '@/lib/api/testDefinition';
 
@@ -90,21 +97,41 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
   const started = test.status !== 'PENDING';
   const editable = canEnter && started && test.status !== 'REVIEWED' && test.status !== 'CANCELLED';
 
+  // Approved calculation formulas for this test's method. A required one means
+  // the numeric result comes from the calculation and cannot be typed in.
+  const canReadFormulas = useHasPermission('result.read');
+  const { required: requiredFormula, options: formulaOptions } = useUsableFormulas(test.method_id, canReadFormulas);
+  const canCalculate = editable && formulaOptions.length > 0;
+
   const start = async () => {
     try { await startMut.mutateAsync({}); message.success('Test started — enter the measured results'); }
     catch (e) { message.error(extractErr(e)); }
   };
 
-  const save = async () => {
-    const results = Object.entries(edits)
-      .filter(([, v]) => v.numeric_value !== undefined || v.text_value !== undefined)
-      .map(([result_id, v]) => ({ result_id, ...v }));
-    if (results.length === 0) return message.info('No changes to save');
+  // Rows waiting for a change reason: set when a value that was already saved is being replaced.
+  const [pendingRows, setPendingRows] = useState<EnterResultsBody['results'] | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const { data: historyData } = useResultHistory(started ? test.id : undefined);
+  const history = historyData?.data ?? [];
+
+  const submitRows = async (rows: EnterResultsBody['results'], changeReason?: string) => {
     try {
-      await enterMut.mutateAsync({ results });
+      await enterMut.mutateAsync({ results: rows, ...(changeReason ? { change_reason: changeReason } : {}) });
       message.success('Results saved');
       setEdits({});
-    } catch (e) { message.error(extractErr(e)); }
+      setPendingRows(null);
+    } catch (e) {
+      // The server found a changed value we did not: ask for the reason and try again.
+      if (extractErrCode(e) === 'CHANGE_REASON_REQUIRED' && !changeReason) { setPendingRows(rows); message.warning(extractErr(e)); return; }
+      message.error(extractErr(e));
+    }
+  };
+
+  const save = () => {
+    const { rows, changed } = buildResultRows(test.results, edits);
+    if (rows.length === 0) return message.info('No changes to save');
+    if (changed > 0) return setPendingRows(rows);
+    void submitRows(rows);
   };
 
   // #3 — instrument-style CSV import: lines of "Analyte,Value" fill the grid.
@@ -122,7 +149,8 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
         const v = byAnalyte.get(r.analyte_name.trim().toLowerCase());
         if (v == null || v === '') continue;
         if (isText(r)) { next[r.id] = { text_value: v }; filled++; }
-        else { const n = Number(v); if (!Number.isNaN(n)) { next[r.id] = { numeric_value: n }; filled++; } }
+        // A numeric result with a required formula is calculated, never imported.
+        else if (!requiredFormula) { const n = Number(v); if (!Number.isNaN(n)) { next[r.id] = { numeric_value: n }; filled++; } }
       }
       if (!filled) return message.warning('No matching analytes found in the file (expected "Analyte,Value" lines)');
       setEdits((p) => ({ ...p, ...next }));
@@ -179,7 +207,7 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
       {!started ? (
         <div className="text-[11px] text-amber-600 mb-2">Not started. Click <b>Start Test</b> to begin and record the measured results.</div>
       ) : editable ? (
-        <div className="text-[11px] text-gray-400 mb-2">Enter the value measured on the instrument for each analyte; a value outside the acceptance range is flagged <b>OOS</b> when you save.</div>
+        <div className="text-[11px] text-gray-400 mb-2">Enter the value measured on the instrument for each analyte; a value outside the acceptance range is flagged <b>OOS</b> when you save, and one inside it but outside the alert limits is flagged <b>OOT</b>. Changing a value that was already saved needs a reason.{requiredFormula ? <> Numeric results of this method are calculated with <b>{formulaLabel(requiredFormula)}</b>: use <b>Calculate</b> and enter the raw data.</> : null}</div>
       ) : null}
       {test.guidance && <div className="text-[11px] text-gray-400 mb-2 italic">{test.guidance}</div>}
 
@@ -188,27 +216,59 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
         locale={{ emptyText: 'No analytes.' }}
         columns={[
           { title: 'Analyte', dataIndex: 'analyte_name', ellipsis: true },
-          { title: 'Acceptance', width: 150, render: (_: unknown, r) => <span className="text-gray-600">{acceptanceText(r)}</span> },
+          {
+            title: 'Acceptance', width: 170,
+            render: (_: unknown, r) => {
+              const alert = alertLimitText(r);
+              return (
+                <div>
+                  <span className="text-gray-600">{acceptanceText(r)}</span>
+                  {alert && <div className="text-[10px] text-amber-700">Alert limits: {alert}</div>}
+                </div>
+              );
+            },
+          },
           { title: 'Unit', dataIndex: 'unit', width: 70, render: (v: string | null) => v ?? '—' },
           {
-            title: 'Result', width: 170,
+            title: 'Result', width: 230,
             render: (_: unknown, r) => {
+              const calcTag = r.calc_record
+                ? <div className="mt-1"><CalcTag record={r.calc_record} label={r.calculation} subject={r.analyte_name} /></div>
+                : null;
               if (!editable) {
                 // Analytical result value in the data typeface (FQS-QK-UIUX-002 §5).
-                return <span className="text-sm text-gray-900 font-mono tabular">{r.numeric_value ?? r.text_value ?? '—'}</span>;
+                return <div><span className="text-sm text-gray-900 font-mono tabular">{r.numeric_value ?? r.text_value ?? '—'}</span>{calcTag}</div>;
               }
               if (isText(r)) {
                 const val = edits[r.id]?.text_value ?? r.text_value ?? '';
                 return <Input size="small" value={val} onChange={(e) => setEdits((p) => ({ ...p, [r.id]: { text_value: e.target.value } }))} />;
+              }
+              if (requiredFormula) {
+                // The server refuses a typed value for this method: the number comes from the calculation.
+                return (
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <InputNumber size="small" className="w-full" value={r.numeric_value ?? undefined} readOnly placeholder="Calculated" />
+                      <CalcAction test={test} result={r} primary />
+                    </div>
+                    <div className="text-[10px] text-gray-500 mt-0.5">Value comes from the calculation ({formulaLabel(requiredFormula)}).</div>
+                    {calcTag}
+                  </div>
+                );
               }
               const val = edits[r.id]?.numeric_value ?? r.numeric_value ?? undefined;
               // #4 — live OOS preview as you type
               const preview = edits[r.id]?.numeric_value !== undefined ? previewEvaluation(r, edits[r.id]?.numeric_value ?? null) : null;
               return (
                 <div>
-                  <InputNumber size="small" className="w-full" value={val ?? undefined} status={preview === 'OOS' ? 'error' : undefined}
-                    onChange={(v) => setEdits((p) => ({ ...p, [r.id]: { numeric_value: v ?? null } }))} />
+                  <div className="flex items-center gap-1.5">
+                    <InputNumber size="small" className="w-full" value={val ?? undefined} status={preview === 'OOS' ? 'error' : preview === 'OOT' ? 'warning' : undefined}
+                      onChange={(v) => setEdits((p) => ({ ...p, [r.id]: { numeric_value: v ?? null } }))} />
+                    {canCalculate && <CalcAction test={test} result={r} />}
+                  </div>
                   {preview === 'OOS' && <div className="text-[10px] text-state-oos mt-0.5">⚠ Out of spec — will raise an investigation</div>}
+                  {preview === 'OOT' && <div className="text-[10px] text-amber-700 mt-0.5">⚠ Within specification but outside the alert limits (out of trend)</div>}
+                  {calcTag}
                 </div>
               );
             },
@@ -226,10 +286,55 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
         ]}
       />
 
+      {history.length > 0 && (
+        <div className="mt-2">
+          <button type="button" className="inline-flex items-center gap-1 text-[12px] text-blue-600 hover:text-blue-800" onClick={() => setHistoryOpen((o) => !o)}>
+            <History size={12} />{historyOpen ? 'Hide history' : `History (${history.length} earlier value${history.length === 1 ? '' : 's'})`}
+          </button>
+          {historyOpen && (
+            <ul className="mt-2 divide-y divide-gray-100 rounded-md border border-gray-200 bg-white">
+              {history.map((h) => (
+                <li key={h.id} className="px-3 py-2 text-[12px]">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-medium text-gray-800">{h.analyte_name}</span>
+                    <span className="font-mono text-gray-700 line-through">{h.numeric_value ?? h.text_value ?? '—'}{h.unit ? ` ${h.unit}` : ''}</span>
+                    <span className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-medium rounded border ${EVALUATION_BADGE[h.evaluation] ?? EVALUATION_BADGE.PENDING}`}>{EVALUATION_LABELS[h.evaluation] ?? h.evaluation}</span>
+                    {h.calc_record && <CalcTag record={h.calc_record} subject={`${h.analyte_name} (earlier value)`} />}
+                    <span className="text-gray-400 ml-auto">{h.changed_by ?? '—'} · {formatDateTime(h.changed_at)}</span>
+                  </div>
+                  {h.reason && <div className="text-gray-500 mt-0.5">Reason for change: {h.reason}</div>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {test.status !== 'CANCELLED' && (
+        <RecordFiles
+          entityType="SampleTest" entityId={test.id} title="Raw data"
+          locked={test.status === 'REVIEWED' || test.review_status === 'APPROVED'}
+          hint={test.instrument_id
+            ? 'This test has an instrument assigned: it cannot be approved at review without at least one active raw-data file (chromatogram, printout, instrument export).'
+            : 'Attach the printouts and instrument exports behind the results. Files are never deleted, only withdrawn with a reason.'}
+        />
+      )}
+
       <input ref={fileRef} type="file" accept=".csv,text/csv,text/plain" className="hidden"
         onChange={(e) => { const f = e.target.files?.[0]; if (f) onImportFile(f); e.target.value = ''; }} />
 
-      <ReviewModal open={reviewOpen} onClose={() => setReviewOpen(false)} testId={test.id} />
+      <ReasonDialog
+        open={!!pendingRows}
+        title="Reason for changing a saved result"
+        description="You are replacing a value that was already saved. The earlier value is kept in the history together with this reason."
+        reasonLabel="Reason for change *"
+        placeholder="For example: transcription error, corrected against the printout"
+        confirmLabel="Save results"
+        loading={enterMut.isPending}
+        onCancel={() => setPendingRows(null)}
+        onConfirm={(reason) => { if (pendingRows) void submitRows(pendingRows, reason); }}
+      />
+      <ReviewModal open={reviewOpen} onClose={() => setReviewOpen(false)} test={test} />
     </div>
   );
 }
@@ -283,58 +388,73 @@ function AssignModal({ open, onClose, sampleId }: { open: boolean; onClose: () =
   );
 }
 
-function ReviewModal({ open, onClose, testId }: { open: boolean; onClose: () => void; testId: string }) {
+function ReviewModal({ open, onClose, test }: { open: boolean; onClose: () => void; test: SampleTest }) {
   const { message } = App.useApp();
-  const mut = useReviewTest(testId);
-  const [credential, setCredential] = useState('');
-  const [remarks, setRemarks] = useState('');
+  const mut = useReviewTest(test.id);
+  const [decision, setDecision] = useState<'APPROVED' | 'REJECTED'>('APPROVED');
+  useEffect(() => { if (open) setDecision('APPROVED'); }, [open]);
 
-  const decide = async (decision: 'APPROVED' | 'REJECTED') => {
+  const decide = async (v: SignValues) => {
     try {
-      await mut.mutateAsync({ decision, remarks: remarks || undefined, credential: credential || undefined });
-      message.success(decision === 'APPROVED' ? 'Test approved' : 'Test rejected');
-      onClose(); setCredential(''); setRemarks('');
+      await mut.mutateAsync({ decision, ...v });
+      message.success(decision === 'APPROVED' ? 'Test approved' : 'Test rejected and returned to the analyst for rework');
+      onClose();
     } catch (e) { message.error(extractErr(e)); }
   };
 
   return (
-    <Modal title="Review Test" open={open} onCancel={onClose} centered destroyOnClose
-      footer={[
-        <Button key="cancel" onClick={onClose}>Cancel</Button>,
-        <Button key="reject" danger loading={mut.isPending} onClick={() => decide('REJECTED')}>Reject</Button>,
-        <Button key="approve" type="primary" loading={mut.isPending} onClick={() => decide('APPROVED')}>Approve</Button>,
-      ]}>
-      <div className="space-y-3">
-        <F label="Credential (e-signature)"><Input.Password value={credential} onChange={(e) => setCredential(e.target.value)} placeholder="Password" autoComplete="off" /></F>
-        <F label="Remarks"><Input.TextArea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} /></F>
-      </div>
-    </Modal>
+    <SignDialog
+      open={open}
+      title={`Review — ${test.test_name}`}
+      description="You are signing your review of this test. The reviewer must not be the analyst who entered the results."
+      confirmLabel={decision === 'APPROVED' ? 'Sign & approve' : 'Sign & reject'}
+      danger={decision === 'REJECTED'}
+      loading={mut.isPending}
+      onCancel={onClose}
+      onConfirm={decide}
+    >
+      <F label="Decision *">
+        <Radio.Group value={decision} onChange={(e) => setDecision(e.target.value)} optionType="button" buttonStyle="solid" size="small"
+          options={[{ value: 'APPROVED', label: 'Approve' }, { value: 'REJECTED', label: 'Reject' }]} />
+        <div className="mt-1 text-[11px] text-gray-500">
+          {decision === 'APPROVED'
+            ? `Approving locks the results.${test.instrument_id ? ' This test has an instrument assigned, so at least one active raw-data file must be attached.' : ''}`
+            : 'A rejected test goes back to In Progress for rework and returns to review once the results are saved again.'}
+        </div>
+      </F>
+    </SignDialog>
   );
 }
 
 function DisposeModal({ sampleId, mode, onClose }: { sampleId: string; mode: 'RELEASED' | 'REJECTED' | null; onClose: () => void }) {
   const { message } = App.useApp();
   const mut = useDisposeSample(sampleId);
-  const [credential, setCredential] = useState('');
-  const [reason, setReason] = useState('');
+  // Keep the last mode while the dialog closes so its title does not flip.
+  const [shown, setShown] = useState<'RELEASED' | 'REJECTED'>('RELEASED');
+  useEffect(() => { if (mode) setShown(mode); }, [mode]);
 
-  const submit = async () => {
+  const submit = async (v: SignValues) => {
     if (!mode) return;
     try {
-      await mut.mutateAsync({ disposition: mode, reason: reason || undefined, credential: credential || undefined });
+      await mut.mutateAsync({ disposition: mode, ...v });
       message.success(mode === 'RELEASED' ? 'Sample released' : 'Sample rejected');
-      onClose(); setCredential(''); setReason('');
+      onClose();
     } catch (e) { message.error(extractErr(e)); }
   };
 
   return (
-    <Modal title={mode === 'REJECTED' ? 'Reject Sample' : 'Release Sample'} open={mode != null} onCancel={onClose}
-      onOk={submit} okText={mode === 'REJECTED' ? 'Reject' : 'Release'} okButtonProps={{ loading: mut.isPending, danger: mode === 'REJECTED' }} centered destroyOnClose>
-      <div className="space-y-3">
-        <F label="Credential (e-signature)"><Input.Password value={credential} onChange={(e) => setCredential(e.target.value)} placeholder="Password" autoComplete="off" /></F>
-        <F label="Reason"><Input.TextArea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></F>
-      </div>
-    </Modal>
+    <SignDialog
+      open={mode != null}
+      title={shown === 'REJECTED' ? 'Reject Sample' : 'Release Sample'}
+      description={shown === 'REJECTED'
+        ? 'You are signing the rejection of this sample. This is final.'
+        : 'You are signing the release of this sample: every test is review-approved and none is out of specification.'}
+      confirmLabel={shown === 'REJECTED' ? 'Sign & reject' : 'Sign & release'}
+      danger={shown === 'REJECTED'}
+      loading={mut.isPending}
+      onCancel={onClose}
+      onConfirm={submit}
+    />
   );
 }
 

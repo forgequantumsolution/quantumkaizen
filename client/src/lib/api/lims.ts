@@ -275,7 +275,19 @@ export interface TestMethod {
   default_unit: string | null;
   price: number | null;
   is_active: boolean;
+  // method control
+  status: MethodStatus;
+  version: number;
+  pharmacopoeia_ref: string | null;
+  validation_status: MethodValidationStatus | null;
+  validated_on: string | null;
+  valid_until: string | null;
+  /** True when `valid_until` is in the past. */
+  validation_expired: boolean;
 }
+
+export type MethodStatus = 'DRAFT' | 'APPROVED' | 'RETIRED';
+export type MethodValidationStatus = 'VALIDATED' | 'VERIFIED' | 'PENDING';
 
 export interface MethodUpsert {
   name: string;
@@ -286,6 +298,13 @@ export interface MethodUpsert {
   default_unit?: string | null;
   price?: number | null;
   is_active?: boolean;
+  status?: MethodStatus;
+  version?: number;
+  pharmacopoeia_ref?: string | null;
+  validation_status?: MethodValidationStatus | null;
+  /** ISO date (YYYY-MM-DD). */
+  validated_on?: string | null;
+  valid_until?: string | null;
 }
 
 const methodKeys = { all: ['lims', 'methods'] as const, list: (p: object) => ['lims', 'methods', p] as const };

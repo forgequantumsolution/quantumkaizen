@@ -5,6 +5,7 @@ import { ArrowLeft, Gauge, CalendarCheck } from 'lucide-react';
 import type { Dayjs } from 'dayjs';
 import PageContainer from '@/components/layout/PageContainer';
 import { useHasPermission } from '@/stores/authStore';
+import EquipmentLogbook from './EquipmentLogbook';
 import {
   useEquipmentItem,
   useRecordCalibration,
@@ -112,6 +113,8 @@ export default function EquipmentDetailPage() {
           ]}
         />
       </div>
+
+      <EquipmentLogbook equipment={e} />
 
       <Modal title="Record Calibration" open={open} onCancel={() => setOpen(false)} onOk={submit} okText="Record" okButtonProps={{ loading: recordMut.isPending }} centered>
         <div className="space-y-3">

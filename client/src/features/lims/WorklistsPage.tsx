@@ -7,9 +7,13 @@ import {
   useWorklists, useWorklist, useCreateWorklist, useUpdateWorklist, useCloseWorklist, useEnterResults,
   useSampleTests, useRemoveTestFromWorklist,
   WORKLIST_STATUS_BADGE, WORKLIST_STATUS_LABELS, SAMPLE_TEST_STATUS_BADGE, SAMPLE_TEST_STATUS_LABELS,
-  EVALUATION_BADGE, EVALUATION_LABELS, OVERALL_RESULT_BADGE, specLimitLabel,
-  type Worklist, type WorklistStatus, type WorklistUpsert, type SampleTest, type Result,
+  EVALUATION_BADGE, EVALUATION_LABELS, OVERALL_RESULT_BADGE, specLimitLabel, buildResultRows,
+  type Worklist, type WorklistStatus, type WorklistUpsert, type SampleTest, type Result, type EnterResultsBody,
 } from '@/lib/api/testing';
+import ReasonDialog from './ReasonDialog';
+import { CalcAction, CalcTag } from './CalcDialog';
+import { useUsableFormulas, formulaLabel } from '@/lib/api/calcFormulas';
+import { extractErrCode } from './resources/shared';
 
 function extractErr(err: unknown): string {
   return (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message ?? 'Operation failed';
@@ -202,13 +206,32 @@ function WorklistTestCard({ test, editable, onRemove, removing }: { test: Sample
   const isText = (r: Result) => r.min_value == null && r.max_value == null;
   const canEdit = editable && test.status !== 'REVIEWED' && test.status !== 'CANCELLED';
 
-  const save = async () => {
-    const results = Object.entries(edits)
-      .filter(([, v]) => v.numeric_value !== undefined || v.text_value !== undefined)
-      .map(([result_id, v]) => ({ result_id, ...v }));
-    if (results.length === 0) return message.info('No changes to save');
-    try { await enterMut.mutateAsync({ results }); message.success('Results saved'); setEdits({}); }
-    catch (e) { message.error(extractErr(e)); }
+  // Calculating saves a result, so it needs the same permission as result entry.
+  const canEnter = useHasPermission('result.enter');
+  const canReadFormulas = useHasPermission('result.read');
+  const { required: requiredFormula, options: formulaOptions } = useUsableFormulas(test.method_id, canReadFormulas);
+  const canCalculate = canEdit && canEnter && formulaOptions.length > 0;
+
+  // Rows waiting for a change reason: set when a value that was already saved is being replaced.
+  const [pendingRows, setPendingRows] = useState<EnterResultsBody['results'] | null>(null);
+
+  const submitRows = async (rows: EnterResultsBody['results'], changeReason?: string) => {
+    try {
+      await enterMut.mutateAsync({ results: rows, ...(changeReason ? { change_reason: changeReason } : {}) });
+      message.success('Results saved');
+      setEdits({});
+      setPendingRows(null);
+    } catch (e) {
+      if (extractErrCode(e) === 'CHANGE_REASON_REQUIRED' && !changeReason) { setPendingRows(rows); message.warning(extractErr(e)); return; }
+      message.error(extractErr(e));
+    }
+  };
+
+  const save = () => {
+    const { rows, changed } = buildResultRows(test.results, edits);
+    if (rows.length === 0) return message.info('No changes to save');
+    if (changed > 0) return setPendingRows(rows);
+    void submitRows(rows);
   };
 
   return (
@@ -237,15 +260,39 @@ function WorklistTestCard({ test, editable, onRemove, removing }: { test: Sample
           { title: 'Spec Limit', width: 120, render: (_: unknown, r) => specLimitLabel(r) },
           { title: 'Unit', dataIndex: 'unit', width: 70, render: (v: string | null) => v ?? '—' },
           {
-            title: 'Result', width: 150,
+            title: 'Result', width: 230,
             render: (_: unknown, r) => {
-              if (!canEdit) return <span className="text-sm text-gray-900">{r.numeric_value ?? r.text_value ?? '—'}</span>;
+              const calcTag = r.calc_record
+                ? <div className="mt-1"><CalcTag record={r.calc_record} label={r.calculation} subject={r.analyte_name} /></div>
+                : null;
+              if (!canEdit) return <div><span className="text-sm text-gray-900">{r.numeric_value ?? r.text_value ?? '—'}</span>{calcTag}</div>;
               if (isText(r)) {
                 const val = edits[r.id]?.text_value ?? r.text_value ?? '';
                 return <Input size="small" value={val} onChange={(e) => setEdits((p) => ({ ...p, [r.id]: { text_value: e.target.value } }))} />;
               }
+              if (requiredFormula) {
+                // The server refuses a typed value for this method: the number comes from the calculation.
+                return (
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <InputNumber size="small" className="w-full" value={r.numeric_value ?? undefined} readOnly placeholder="Calculated" />
+                      {canCalculate && <CalcAction test={test} result={r} primary />}
+                    </div>
+                    <div className="text-[10px] text-gray-500 mt-0.5">Value comes from the calculation ({formulaLabel(requiredFormula)}).</div>
+                    {calcTag}
+                  </div>
+                );
+              }
               const val = edits[r.id]?.numeric_value ?? r.numeric_value ?? undefined;
-              return <InputNumber size="small" className="w-full" value={val ?? undefined} onChange={(v) => setEdits((p) => ({ ...p, [r.id]: { numeric_value: v ?? null } }))} />;
+              return (
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <InputNumber size="small" className="w-full" value={val ?? undefined} onChange={(v) => setEdits((p) => ({ ...p, [r.id]: { numeric_value: v ?? null } }))} />
+                    {canCalculate && <CalcAction test={test} result={r} />}
+                  </div>
+                  {calcTag}
+                </div>
+              );
             },
           },
           {
@@ -253,6 +300,16 @@ function WorklistTestCard({ test, editable, onRemove, removing }: { test: Sample
             render: (_: unknown, r) => <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${EVALUATION_BADGE[r.evaluation]}`}>{EVALUATION_LABELS[r.evaluation]}</span>,
           },
         ]}
+      />
+      <ReasonDialog
+        open={!!pendingRows}
+        title="Reason for changing a saved result"
+        description="You are replacing a value that was already saved. The earlier value is kept in the history together with this reason."
+        reasonLabel="Reason for change *"
+        confirmLabel="Save results"
+        loading={enterMut.isPending}
+        onCancel={() => setPendingRows(null)}
+        onConfirm={(reason) => { if (pendingRows) void submitRows(pendingRows, reason); }}
       />
     </div>
   );

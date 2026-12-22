@@ -68,13 +68,19 @@ api.interceptors.response.use(
     // page reloads and the user loses the error message.
     const requestUrl = (error.config?.url ?? '') as string;
     const isLoginRequest = requestUrl.includes('/auth/login');
+    // A wrong current password (change password) or a wrong e-signature
+    // credential also answers 401. The session is still valid: the dialog
+    // shows the message, the user is not signed out.
+    const isCredentialCheck =
+      requestUrl.includes('/auth/change-password') ||
+      /_INVALID_CREDENTIALS$/.test(String(error.response?.data?.error?.details?.code ?? '')); // signature or witness password
     const isDemoToken =
       typeof localStorage !== 'undefined' &&
       (() => {
         try { return JSON.parse(atob(localStorage.getItem('qk_token')?.split('.')[0] ?? '')).demo === true; }
         catch { return false; }
       })();
-    if (status === 401 && !isDemoToken && !isLoginRequest) {
+    if (status === 401 && !isDemoToken && !isLoginRequest && !isCredentialCheck) {
       localStorage.removeItem('qk_token');
       localStorage.removeItem('qk_user');
       // Also drop the persisted zustand auth store (key: 'qk-auth'). Without

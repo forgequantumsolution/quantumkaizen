@@ -60,6 +60,7 @@ import EquipmentListPage from '@/features/lims/EquipmentListPage';
 import EquipmentDetailPage from '@/features/lims/EquipmentDetailPage';
 import CertificationsPage from '@/features/lims/CertificationsPage';
 import MethodsPage from '@/features/lims/MethodsPage';
+import FormulasPage from '@/features/lims/FormulasPage';
 import SpecListPage from '@/features/lims/SpecListPage';
 import SpecDetailPage from '@/features/lims/SpecDetailPage';
 import SampleListPage from '@/features/lims/SampleListPage';
@@ -88,6 +89,21 @@ import LimsDashboardPage from '@/features/lims/LimsDashboardPage';
 import DataReviewPage from '@/features/lims/DataReviewPage';
 import LimsConfigLayout from '@/features/lims/LimsConfigLayout';
 import LimsModuleLayout from '@/features/lims/LimsModuleLayout';
+import BatchesPage from '@/features/lims/BatchesPage';
+import BatchReleasePage from '@/features/lims/BatchReleasePage';
+import RetainedSamplesPage from '@/features/lims/RetainedSamplesPage';
+import MonitoringPage from '@/features/lims/monitoring/MonitoringPage';
+import LimsReportsPage from '@/features/lims/ReportsPage';
+import AnalyticalRecordPage from '@/features/lims/AnalyticalRecordPage';
+import LabResourcesLayout from '@/features/lims/resources/LabResourcesLayout';
+import ResourcesOverviewPage from '@/features/lims/resources/ResourcesOverviewPage';
+import ReagentsPage from '@/features/lims/resources/ReagentsPage';
+import LabReferenceStandardsPage from '@/features/lims/resources/ReferenceStandardsPage';
+import WorkingStandardsPage from '@/features/lims/resources/WorkingStandardsPage';
+import SolutionsPage from '@/features/lims/resources/SolutionsPage';
+import RecipesPage from '@/features/lims/resources/RecipesPage';
+import ColumnsPage from '@/features/lims/resources/ColumnsPage';
+import AuthorisationsPage from '@/features/lims/resources/AuthorisationsPage';
 import CalibrationModuleLayout from '@/features/calibration/CalibrationModuleLayout';
 import CalibrationDashboardPage from '@/features/calibration/CalibrationDashboardPage';
 import InstrumentListPage from '@/features/calibration/InstrumentListPage';
@@ -128,6 +144,7 @@ import RiskReviewListPage from '@/features/risk/RiskReviewListPage';
 import RiskFrameworkPage from '@/features/risk/RiskFrameworkPage';
 import RiskCategoryPage from '@/features/risk/RiskCategoryPage';
 import RiskLibraryPage from '@/features/risk/RiskLibraryPage';
+import { useIdleLogout } from '@/lib/useIdleLogout';
 // System
 import SettingsPage from '@/pages/SettingsPage';
 import AppearancePage from '@/pages/AppearancePage';
@@ -138,6 +155,7 @@ import PageContainer from '@/components/layout/PageContainer';
 
 export default function App() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  useIdleLogout();
   const refreshUser = useAuthStore((s) => s.refreshUser);
   // On every full page load, reconcile the cached permissions with the server
   // (GET /auth/me). Without this a browser refresh only rehydrates the persisted
@@ -256,14 +274,31 @@ export default function App() {
           <Route element={<LimsModuleLayout />}>
             <Route path="/lims/dashboard" element={<LimsDashboardPage />} />
             <Route path="/lims/samples" element={<SampleListPage />} />
+            <Route path="/lims/batches" element={<BatchesPage />} />
+            <Route path="/lims/release" element={<BatchReleasePage />} />
+            <Route path="/lims/retained" element={<RetainedSamplesPage />} />
             <Route path="/lims/worklists" element={<WorklistsPage />} />
             <Route path="/lims/qc" element={<QcMaterialsPage />} />
             <Route path="/lims/stability" element={<StabilityListPage />} />
             <Route path="/lims/oos" element={<OosListPage />} />
             <Route path="/lims/coa" element={<CoaListPage />} />
             <Route path="/lims/data-review" element={<DataReviewPage />} />
+            <Route path="/lims/monitoring" element={<MonitoringPage />} />
+            <Route path="/lims/reports" element={<LimsReportsPage />} />
+            {/* Lab Resources — its own sub-navigation inside the LIMS tab bar */}
+            <Route path="/lims/resources" element={<LabResourcesLayout />}>
+              <Route index element={<ResourcesOverviewPage />} />
+              <Route path="reagents" element={<ReagentsPage />} />
+              <Route path="reference-standards" element={<LabReferenceStandardsPage />} />
+              <Route path="working-standards" element={<WorkingStandardsPage />} />
+              <Route path="solutions" element={<SolutionsPage />} />
+              <Route path="recipes" element={<RecipesPage />} />
+              <Route path="columns" element={<ColumnsPage />} />
+              <Route path="authorisations" element={<AuthorisationsPage />} />
+            </Route>
           </Route>
           <Route path="/lims/samples/:id" element={<SampleDetailPage />} />
+          <Route path="/lims/samples/:id/record" element={<AnalyticalRecordPage />} />
 
           {/* LIMS Configuration — all set-up-once master data under one grouped area */}
           <Route path="/lims/config" element={<Navigate to="/lims/labs" replace />} />
@@ -279,6 +314,7 @@ export default function App() {
             <Route path="/lims/customers" element={<CustomersPage />} />
             <Route path="/lims/suppliers" element={<SuppliersPage />} />
             <Route path="/lims/methods" element={<MethodsPage />} />
+            <Route path="/lims/formulas" element={<FormulasPage />} />
             <Route path="/lims/tests" element={<TestDefinitionsPage />} />
             <Route path="/lims/panels" element={<TestPanelsPage />} />
             <Route path="/lims/specifications" element={<SpecListPage />} />

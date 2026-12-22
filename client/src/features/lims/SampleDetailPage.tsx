@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { App, Button, DatePicker, Input, InputNumber, Modal, Select, Spin, Table } from 'antd';
-import { ArrowLeft, TestTube, History, Boxes, Plus, ArrowRightLeft, FileBadge, Trash2 } from 'lucide-react';
+import { App, Button, DatePicker, Input, InputNumber, Modal, Radio, Select, Spin, Table } from 'antd';
+import { ArrowLeft, TestTube, History, Boxes, Plus, ArrowRightLeft, FileBadge, Trash2, PackageCheck, Check, X, Tag, FileText } from 'lucide-react';
+import { formatDate, formatDateTime } from '@/lib/utils';
 import { useGenerateCoa } from '@/lib/api/coa';
 import type { Dayjs } from 'dayjs';
 import { QRCodeSVG } from 'qrcode.react';
@@ -9,11 +10,13 @@ import PageContainer from '@/components/layout/PageContainer';
 import UnitSelect from './UnitSelect';
 import { useHasPermission } from '@/stores/authStore';
 import {
-  useSample, useTransitionSample, useAddCustody, useAddAliquot, useStorageLocations, useDeleteSample,
-  SAMPLE_STATUS_LABELS, type SampleStatus, type CustodyAction, type Aliquot,
+  useSample, useTransitionSample, useAddCustody, useAddAliquot, useStorageLocations, useDeleteSample, useReceiveSample,
+  SAMPLE_STATUS_LABELS, RECEIPT_CHECKS, RECEIPT_DECISION_LABELS, SAMPLING_PLAN_LABELS,
+  type SampleStatus, type CustodyAction, type Aliquot, type ReceiptDecision, type SampleDetail,
 } from '@/lib/api/samples';
-import { STATUS_BADGE } from './SampleListPage';
+import { STATUS_BADGE, isSampleOverdue } from './SampleListPage';
 import SampleTestsPanel from './SampleTestsPanel';
+import LabelPrintDialog, { sampleLabel } from './LabelPrint';
 
 // Lifecycle progression only. Final RELEASE/REJECT is an e-signed disposition
 // (see SampleTestsPanel) — gated on reviewed tests + no OOS — not a free enum hop.
@@ -41,6 +44,9 @@ export default function SampleDetailPage() {
 
   const [custodyOpen, setCustodyOpen] = useState(false);
   const [aliquotOpen, setAliquotOpen] = useState(false);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const [labelOpen, setLabelOpen] = useState(false);
+  const canReadResults = useHasPermission('result.read');
 
   if (isLoading || !s) {
     return <PageContainer><div className="flex items-center justify-center py-32"><Spin /></div></PageContainer>;
@@ -77,6 +83,11 @@ export default function SampleDetailPage() {
           <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${STATUS_BADGE[s.status]}`}>{SAMPLE_STATUS_LABELS[s.status]}</span>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <Button icon={<Tag size={14} />} onClick={() => setLabelOpen(true)}>Print label</Button>
+          {canReadResults && <Button icon={<FileText size={14} />} onClick={() => nav(`/lims/samples/${s.id}/record`)}>Analytical record</Button>}
+          {canUpdate && !s.receipt_status && s.status === 'REGISTERED' && (
+            <Button icon={<PackageCheck size={14} />} onClick={() => setReceiptOpen(true)}>Record receipt</Button>
+          )}
           {canUpdate && NEXT[s.status].map((t) => (
             <Button key={t.status} danger={t.danger} type={t.danger ? 'default' : 'primary'} onClick={() => doTransition(t.status, t.label, t.danger)} loading={transitionMut.isPending}>
               {t.label}
@@ -97,6 +108,22 @@ export default function SampleDetailPage() {
         {/* Info */}
         <div className="lg:col-span-2 bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2"><TestTube size={18} className="text-gray-400" />{s.product_name}</h2>
+          <div className="flex items-end gap-8 flex-wrap mb-4 pb-4 border-b border-gray-100">
+            <div>
+              <div className="text-[11px] text-gray-500 uppercase tracking-wide">A.R. No.</div>
+              <div className="text-xl font-semibold font-mono text-gray-900 mt-0.5">{s.ar_number ?? '—'}</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-gray-500 uppercase tracking-wide">Due</div>
+              <div className={`text-sm mt-0.5 ${isSampleOverdue(s) ? 'text-red-600 font-semibold' : 'text-gray-900'}`}>
+                {s.due_at ? formatDate(s.due_at) : '—'}{isSampleOverdue(s) && ' · overdue'}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-gray-500 uppercase tracking-wide">Receipt in QC</div>
+              <div className="text-sm text-gray-900 mt-0.5">{s.receipt_status ? RECEIPT_DECISION_LABELS[s.receipt_status] : 'Not recorded'}</div>
+            </div>
+          </div>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
             <Field label="Batch" value={s.batch_no ?? '—'} mono />
             <Field label="Type" value={s.sample_type ?? '—'} />
@@ -107,6 +134,8 @@ export default function SampleDetailPage() {
             <Field label="Source" value={s.source_site ?? '—'} />
             <Field label="Current Location" value={s.current_location_name ?? '—'} />
             <Field label="Sampling Point" value={s.sampling_point_name ?? '—'} />
+            <Field label="Sampling Plan" value={s.sampling_plan ? SAMPLING_PLAN_LABELS[s.sampling_plan] : '—'} />
+            <Field label="Containers" value={containersText(s)} />
             {s.customer_name && <Field label="Customer" value={s.customer_name} />}
             {s.supplier_name && <Field label="Supplier" value={s.supplier_name} />}
             <Field label="Collected" value={s.collected_at ? new Date(s.collected_at).toLocaleDateString() : '—'} />
@@ -121,6 +150,8 @@ export default function SampleDetailPage() {
           <div className="font-mono text-sm text-gray-800 mt-2">{s.barcode}</div>
         </div>
       </div>
+
+      <ReceiptCard s={s} />
 
       {/* Aliquots */}
       <div className="bg-white rounded-xl border border-gray-200 p-5 mb-4">
@@ -169,8 +200,134 @@ export default function SampleDetailPage() {
       </div>
 
       <CustodyModal open={custodyOpen} onClose={() => setCustodyOpen(false)} id={id!} storageOpts={storageOpts} currentLocId={s.current_location_id} />
+      <ReceiptModal open={receiptOpen} onClose={() => setReceiptOpen(false)} id={id!} />
       <AliquotModal open={aliquotOpen} onClose={() => setAliquotOpen(false)} id={id!} storageOpts={storageOpts} />
+      <LabelPrintDialog label={labelOpen ? sampleLabel(s) : null} onClose={() => setLabelOpen(false)} />
     </PageContainer>
+  );
+}
+
+const containersText = (s: SampleDetail): string => {
+  if (s.containers_total == null && s.containers_sampled == null) return '—';
+  if (s.containers_total == null) return `${s.containers_sampled} sampled`;
+  return s.containers_sampled != null ? `${s.containers_sampled} sampled of ${s.containers_total} received` : `${s.containers_total} received`;
+};
+
+const RECEIPT_BADGE: Record<ReceiptDecision, string> = {
+  ACCEPTED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  ACCEPTED_WITH_REMARKS: 'bg-amber-50 text-amber-700 border-amber-200',
+  REJECTED: 'bg-red-50 text-red-700 border-red-200',
+};
+
+/** The receipt as it was recorded. Read-only: a receipt is recorded once. */
+function ReceiptCard({ s }: { s: SampleDetail }) {
+  if (!s.receipt_status) return null;
+  const checklist = s.receipt_checklist ?? [];
+  return (
+    <div className="bg-white rounded-xl border border-gray-200 p-5 mb-4">
+      <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
+        <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5"><PackageCheck size={15} className="text-gray-500" />Receipt in QC</h3>
+        <span className="inline-flex items-center gap-2">
+          <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${RECEIPT_BADGE[s.receipt_status]}`}>{RECEIPT_DECISION_LABELS[s.receipt_status]}</span>
+          <span className="text-[11px] text-gray-500">{formatDateTime(s.receipt_at)}</span>
+        </span>
+      </div>
+      {checklist.length > 0 && (
+        <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5 mb-3">
+          {checklist.map((c) => (
+            <li key={c.key} className="flex items-start gap-2 text-sm text-gray-800">
+              {c.ok
+                ? <Check size={15} className="text-emerald-600 shrink-0 mt-0.5" aria-label="Yes" />
+                : <X size={15} className="text-red-600 shrink-0 mt-0.5" aria-label="No" />}
+              <span>{c.label}<span className="sr-only"> — {c.ok ? 'Yes' : 'No'}</span></span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
+        <Field label="Temperature on receipt" value={s.receipt_temp_c != null ? `${s.receipt_temp_c} °C` : '—'} />
+        <div className="col-span-2"><Field label="Remarks" value={s.receipt_remarks || '—'} /></div>
+      </div>
+      {s.receipt_status === 'REJECTED' && <p className="text-[12px] text-red-700 mt-3">The sample was rejected at receipt. It is cancelled and cannot be tested.</p>}
+    </div>
+  );
+}
+
+const RECEIPT_REMARKS_MIN = 10;
+
+function ReceiptModal({ open, onClose, id }: { open: boolean; onClose: () => void; id: string }) {
+  const { message } = App.useApp();
+  const mut = useReceiveSample(id);
+  const [answers, setAnswers] = useState<Record<string, boolean | undefined>>({});
+  const [decision, setDecision] = useState<ReceiptDecision>('ACCEPTED');
+  const [temp, setTemp] = useState<number | null>(null);
+  const [remarks, setRemarks] = useState('');
+
+  const reset = () => { setAnswers({}); setDecision('ACCEPTED'); setTemp(null); setRemarks(''); };
+
+  const allAnswered = RECEIPT_CHECKS.every((c) => answers[c.key] !== undefined);
+  const failed = RECEIPT_CHECKS.filter((c) => answers[c.key] === false).length;
+  const remarksLength = remarks.trim().length;
+  const needsRemarks = decision !== 'ACCEPTED';
+  // The same rules the server applies.
+  const problem = !allAnswered ? 'Answer every check.'
+    : decision === 'ACCEPTED' && failed > 0 ? `${failed} check${failed === 1 ? '' : 's'} answered No: accept with remarks or reject the sample.`
+    : needsRemarks && remarksLength < RECEIPT_REMARKS_MIN ? `Give remarks of at least ${RECEIPT_REMARKS_MIN} characters (${remarksLength}/${RECEIPT_REMARKS_MIN}).`
+    : null;
+
+  const submit = async () => {
+    if (problem) return;
+    try {
+      await mut.mutateAsync({
+        decision,
+        checklist: RECEIPT_CHECKS.map((c) => ({ key: c.key, ok: answers[c.key] === true })),
+        temperature_c: temp,
+        remarks: remarks.trim() || null,
+      });
+      message.success(decision === 'REJECTED' ? 'Sample rejected at receipt' : 'Receipt recorded');
+      onClose();
+    } catch (e) { message.error(extractErr(e)); }
+  };
+
+  return (
+    <Modal
+      title="Record receipt in QC" open={open} onCancel={onClose} centered destroyOnClose width={620} afterClose={reset}
+      footer={[
+        <Button key="cancel" onClick={onClose} disabled={mut.isPending}>Cancel</Button>,
+        <Button key="ok" type="primary" danger={decision === 'REJECTED'} disabled={!!problem} loading={mut.isPending} onClick={submit}>
+          {decision === 'REJECTED' ? 'Reject sample' : 'Record receipt'}
+        </Button>,
+      ]}
+    >
+      <div className="space-y-3">
+        <ul className="divide-y divide-gray-100 rounded-md border border-gray-200">
+          {RECEIPT_CHECKS.map((c) => (
+            <li key={c.key} className="flex items-center justify-between gap-3 px-3 py-2">
+              <span className="text-sm text-gray-800">{c.label}</span>
+              <Radio.Group
+                size="small" optionType="button" buttonStyle="solid" className="shrink-0"
+                value={answers[c.key] === undefined ? undefined : answers[c.key] ? 'yes' : 'no'}
+                onChange={(e) => setAnswers((p) => ({ ...p, [c.key]: e.target.value === 'yes' }))}
+                options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]}
+              />
+            </li>
+          ))}
+        </ul>
+        <div className="grid grid-cols-[160px_1fr] gap-3">
+          <F label="Temperature (°C)"><InputNumber value={temp ?? undefined} onChange={(v) => setTemp(v ?? null)} min={-100} max={100} className="w-full" placeholder="Optional" /></F>
+          <F label="Decision *">
+            <Radio.Group value={decision} onChange={(e) => setDecision(e.target.value)} optionType="button" buttonStyle="solid"
+              options={[{ value: 'ACCEPTED', label: 'Accept' }, { value: 'ACCEPTED_WITH_REMARKS', label: 'Accept with remarks' }, { value: 'REJECTED', label: 'Reject' }]} />
+          </F>
+        </div>
+        <F label={needsRemarks ? 'Remarks *' : 'Remarks'}>
+          <Input.TextArea rows={3} value={remarks} onChange={(e) => setRemarks(e.target.value)} maxLength={1000}
+            placeholder={needsRemarks ? 'What was found, and why the sample is accepted or rejected' : 'Optional'} />
+        </F>
+        {decision === 'REJECTED' && <div className="text-[12px] text-red-700">A rejected sample is cancelled and cannot be tested.</div>}
+        {problem && <div className="text-[12px] text-amber-700">{problem}</div>}
+      </div>
+    </Modal>
   );
 }
 

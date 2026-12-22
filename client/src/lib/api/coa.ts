@@ -108,12 +108,46 @@ export const useGenerateCoa = () => {
 };
 export const useIssueCoa = (id: string) => {
   const qc = useQueryClient();
-  return useMutation<Coa, unknown, { credential?: string | null }>({ mutationFn: (b) => api.post(`/coa/${id}/issue`, b).then((r) => r.data), onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }) });
+  return useMutation<Coa, unknown, { credential: string; reason: string }>({ mutationFn: (b) => api.post(`/coa/${id}/issue`, b).then((r) => r.data), onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }) });
 };
 export const useRevokeCoa = (id: string) => {
   const qc = useQueryClient();
-  return useMutation<Coa, unknown, { reason?: string | null; credential?: string | null }>({ mutationFn: (b) => api.post(`/coa/${id}/revoke`, b).then((r) => r.data), onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }) });
+  return useMutation<Coa, unknown, { credential: string; reason: string }>({ mutationFn: (b) => api.post(`/coa/${id}/revoke`, b).then((r) => r.data), onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }) });
 };
+
+// ── Printed document (letterhead, identification, results, conclusion, signatures) ──
+export type CoaRow = [label: string, value: string, wide?: boolean];
+export interface CoaLine { test: string; method: string; reference: string; limit: string; result: string; conforms: boolean | null }
+export interface CoaSigner { name: string; title: string | null; at: string | null; sig_id: string | null; note: string | null }
+export interface CoaDocumentData {
+  id: string;
+  coa_number: string;
+  status: CoaStatus;
+  version: number;
+  issue_date: string;
+  format_no: string;
+  verify_token: string | null;
+  company: { name: string; address: string; licence_no: string | null; phone: string | null; email: string | null; logo: string | null };
+  template: { code: string; title: string | null; header_html: string | null; footer_html: string | null } | null;
+  incoming: boolean;
+  item: CoaRow[];
+  sample: CoaRow[];
+  results: CoaLine[];
+  complies: boolean;
+  conclusion: string;
+  remarks: string;
+  statement: string;
+  abbreviations: string;
+  analysts: CoaSigner[];
+  reviewers: CoaSigner[];
+  approvers: CoaSigner[];
+  prepared_by: string | null;
+  prepared_at: string;
+  revoked_at: string | null;
+  revoked_by: string | null;
+}
+export const useCoaDocument = (id: string | undefined) =>
+  useQuery<CoaDocumentData>({ queryKey: [...keys.detail(id ?? ''), 'document'], queryFn: () => api.get(`/coa/${id}/document`).then((r) => r.data), enabled: !!id });
 
 // ── Templates ──
 export const useCoaTemplates = (params: { search?: string } = {}) =>

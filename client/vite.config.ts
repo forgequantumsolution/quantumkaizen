@@ -2,6 +2,11 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
+// Dev proxy target for /api and /socket.io. Defaults to the deployed server at
+// http://68.178.164.38:8081 (nginx serves the SPA and forwards /api to the API).
+// Set VITE_PROXY_TARGET=http://127.0.0.1:4000 to work against a local backend.
+const proxyTarget = process.env.VITE_PROXY_TARGET?.trim() || 'http://68.178.164.38:8081';
+
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
   resolve: {
@@ -13,10 +18,8 @@ export default defineConfig(({ mode }) => ({
     port: 5173,
     proxy: {
       '/api': {
-        // Point the dev proxy at the local backend so the SPA talks to it
-        // through same-origin /api (no CORS). Swap to the remote target
-        // (e.g. http://68.178.164.38:8080) when not running the backend locally.
-        target: 'http://127.0.0.1:4000',
+        // Same-origin /api in dev, so no CORS.
+        target: proxyTarget,
         changeOrigin: true,
         configure: (proxy) => {
           proxy.on('error', (_err, _req, res) => {
@@ -28,7 +31,8 @@ export default defineConfig(({ mode }) => ({
         },
       },
       '/socket.io': {
-        target: 'http://127.0.0.1:4000',
+        target: proxyTarget,
+        changeOrigin: true,
         ws: true,
       },
     },

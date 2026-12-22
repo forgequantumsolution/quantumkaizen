@@ -4,6 +4,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
+export type MaterialType = 'RM' | 'PM' | 'IPC' | 'FP';
+
+export const MATERIAL_TYPE_LABELS: Record<MaterialType, string> = {
+  RM: 'Raw material',
+  PM: 'Packaging material',
+  IPC: 'In-process',
+  FP: 'Finished product',
+};
+
 export interface Product {
   id: string;
   code: string;
@@ -14,6 +23,11 @@ export interface Product {
   category: string | null;
   markets: string | null;
   default_panel_id: string | null;
+  /** Drives the batch rules. Cannot change once the product has batches. */
+  material_type: MaterialType | null;
+  shelf_life_months: number | null;
+  retest_months: number | null;
+  storage_condition: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -27,6 +41,10 @@ export interface ProductUpsert {
   category?: string | null;
   markets?: string | null;
   default_panel_id?: string | null;
+  material_type?: MaterialType | null;
+  shelf_life_months?: number | null;
+  retest_months?: number | null;
+  storage_condition?: string | null;
   is_active?: boolean;
 }
 
