@@ -69,7 +69,7 @@ export default function SpecVersionsPage() {
       <Drawer
         open={editorId !== undefined}
         onClose={() => setEditorId(undefined)}
-        width={920}
+        width={1080}
         destroyOnClose
         title={
           <span className="flex items-center gap-2 text-sm">
@@ -91,9 +91,20 @@ export default function SpecVersionsPage() {
 }
 
 type LineRow = Omit<SpecLine, 'id'>;
+
+/** Alert limits must lie within the specification limits (and min below max). Null when the line is fine. */
+function alertLimitError(l: Pick<LineRow, 'min_value' | 'max_value' | 'alert_min' | 'alert_max'>): string | null {
+  const { min_value: min, max_value: max, alert_min: aMin, alert_max: aMax } = l;
+  if (aMin != null && aMax != null && aMin > aMax) return 'Alert min is above alert max.';
+  if (aMin != null && min != null && aMin < min) return `Alert min must not be below Min (${min}).`;
+  if (aMin != null && max != null && aMin > max) return `Alert min must not be above Max (${max}).`;
+  if (aMax != null && max != null && aMax > max) return `Alert max must not be above Max (${max}).`;
+  if (aMax != null && min != null && aMax < min) return `Alert max must not be below Min (${min}).`;
+  return null;
+}
 const emptyLine = (sequence: number): LineRow => ({
   analyte_id: null, test_definition_id: null, name: '', unit: null,
-  min_value: null, max_value: null, target_value: null, text_criteria: null,
+  min_value: null, max_value: null, alert_min: null, alert_max: null, target_value: null, text_criteria: null,
   decimals: null, sig_figs: null, mandatory: true, sequence,
 });
 
@@ -119,6 +130,7 @@ function SpecVersionEditor({ id, onCreated, onDeleted }: { id: string | null; on
   const [grade, setGrade] = useState('');
   const [market, setMarket] = useState('');
   const [pharmacopoeia, setPharmacopoeia] = useState('');
+  const [edition, setEdition] = useState('');
   const [lines, setLines] = useState<LineRow[]>([emptyLine(0)]);
   const [hydrated, setHydrated] = useState(isCreate);
 
@@ -130,6 +142,7 @@ function SpecVersionEditor({ id, onCreated, onDeleted }: { id: string | null; on
       setGrade(spec.grade ?? '');
       setMarket(spec.market ?? '');
       setPharmacopoeia(spec.pharmacopoeia ?? '');
+      setEdition(spec.pharmacopoeia_edition ?? '');
       setLines(spec.lines.length ? spec.lines.map(({ id: _id, ...l }) => l) : [emptyLine(0)]);
       setHydrated(true);
     }
@@ -162,11 +175,14 @@ function SpecVersionEditor({ id, onCreated, onDeleted }: { id: string | null; on
     grade: grade || null,
     market: market || null,
     pharmacopoeia: pharmacopoeia || null,
+    pharmacopoeia_edition: edition.trim() || null,
     lines: lines.filter((l) => l.name.trim()).map((l, i) => ({ ...l, sequence: i })),
   });
 
   const handleSave = async () => {
     if (!name.trim()) return message.error('Name is required');
+    const bad = lines.find((l) => l.name.trim() && alertLimitError(l));
+    if (bad) return message.error(`${bad.name}: ${alertLimitError(bad)}`);
     try {
       if (isCreate) {
         const created = await createMut.mutateAsync(buildBody());
@@ -235,6 +251,7 @@ function SpecVersionEditor({ id, onCreated, onDeleted }: { id: string | null; on
         <Field label="Grade" className="md:col-span-3"><Input value={grade} disabled={!editable} onChange={(e) => setGrade(e.target.value)} placeholder="e.g. IP" /></Field>
         <Field label="Market" className="md:col-span-3"><Input value={market} disabled={!editable} onChange={(e) => setMarket(e.target.value)} placeholder="e.g. EU / US" /></Field>
         <Field label="Pharmacopoeia" className="md:col-span-3"><Input value={pharmacopoeia} disabled={!editable} onChange={(e) => setPharmacopoeia(e.target.value)} placeholder="IP / BP / USP" /></Field>
+        <Field label="Pharmacopoeia edition" className="md:col-span-3"><Input value={edition} disabled={!editable} maxLength={60} onChange={(e) => setEdition(e.target.value)} placeholder="e.g. IP 2022" /></Field>
       </div>
 
       {/* Acceptance criteria grid */}
@@ -248,21 +265,25 @@ function SpecVersionEditor({ id, onCreated, onDeleted }: { id: string | null; on
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-[11px] uppercase tracking-wide text-gray-500 border-b border-gray-100">
-                <th className="py-2 pr-2 w-[16%]">Analyte</th>
-                <th className="py-2 px-2 w-[14%]">Name</th>
+                <th className="py-2 pr-2 w-[14%]">Analyte</th>
+                <th className="py-2 px-2 w-[12%]">Name</th>
                 <th className="py-2 px-2 w-[8%]">Unit</th>
-                <th className="py-2 px-2 w-[8%]">Min</th>
-                <th className="py-2 px-2 w-[8%]">Max</th>
-                <th className="py-2 px-2 w-[8%]">Target</th>
-                <th className="py-2 px-2 w-[12%]">Text criteria</th>
-                <th className="py-2 px-2 w-[7%]">Dec</th>
-                <th className="py-2 px-2 w-[7%]">Sig</th>
-                <th className="py-2 px-2 w-[8%]">Mand.</th>
-                {editable && <th className="py-2 pl-2 w-[4%]" />}
+                <th className="py-2 px-2 w-[7%]">Min</th>
+                <th className="py-2 px-2 w-[7%]">Max</th>
+                <th className="py-2 px-2 w-[7%]" title="Alert (trend) limit: a result inside the specification but below this is flagged OOT">Alert min</th>
+                <th className="py-2 px-2 w-[7%]" title="Alert (trend) limit: a result inside the specification but above this is flagged OOT">Alert max</th>
+                <th className="py-2 px-2 w-[7%]">Target</th>
+                <th className="py-2 px-2 w-[11%]">Text criteria</th>
+                <th className="py-2 px-2 w-[6%]">Dec</th>
+                <th className="py-2 px-2 w-[6%]">Sig</th>
+                <th className="py-2 px-2 w-[5%]">Mand.</th>
+                {editable && <th className="py-2 pl-2 w-[3%]" />}
               </tr>
             </thead>
             <tbody>
-              {lines.map((l, i) => (
+              {lines.map((l, i) => {
+                const alertErr = alertLimitError(l);
+                return (
                 <tr key={i} className="border-b border-gray-50 align-top">
                   <td className="py-1.5 pr-2">
                     <Select size="small" value={l.analyte_id ?? undefined} disabled={!editable} onChange={(v) => onAnalyte(i, v ?? null)} allowClear showSearch optionFilterProp="label" placeholder="—" className="w-full"
@@ -272,6 +293,13 @@ function SpecVersionEditor({ id, onCreated, onDeleted }: { id: string | null; on
                   <td className="py-1.5 px-2"><UnitSelect size="small" value={l.unit} disabled={!editable} onChange={(v) => setLine(i, { unit: v })} placeholder="%" /></td>
                   <td className="py-1.5 px-2"><InputNumber size="small" value={l.min_value ?? undefined} disabled={!editable} onChange={(v) => setLine(i, { min_value: v ?? null })} className="w-full" /></td>
                   <td className="py-1.5 px-2"><InputNumber size="small" value={l.max_value ?? undefined} disabled={!editable} onChange={(v) => setLine(i, { max_value: v ?? null })} className="w-full" /></td>
+                  <td className="py-1.5 px-2" colSpan={2}>
+                    <div className="grid grid-cols-2 gap-4">
+                      <InputNumber size="small" value={l.alert_min ?? undefined} disabled={!editable} status={alertErr ? 'error' : undefined} onChange={(v) => setLine(i, { alert_min: v ?? null })} className="w-full" />
+                      <InputNumber size="small" value={l.alert_max ?? undefined} disabled={!editable} status={alertErr ? 'error' : undefined} onChange={(v) => setLine(i, { alert_max: v ?? null })} className="w-full" />
+                    </div>
+                    {alertErr && <div className="mt-0.5 text-[10px] text-red-600 leading-tight">{alertErr}</div>}
+                  </td>
                   <td className="py-1.5 px-2"><InputNumber size="small" value={l.target_value ?? undefined} disabled={!editable} onChange={(v) => setLine(i, { target_value: v ?? null })} className="w-full" /></td>
                   <td className="py-1.5 px-2"><Input size="small" value={l.text_criteria ?? ''} disabled={!editable} onChange={(e) => setLine(i, { text_criteria: e.target.value || null })} placeholder="Complies…" /></td>
                   <td className="py-1.5 px-2"><InputNumber size="small" min={0} max={12} value={l.decimals ?? undefined} disabled={!editable} onChange={(v) => setLine(i, { decimals: v ?? null })} className="w-full" /></td>
@@ -279,12 +307,14 @@ function SpecVersionEditor({ id, onCreated, onDeleted }: { id: string | null; on
                   <td className="py-1.5 px-2"><Switch size="small" checked={l.mandatory} disabled={!editable} onChange={(v) => setLine(i, { mandatory: v })} /></td>
                   {editable && <td className="py-1.5 pl-2 text-right"><button onClick={() => removeLine(i)} className="text-gray-400 hover:text-red-600"><X size={14} /></button></td>}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
           {lines.length === 0 && <div className="py-6 text-center text-sm text-gray-400">No acceptance lines yet.</div>}
         </div>
 
+        <p className="mt-3 text-[11px] text-gray-500">Alert limits are optional and lie inside the specification limits: a result within Min – Max but outside the alert limits is flagged <b>OOT</b> (out of trend).</p>
         {defs.length > 0 && (
           <p className="mt-3 text-[11px] text-gray-400">Tip: link lines to test definitions or analytes from master data to drive automated result evaluation.</p>
         )}

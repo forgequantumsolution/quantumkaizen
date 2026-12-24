@@ -2,6 +2,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { NotFound } from '../../lib/httpError';
+import { refuse } from '../../lib/lims-kit';
 import { writeTrail } from '../audit/compliance.service';
 import type { ListProductQuery, ProductUpsertInput } from './product.schema';
 
@@ -20,6 +21,10 @@ const serialize = (p: Prisma.ProductGetPayload<object>) => ({
   category: p.category,
   markets: p.markets,
   default_panel_id: p.defaultPanelId,
+  material_type: p.materialType,
+  shelf_life_months: p.shelfLifeMonths,
+  retest_months: p.retestMonths,
+  storage_condition: p.storageCondition,
   is_active: p.isActive,
   created_at: p.createdAt,
   updated_at: p.updatedAt,
@@ -63,6 +68,10 @@ export const createProduct = async (input: ProductUpsertInput, userId?: string) 
       category: input.category ?? null,
       markets: input.markets ?? null,
       defaultPanelId: input.default_panel_id ?? null,
+      materialType: input.material_type ?? null,
+      shelfLifeMonths: input.shelf_life_months ?? null,
+      retestMonths: input.retest_months ?? null,
+      storageCondition: input.storage_condition ?? null,
       isActive: input.is_active ?? true,
       createdById: userId ?? null,
     },
@@ -73,6 +82,12 @@ export const createProduct = async (input: ProductUpsertInput, userId?: string) 
 
 export const updateProduct = async (id: string, input: ProductUpsertInput, userId?: string) => {
   const existing = await getRow(id);
+  // The material type decides which batch rules apply, so it is fixed once batches exist.
+  // Fields the caller leaves out keep their value: older screens do not send them.
+  if (input.material_type !== undefined && (input.material_type ?? null) !== existing.materialType && existing.materialType) {
+    const batches = await prisma.batch.count({ where: { productId: id, isDeleted: false } });
+    if (batches) throw refuse('MATERIAL_TYPE_LOCKED', 'The material type cannot change once the product has batches.');
+  }
   const updated = await prisma.product.update({
     where: { id },
     data: {
@@ -83,6 +98,10 @@ export const updateProduct = async (id: string, input: ProductUpsertInput, userI
       category: input.category ?? null,
       markets: input.markets ?? null,
       defaultPanelId: input.default_panel_id ?? null,
+      materialType: input.material_type === undefined ? existing.materialType : input.material_type,
+      shelfLifeMonths: input.shelf_life_months === undefined ? existing.shelfLifeMonths : input.shelf_life_months,
+      retestMonths: input.retest_months === undefined ? existing.retestMonths : input.retest_months,
+      storageCondition: input.storage_condition === undefined ? existing.storageCondition : input.storage_condition,
       isActive: input.is_active ?? existing.isActive,
     },
   });

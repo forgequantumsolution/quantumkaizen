@@ -7,10 +7,21 @@ import { api } from '@/lib/api';
 export type OosPhase = 'PHASE_1A' | 'PHASE_1B' | 'PHASE_2' | 'CLOSED';
 export type OosStatus = 'OPEN' | 'IN_PROGRESS' | 'CLOSED';
 export type OosClassification = 'LAB_ERROR' | 'NON_LAB_ERROR' | 'CONFIRMED_OOS' | 'INVALIDATED';
+export type OosKind = 'OOS' | 'OOT';
+
+/** One Phase Ia laboratory check. `ok` stays null until it is answered. */
+export interface Phase1Check {
+  key: string;
+  label: string;
+  ok: boolean | null;
+  note?: string | null;
+}
 
 export interface Investigation {
   id: string;
   code: string;
+  kind?: OosKind;
+  phase1_checklist?: Phase1Check[];
   title: string;
   sample_id: string | null;
   sample_test_id: string | null;
@@ -74,6 +85,8 @@ export interface UpdateInvestigationBody {
   retest_required?: boolean;
   resample_required?: boolean;
   classification?: string | null;
+  /** Always the full list. */
+  phase1_checklist?: Phase1Check[];
 }
 export interface AdvancePhaseBody {
   phase: 'PHASE_1B' | 'PHASE_2' | 'CLOSED';
@@ -82,9 +95,10 @@ export interface AdvancePhaseBody {
 }
 export interface CloseInvestigationBody {
   classification: OosClassification;
-  conclusion?: string | null;
+  /** At least 10 characters: it is the signature reason. */
+  conclusion: string;
   capa_id?: string | null;
-  credential?: string | null;
+  credential: string;
 }
 
 const keys = {
@@ -172,6 +186,11 @@ export const STATUS_BADGE: Record<OosStatus, string> = {
   OPEN: 'bg-blue-50 text-blue-700 border-blue-200',
   IN_PROGRESS: 'bg-amber-50 text-amber-700 border-amber-200',
   CLOSED: 'bg-gray-100 text-gray-500 border-gray-200',
+};
+
+export const KIND_BADGE: Record<OosKind, string> = {
+  OOS: 'bg-red-50 text-red-700 border-red-200',
+  OOT: 'bg-amber-50 text-amber-700 border-amber-200',
 };
 
 export const CLASSIFICATION_LABELS: Record<OosClassification, string> = {

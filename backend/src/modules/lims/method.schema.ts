@@ -16,6 +16,13 @@ export const MethodUpsertSchema = z.object({
   default_unit: z.string().max(60).optional().nullable(),
   price: z.coerce.number().min(0).optional().nullable(),
   is_active: z.boolean().optional(),
+  // LIMS 3.0 — method control (omitted fields keep their value)
+  status: z.enum(['DRAFT', 'APPROVED', 'RETIRED']).optional(),
+  version: z.coerce.number().int().min(1).optional(),
+  pharmacopoeia_ref: z.string().max(150).optional().nullable(),
+  validation_status: z.enum(['VALIDATED', 'VERIFIED', 'PENDING']).optional().nullable(),
+  validated_on: z.string().optional().nullable(),
+  valid_until: z.string().optional().nullable(),
 });
 
 export type ListMethodQuery = z.infer<typeof ListMethodQuerySchema>;

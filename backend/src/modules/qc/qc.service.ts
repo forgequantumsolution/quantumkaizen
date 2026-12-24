@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, NotFound } from '../../lib/httpError';
 import { writeTrail } from '../audit/compliance.service';
+import { nextNumber } from '../../lib/lims-kit';
 import type { QcMaterialUpsertInput, ListQcMaterialQuery, RecordQcResultInput } from './qc.schema';
 
 // ── Westgard multirule ────────────────────────────────────────────────────────
@@ -39,7 +40,7 @@ export const westgard = (zs: number[]): { status: 'ACCEPT' | 'WARN' | 'REJECT'; 
 };
 
 // ── materials ─────────────────────────────────────────────────────────────────
-const nextCode = async () => `QC-${String((await prisma.qcMaterial.count()) + 1).padStart(3, '0')}`;
+const nextCode = () => nextNumber('QC', { pad: 3, existing: async (p) => (await prisma.qcMaterial.findMany({ where: { code: { startsWith: p } }, select: { code: true } })).map((c) => c.code) });
 const serializeMaterial = (m: Prisma.QcMaterialGetPayload<object>, results = 0) => ({
   id: m.id, code: m.code, name: m.name, analyte_name: m.analyteName, method_id: m.methodId, lot_no: m.lotNo,
   unit: m.unit, target_mean: m.targetMean, target_sd: m.targetSd, is_active: m.isActive, result_count: results,

@@ -36,6 +36,17 @@ import stabilityRoutes from './modules/stability/stability.routes';
 import coaRoutes from './modules/coa/coa.routes';
 import coaPublicRoutes from './modules/coa/coa.public.routes';
 import limsAnalyticsRoutes from './modules/lims-analytics/lims-analytics.routes';
+import labInventoryRoutes from './modules/lab-inventory/lab-inventory.routes';
+import batchRoutes from './modules/batch/batch.routes';
+import batchReleaseRouter from './modules/batch-release/batch-release.routes';
+import retainedSampleRouter from './modules/retained-sample/retained-sample.routes';
+import calcFormulaRouter from './modules/calc-formula/calc-formula.routes';
+import monitoringRouter from './modules/monitoring/monitoring.routes';
+import equipmentLogRouter from './modules/equipment-log/equipment-log.routes';
+import auditReviewRouter from './modules/audit-review/audit-review.routes';
+import limsReportRouter from './modules/lims-report/lims-report.routes';
+import erpRouter from './modules/integration/erp.routes';
+import limsFileRouter from './modules/lims-file/lims-file.routes';
 import navCountsRoutes from './modules/nav-counts/nav-counts.routes';
 import navGroupRoutes from './modules/nav-group/nav-group.routes';
 import dashboardRoutes from './modules/dashboard/dashboard.routes';
@@ -113,6 +124,7 @@ export const buildApp = () => {
   app.use('/api/public/coa', coaPublicRoutes); // LIMS 2.0 — public CoA QR verify (no auth) — must precede the '/api' catch-all
   app.use('/api/public/lms', lmsPublicRoutes);
   app.use('/api/public/calibration', calibrationPublicRouter); // Calibration — public label QR verify (no auth)
+  app.use('/api/integrations/erp', erpRouter); // ERP interface — its own API key, no user session; must precede the '/api' catch-all
   app.use('/api/auth', authRoutes);
   app.use('/api/users', userRoutes);
   app.use('/api/departments', departmentRoutes);
@@ -143,6 +155,16 @@ export const buildApp = () => {
   app.use('/api/stability', stabilityRoutes); // LIMS 2.0 — stability (ICH Q1A)
   app.use('/api/coa', coaRoutes); // LIMS 2.0 — certificate of analysis
   app.use('/api/lims-analytics', limsAnalyticsRoutes); // LIMS 2.0 — dashboard, TAT, workload, data-review
+  app.use('/api/lab-inventory', labInventoryRoutes); // LIMS 3.0 — reagents, standards, solutions, columns, analyst authorisation
+  app.use('/api/batches', batchRoutes); // LIMS 3.0 — batches (lots) of a product
+  app.use('/api/batch-releases', batchReleaseRouter);
+  app.use('/api/retained-samples', retainedSampleRouter);
+  app.use('/api/calc-formulas', calcFormulaRouter);
+  app.use('/api/monitoring', monitoringRouter);
+  app.use('/api/equipment-logs', equipmentLogRouter);
+  app.use('/api/audit-reviews', auditReviewRouter);
+  app.use('/api/lims-reports', limsReportRouter);
+  app.use('/api/lims-files', limsFileRouter);
   // Risk Management (QRM). All four routers share the /api/risk base; the more
   // specific literal prefixes (analytics, assessments, controls/libraries) are
   // mounted before the generic frameworks/registers/risks router.

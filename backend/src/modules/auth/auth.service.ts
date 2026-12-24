@@ -3,11 +3,12 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { hashPassword, verifyPassword } from '../../lib/password';
 import { signToken } from '../../lib/jwt';
-import { Conflict, Unauthorized } from '../../lib/httpError';
+import { BadRequest, Conflict, Forbidden, HttpError, Unauthorized } from '../../lib/httpError';
+import { env } from '../../config/env';
 import { computeEffectivePermissions } from '../../lib/effective-permissions';
 import { recordAudit } from '../../lib/audit';
 import { syncMatrixForUser } from '../lms/lms-assign.service';
-import type { LoginInput, RegisterInput } from './auth.schema';
+import type { ChangePasswordInput, LoginInput, RegisterInput } from './auth.schema';
 
 const publicUserSelect = {
   id: true,
@@ -68,6 +69,7 @@ const flatten = async (user: RawUser) => {
 };
 
 export const registerUser = async (input: RegisterInput) => {
+  if (env.ALLOW_SELF_REGISTRATION !== 'true') throw Forbidden('Sign-up is closed. Ask an administrator to create your account.');
   const existing = await prisma.user.findUnique({ where: { email: input.email } });
   if (existing) throw Conflict('Email already in use');
 
@@ -78,8 +80,7 @@ export const registerUser = async (input: RegisterInput) => {
       email: input.email,
       name: input.name,
       passwordHash,
-      departmentId: input.departmentId,
-      roleId: input.roleId,
+      passwordChangedAt: new Date(),
     },
     select: publicUserSelect,
   });
@@ -134,10 +135,33 @@ export const loginUser = async (input: LoginInput) => {
     throw Unauthorized('Invalid credentials');
   }
 
+  // A locked account refuses even the right password until the lock runs out,
+  // so a guessing attack cannot keep trying behind the scenes.
+  if (dbUser.lockedUntil && dbUser.lockedUntil > new Date()) {
+    await recordFailedLogin(input.email, dbUser.id, 'Account is locked');
+    const mins = Math.max(1, Math.ceil((dbUser.lockedUntil.getTime() - Date.now()) / 60_000));
+    throw new HttpError(423, `Account locked after too many wrong passwords. Try again in ${mins} minute${mins === 1 ? '' : 's'} or ask an administrator.`, { code: 'ACCOUNT_LOCKED' });
+  }
+
   const ok = await verifyPassword(input.password, dbUser.passwordHash);
   if (!ok) {
-    await recordFailedLogin(input.email, dbUser.id, 'Incorrect password');
+    const count = dbUser.failedLoginCount + 1;
+    const lock = count >= env.LOGIN_MAX_ATTEMPTS;
+    await prisma.user.update({
+      where: { id: dbUser.id },
+      data: { failedLoginCount: lock ? 0 : count, lockedUntil: lock ? new Date(Date.now() + env.LOGIN_LOCK_MINUTES * 60_000) : null },
+    });
+    await recordFailedLogin(input.email, dbUser.id, lock ? `Incorrect password — account locked for ${env.LOGIN_LOCK_MINUTES} minutes` : 'Incorrect password');
     throw Unauthorized('Invalid credentials');
+  }
+
+  // The right password, but too old: refuse the session until it is changed.
+  if (env.PASSWORD_MAX_AGE_DAYS > 0) {
+    const since = dbUser.passwordChangedAt ?? dbUser.createdAt;
+    if (Date.now() - since.getTime() > env.PASSWORD_MAX_AGE_DAYS * 86_400_000) {
+      await prisma.user.update({ where: { id: dbUser.id }, data: { failedLoginCount: 0 } });
+      throw new HttpError(403, `Your password is more than ${env.PASSWORD_MAX_AGE_DAYS} days old. Set a new password to sign in.`, { code: 'PASSWORD_EXPIRED' });
+    }
   }
 
   const user = await prisma.user.findUnique({
@@ -148,7 +172,7 @@ export const loginUser = async (input: LoginInput) => {
 
   await prisma.user.update({
     where: { id: dbUser.id },
-    data: { lastLoginAt: new Date() },
+    data: { lastLoginAt: new Date(), failedLoginCount: 0, lockedUntil: null },
   });
 
   // One session id per login, carried in the token and stamped on every audit
@@ -180,4 +204,34 @@ export const loginUser = async (input: LoginInput) => {
 export const getCurrentUser = async (userId: string) => {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: publicUserSelect });
   return user ? await flatten(user) : null;
+};
+
+/** A signed-in user changes their own password. The current password is checked first. */
+/**
+ * Change a password without a session: for a user whose password has expired.
+ * The current password is checked under the same lockout rules as a login.
+ */
+export const changeExpiredPassword = async (input: { email: string; current_password: string; new_password: string }) => {
+  const u = await prisma.user.findUnique({ where: { email: input.email } });
+  if (!u || !u.isActive) throw Unauthorized('Invalid credentials');
+  if (u.lockedUntil && u.lockedUntil > new Date()) throw new HttpError(423, 'Account locked after too many wrong passwords. Try again later or ask an administrator.', { code: 'ACCOUNT_LOCKED' });
+  if (!(await verifyPassword(input.current_password, u.passwordHash))) {
+    const count = u.failedLoginCount + 1;
+    const lock = count >= env.LOGIN_MAX_ATTEMPTS;
+    await prisma.user.update({ where: { id: u.id }, data: { failedLoginCount: lock ? 0 : count, lockedUntil: lock ? new Date(Date.now() + env.LOGIN_LOCK_MINUTES * 60_000) : null } });
+    await recordFailedLogin(input.email, u.id, 'Incorrect password (password change)');
+    throw Unauthorized('Invalid credentials');
+  }
+  if (input.current_password === input.new_password) throw BadRequest('The new password must differ from the current one');
+  await prisma.user.update({ where: { id: u.id }, data: { passwordHash: await hashPassword(input.new_password), passwordChangedAt: new Date(), failedLoginCount: 0, lockedUntil: null } });
+  await recordAudit({ entityType: 'User', entityId: u.id, action: 'UPDATE', module: 'SECURITY', criticality: 'CRITICAL', entityLabel: u.email, field: 'password', newValue: 'changed (expired)' }, { userId: u.id });
+};
+
+export const changePassword = async (userId: string, input: ChangePasswordInput) => {
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, passwordHash: true } });
+  if (!u) throw Unauthorized();
+  if (!(await verifyPassword(input.current_password, u.passwordHash))) throw Unauthorized('Current password is incorrect');
+  if (input.current_password === input.new_password) throw BadRequest('The new password must differ from the current one');
+  await prisma.user.update({ where: { id: u.id }, data: { passwordHash: await hashPassword(input.new_password), passwordChangedAt: new Date() } });
+  await recordAudit({ entityType: 'User', entityId: u.id, action: 'UPDATE', module: 'SECURITY', criticality: 'CRITICAL', entityLabel: u.email, field: 'password', newValue: 'changed' }, { userId: u.id });
 };

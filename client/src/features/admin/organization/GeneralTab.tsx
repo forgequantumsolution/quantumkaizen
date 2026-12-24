@@ -29,6 +29,9 @@ interface FormValues {
   dateFormat: string;
   logoUrl: string;
   reportFooterText: string;
+  licenceNo: string;
+  phone: string;
+  email: string;
 }
 
 const LOGO_MAX_BYTES = 1_000_000; // ~1MB — keeps the base64 payload sane
@@ -88,6 +91,9 @@ export default function GeneralTab() {
       dateFormat: org.dateFormat,
       logoUrl: org.logoUrl ?? '',
       reportFooterText: org.reportFooterText ?? '',
+      licenceNo: org.licenceNo ?? '',
+      phone: org.phone ?? '',
+      email: org.email ?? '',
     };
   }, [org]);
 
@@ -122,6 +128,9 @@ export default function GeneralTab() {
       dateFormat: values.dateFormat,
       logoUrl: values.logoUrl || null,
       reportFooterText: values.reportFooterText.trim() || null,
+      licenceNo: values.licenceNo.trim() || null,
+      phone: values.phone.trim() || null,
+      email: values.email.trim() || null,
     };
     try {
       await update.mutateAsync(payload);
@@ -302,6 +311,37 @@ export default function GeneralTab() {
             ]}
           >
             <AntInput placeholder="https://example.com" />
+          </AppForm.Item>
+        </div>
+      </div>
+
+      {/* Letterhead */}
+      <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
+        <h2 className="text-h3 text-gray-900">Letterhead</h2>
+        <p className="text-sm text-gray-500 mb-0">
+          These details print on the Certificate of Analysis, together with the name, address and logo above.
+        </p>
+        <div className="grid grid-cols-2 gap-x-4">
+          <AppForm.Item
+            label="Manufacturing / Testing Licence No."
+            name="licenceNo"
+            className="col-span-2"
+            rules={[{ max: 80, message: 'Must be at most 80 characters' }]}
+          >
+            <AntInput maxLength={80} />
+          </AppForm.Item>
+          <AppForm.Item label="Phone" name="phone" rules={[{ max: 40, message: 'Must be at most 40 characters' }]}>
+            <AntInput maxLength={40} />
+          </AppForm.Item>
+          <AppForm.Item
+            label="Email"
+            name="email"
+            rules={[
+              { type: 'email', message: 'Enter a valid email address' },
+              { max: 120, message: 'Must be at most 120 characters' },
+            ]}
+          >
+            <AntInput maxLength={120} placeholder="qc@example.com" />
           </AppForm.Item>
         </div>
       </div>

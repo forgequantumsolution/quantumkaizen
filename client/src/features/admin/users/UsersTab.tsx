@@ -31,6 +31,19 @@ import { useRoles } from '@/features/admin/roles/hooks';
 import { useSites, useCreateSite } from '@/lib/api/sites';
 import { useHasPermission, useAuthStore } from '@/stores/authStore';
 
+// The server's new-password policy (backend lib/password-policy): mirrored here so
+// the form says what is wrong before the request is sent.
+const NEW_PASSWORD_HINT = 'At least 10 characters, with an upper-case letter, a lower-case letter, a digit and a symbol.';
+const NEW_PASSWORD_RULES = [
+  { min: 10, message: 'At least 10 characters' },
+  {
+    validator: (_: unknown, value?: string) =>
+      !value || (/[A-Z]/.test(value) && /[a-z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9]/.test(value))
+        ? Promise.resolve()
+        : Promise.reject(new Error('Needs an upper-case letter, a lower-case letter, a digit and a symbol')),
+  },
+];
+
 interface FormValues {
   email: string;
   password: string;
@@ -688,13 +701,13 @@ export default function UsersTab() {
               <AppForm.Item
                 label="Password"
                 name="password"
-                help="The user can change this later from their profile."
+                extra={`${NEW_PASSWORD_HINT} The user can change it later from their profile.`}
                 rules={[
                   { required: true, message: 'Password is required' },
-                  { min: 8, message: 'At least 8 characters' },
+                  ...NEW_PASSWORD_RULES,
                 ]}
               >
-                <AntInput.Password placeholder="At least 8 characters" autoComplete="new-password" />
+                <AntInput.Password placeholder="At least 10 characters" autoComplete="new-password" />
               </AppForm.Item>
             </>
           )}
@@ -761,12 +774,13 @@ export default function UsersTab() {
             <AppForm.Item
               label="New Password"
               name="password"
+              extra={NEW_PASSWORD_HINT}
               rules={[
                 { required: true, message: 'Password is required' },
-                { min: 8, message: 'At least 8 characters' },
+                ...NEW_PASSWORD_RULES,
               ]}
             >
-              <AntInput.Password placeholder="At least 8 characters" autoComplete="new-password" />
+              <AntInput.Password placeholder="At least 10 characters" autoComplete="new-password" />
             </AppForm.Item>
           </AppForm>
         )}

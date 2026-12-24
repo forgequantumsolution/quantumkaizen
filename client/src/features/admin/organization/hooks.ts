@@ -13,6 +13,10 @@ export interface Organization {
   dateFormat: string;
   logoUrl: string | null;
   reportFooterText: string | null;
+  /** Letterhead details printed on the Certificate of Analysis. */
+  licenceNo: string | null;
+  phone: string | null;
+  email: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -34,6 +34,9 @@ export const update = async (input: UpdateOrganizationInput) => {
       dateFormat: input.dateFormat,
       logoUrl: input.logoUrl === '' ? null : input.logoUrl,
       reportFooterText: input.reportFooterText === '' ? null : input.reportFooterText,
+      licenceNo: input.licenceNo === '' ? null : input.licenceNo,
+      phone: input.phone === '' ? null : input.phone,
+      email: input.email === '' ? null : input.email,
     },
   });
 };

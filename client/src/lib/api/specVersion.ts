@@ -16,6 +16,9 @@ export interface SpecLine {
   unit: string | null;
   min_value: number | null;
   max_value: number | null;
+  /** Alert (trend) limits, inside the specification: a result outside them is OOT. */
+  alert_min: number | null;
+  alert_max: number | null;
   target_value: number | null;
   text_criteria: string | null;
   decimals: number | null;
@@ -38,6 +41,8 @@ export interface SpecVersionSummary {
   version: number;
   status: SpecVersionStatus;
   pharmacopoeia: string | null;
+  /** Edition the limits were taken from, e.g. "IP 2022". */
+  pharmacopoeia_edition: string | null;
   effective_date: string | null;
   approved_at: string | null;
   approved_by_id: string | null;
@@ -58,6 +63,7 @@ export interface SpecVersionUpsert {
   grade?: string | null;
   market?: string | null;
   pharmacopoeia?: string | null;
+  pharmacopoeia_edition?: string | null;
   lines: Array<Omit<SpecLine, 'id'>>;
 }
 

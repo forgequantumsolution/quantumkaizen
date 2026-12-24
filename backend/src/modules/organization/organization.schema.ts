@@ -34,6 +34,9 @@ export const UpdateOrganizationSchema = z.object({
   dateFormat: z.string().max(20).optional(),
   logoUrl: LogoValue.optional().nullable(),
   reportFooterText: z.string().max(200).optional().nullable(),
+  licenceNo: z.string().max(80).optional().nullable(),
+  phone: z.string().max(40).optional().nullable(),
+  email: z.string().email().max(120).or(z.literal('')).optional().nullable(),
 });
 
 export type UpdateOrganizationInput = z.infer<typeof UpdateOrganizationSchema>;

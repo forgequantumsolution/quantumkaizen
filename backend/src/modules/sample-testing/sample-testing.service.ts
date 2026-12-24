@@ -9,26 +9,90 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, NotFound } from '../../lib/httpError';
-import { writeTrail, recordSignature } from '../audit/compliance.service';
+import { writeTrail } from '../audit/compliance.service';
+import { actorName, assertOtherPerson, commitSignature, nextNumber, refuse, SIGN_REASON_MIN, verifySigner } from '../../lib/lims-kit';
+import { assertAnalystAuthorised } from '../lab-inventory/lab-inventory.service';
+import { hasRawData } from '../lims-file/lims-file.service';
 import { openInvestigation } from '../oos/oos.service';
+import { logTestUse } from '../equipment-log/equipment-log.service';
+import { asVersion, requiredFormula } from '../calc-formula/calc-formula.service';
+import { CalcError, roundHalfUp, runFormula, type CalcRecord } from '../../lib/lims-calc';
 import type {
-  AssignTestsInput, EnterResultsInput, ReviewTestInput, DisposeSampleInput, StartTestInput,
+  AssignTestsInput, CalculateInput, EnterResultsInput, ReviewTestInput, DisposeSampleInput, StartTestInput,
   WorklistUpsertInput, ListSampleTestQuery, ListWorklistQuery,
 } from './sample-testing.schema';
 
 // ── evaluation ──────────────────────────────────────────────────────────────
 const round = (v: number, decimals?: number | null) =>
-  decimals == null ? v : Number(v.toFixed(decimals));
+  decimals == null ? v : roundHalfUp(v, decimals);
 
-/** Auto-evaluate a numeric value against snapshotted spec limits. */
-export const evaluateValue = (numeric: number | null, text: string | null, min: number | null, max: number | null, decimals?: number | null) => {
+/**
+ * Auto-evaluate a numeric value against snapshotted limits.
+ * Outside the specification = OOS. Inside it but outside the tighter alert
+ * (trend) limits = OOT: the result passes, and a trend investigation is raised.
+ */
+export const evaluateValue = (
+  numeric: number | null, text: string | null, min: number | null, max: number | null, decimals?: number | null,
+  alertMin?: number | null, alertMax?: number | null,
+) => {
   if (numeric == null && (text == null || text === '')) return { evaluation: 'PENDING' as const, isOutOfSpec: false };
   if (numeric == null) return { evaluation: 'NA' as const, isOutOfSpec: false }; // text-only result
   const v = round(numeric, decimals);
-  let oos = false;
-  if (min != null && v < min) oos = true;
-  if (max != null && v > max) oos = true;
-  return { evaluation: oos ? ('OOS' as const) : ('PASS' as const), isOutOfSpec: oos };
+  if ((min != null && v < min) || (max != null && v > max)) return { evaluation: 'OOS' as const, isOutOfSpec: true };
+  if ((alertMin != null && v < alertMin) || (alertMax != null && v > alertMax)) return { evaluation: 'OOT' as const, isOutOfSpec: false };
+  return { evaluation: 'PASS' as const, isOutOfSpec: false };
+};
+
+// ── sample status follows the work ───────────────────────────────────────────
+/**
+ * Moves the sample to match its tests: any test started → IN_TESTING, every
+ * test completed → IN_REVIEW. Never touches a sample that has a disposition,
+ * was cancelled, or was moved on by hand.
+ */
+export const syncSampleStatus = async (sampleId: string, userId?: string) => {
+  const s = await prisma.sample.findUnique({ where: { id: sampleId }, select: { status: true, disposition: true, sampleTests: { select: { status: true } } } });
+  if (!s || s.disposition || !['REGISTERED', 'IN_TESTING', 'IN_REVIEW'].includes(s.status)) return;
+  const live = s.sampleTests.filter((t) => t.status !== 'CANCELLED');
+  if (!live.length) return;
+  const allDone = live.every((t) => t.status === 'COMPLETED' || t.status === 'REVIEWED');
+  const anyStarted = live.some((t) => t.status !== 'PENDING');
+  const next = allDone ? 'IN_REVIEW' : anyStarted ? 'IN_TESTING' : 'REGISTERED';
+  if (next === s.status) return;
+  await prisma.sample.update({ where: { id: sampleId }, data: { status: next } });
+  await writeTrail({ entityType: 'Sample', entityId: sampleId, action: 'TRANSITION', field: 'status', oldValue: s.status, newValue: next, reason: 'Follows test progress' }, userId);
+};
+
+// ── start-test gate ──────────────────────────────────────────────────────────
+/**
+ * What must be true before work on a test begins: the sample was accepted in
+ * QC, the method is approved and its validation has not lapsed, the analyst is
+ * authorised for the method, and the instrument is in service and in calibration.
+ *
+ * Analyst authorisation is enforced from the moment the lab has recorded its
+ * first authorisation; until then the register is not in use and nothing is blocked.
+ */
+export const assertTestCanStart = async (sampleTestId: string, userId?: string, instrumentId?: string | null) => {
+  const t = await prisma.sampleTest.findUnique({
+    where: { id: sampleTestId },
+    select: { instrumentId: true, sample: { select: { receiptStatus: true, disposition: true } }, testDefinition: { select: { method: true } } },
+  });
+  if (!t) throw NotFound('Sample test not found');
+  if (t.sample.disposition) throw refuse('SAMPLE_DISPOSITIONED', `The sample is already ${t.sample.disposition.toLowerCase()}; no more testing can be recorded on it.`);
+  if (t.sample.receiptStatus === 'REJECTED') throw refuse('SAMPLE_REJECTED_AT_RECEIPT', 'This sample was rejected at receipt in QC and cannot be tested.');
+  const m = t.testDefinition?.method;
+  if (m) {
+    if (!m.isActive || m.isDeleted || m.status !== 'APPROVED') throw refuse('METHOD_NOT_APPROVED', `Method ${m.code} is not approved for use.`);
+    if (m.validationStatus === 'PENDING') throw refuse('METHOD_NOT_VALIDATED', `Method ${m.code} has not been validated yet.`);
+    if (m.validUntil && m.validUntil < new Date()) throw refuse('METHOD_VALIDATION_EXPIRED', `The validation of method ${m.code} has expired.`);
+    if (userId && (await prisma.analystAuthorisation.count()) > 0) await assertAnalystAuthorised(userId, m.id);
+  }
+  const instId = instrumentId ?? t.instrumentId;
+  if (instId) {
+    const e = await prisma.equipment.findUnique({ where: { id: instId }, select: { code: true, status: true, isDeleted: true, calibrationDueAt: true } });
+    if (!e || e.isDeleted) throw refuse('INSTRUMENT_NOT_FOUND', 'The instrument was not found.');
+    if (e.status !== 'ACTIVE') throw refuse('INSTRUMENT_NOT_IN_SERVICE', `Instrument ${e.code} is not in service (${e.status}).`);
+    if (e.calibrationDueAt && e.calibrationDueAt < new Date()) throw refuse('INSTRUMENT_CALIBRATION_OVERDUE', `Calibration of instrument ${e.code} is overdue.`);
+  }
 };
 
 // ── L2: resolve the effective spec version for a sample ──────────────────────
@@ -42,7 +106,7 @@ const effectiveSpecVersion = async (productId: string | null, stage = 'RELEASE')
   return candidates.find((c) => c.stage === stage) ?? candidates[0] ?? null;
 };
 
-type SpecLine = { id: string; name: string; unit: string | null; minValue: number | null; maxValue: number | null; decimals: number | null };
+type SpecLine = { id: string; name: string; unit: string | null; minValue: number | null; maxValue: number | null; decimals: number | null; alertMin: number | null; alertMax: number | null };
 const matchLine = (lines: SpecLine[], analyteName: string) =>
   lines.find((l) => l.name.trim().toLowerCase() === analyteName.trim().toLowerCase()) ?? null;
 
@@ -80,6 +144,7 @@ export const assignTests = async (sampleId: string, input: AssignTestsInput, use
               return {
                 analyteName: a.name, unit: a.unit ?? line?.unit ?? null, specLineId: line?.id ?? null,
                 minValue: line?.minValue ?? null, maxValue: line?.maxValue ?? null,
+                alertMin: line?.alertMin ?? null, alertMax: line?.alertMax ?? null,
                 decimals: a.decimals ?? line?.decimals ?? null, calculation: a.calculation ?? null,
                 evaluation: 'PENDING', enteredById: null,
               };
@@ -108,7 +173,7 @@ const productDefaultPanel = async (productId: string | null) => {
 // analyst worksheet can show what the test is and how to run it (not just a grid).
 const testInclude = {
   results: true,
-  testDefinition: { select: { technique: true, description: true, method: { select: { name: true, sopRef: true } } } },
+  testDefinition: { select: { technique: true, description: true, methodId: true, method: { select: { name: true, sopRef: true } } } },
   instrument: { select: { code: true, name: true } },
 } satisfies Prisma.SampleTestInclude;
 type STRow = Prisma.SampleTestGetPayload<{ include: typeof testInclude }>;
@@ -116,7 +181,7 @@ type STRow = Prisma.SampleTestGetPayload<{ include: typeof testInclude }>;
 const serializeResult = (r: STRow['results'][number]) => ({
   id: r.id, analyte_name: r.analyteName, unit: r.unit, numeric_value: r.numericValue, text_value: r.textValue,
   evaluation: r.evaluation, is_out_of_spec: r.isOutOfSpec, min_value: r.minValue, max_value: r.maxValue,
-  decimals: r.decimals, calculation: r.calculation, entered_at: r.enteredAt,
+  alert_min: r.alertMin, alert_max: r.alertMax, decimals: r.decimals, calculation: r.calculation, calc_record: r.calcRecord ?? null, entered_at: r.enteredAt,
 });
 const serializeTest = (t: STRow, extra: Record<string, unknown> = {}) => ({
   id: t.id, sample_id: t.sampleId, test_definition_id: t.testDefinitionId, test_name: t.testName,
@@ -125,6 +190,7 @@ const serializeTest = (t: STRow, extra: Record<string, unknown> = {}) => ({
   review_status: t.reviewStatus, reviewed_by_id: t.reviewedById, reviewed_at: t.reviewedAt,
   // method / execution context
   technique: t.testDefinition?.technique ?? null,
+  method_id: t.testDefinition?.methodId ?? null,
   method_name: t.testDefinition?.method?.name ?? null,
   sop_ref: t.testDefinition?.method?.sopRef ?? null,
   guidance: t.testDefinition?.description ?? null,
@@ -159,6 +225,7 @@ export const startTest = async (sampleTestId: string, input: StartTestInput, use
   const test = await prisma.sampleTest.findUnique({ where: { id: sampleTestId } });
   if (!test) throw NotFound('Sample test not found');
   if (test.status !== 'PENDING') throw BadRequest('Test has already been started');
+  await assertTestCanStart(sampleTestId, userId, input.instrument_id);
   await prisma.sampleTest.update({
     where: { id: sampleTestId },
     data: {
@@ -170,26 +237,61 @@ export const startTest = async (sampleTestId: string, input: StartTestInput, use
     },
   });
   await writeTrail({ entityType: 'SampleTest', entityId: sampleTestId, action: 'TRANSITION', field: 'status', oldValue: 'PENDING', newValue: 'IN_PROGRESS' }, userId);
+  await syncSampleStatus(test.sampleId, userId);
+  if (input.instrument_id) await logTestUse(input.instrument_id, { id: sampleTestId, testName: test.testName }, userId);
   return getSampleTest(sampleTestId);
 };
 
 // ── L3: result entry + auto evaluation ───────────────────────────────────────
-export const enterResults = async (sampleTestId: string, input: EnterResultsInput, userId?: string) => {
-  const test = await prisma.sampleTest.findUnique({ where: { id: sampleTestId }, include: { results: true } });
+const sameValue = (aN: number | null, aT: string | null, bN: number | null, bT: string | null) => aN === bN && (aT ?? '') === (bT ?? '');
+
+export const enterResults = async (sampleTestId: string, input: EnterResultsInput, userId?: string, calc?: Map<string, CalcRecord>) => {
+  const test = await prisma.sampleTest.findUnique({ where: { id: sampleTestId }, include: { results: true, testDefinition: { select: { methodId: true } } } });
   if (!test) throw NotFound('Sample test not found');
   if (test.reviewStatus === 'APPROVED') throw BadRequest('Reviewed tests are locked');
+  if (test.status === 'CANCELLED') throw BadRequest('This test was cancelled');
+  // Entering a first result starts the test, so the same gate applies.
+  await assertTestCanStart(sampleTestId, userId, input.instrument_id);
   const byId = new Map(test.results.map((r) => [r.id, r]));
+  // Where the method has an approved formula, the number comes from the calculation, never from the keyboard.
+  if (!calc && input.results.some((r) => r.numeric_value != null)) {
+    const must = await requiredFormula(test.testDefinition?.methodId);
+    if (must) throw refuse('FORMULA_REQUIRED', `This method must be calculated with ${must.code} v${must.version}. Enter the raw data in the calculation, not the result.`);
+  }
+
+  // A value that was already entered may only be replaced with a stated reason,
+  // and the value it replaces is kept.
+  const changes = input.results.filter((r) => {
+    const e = byId.get(r.result_id);
+    if (!e) return false;
+    const had = e.numericValue != null || (e.textValue != null && e.textValue !== '');
+    return had && !sameValue(e.numericValue, e.textValue, r.numeric_value ?? null, r.text_value ?? null);
+  });
+  const changeReason = (input.change_reason ?? '').trim();
+  if (changes.length && changeReason.length < SIGN_REASON_MIN) {
+    throw refuse('CHANGE_REASON_REQUIRED', `You are changing ${changes.length} result${changes.length === 1 ? '' : 's'} that ${changes.length === 1 ? 'was' : 'were'} already entered. Give a reason of at least ${SIGN_REASON_MIN} characters.`);
+  }
+  const who = await actorName(userId);
 
   const oosResultIds: string[] = [];
+  const ootResultIds: string[] = [];
   await prisma.$transaction(async (tx) => {
     for (const r of input.results) {
       const existing = byId.get(r.result_id);
       if (!existing) continue;
       const numeric = r.numeric_value ?? null;
       const text = r.text_value ?? null;
-      const { evaluation, isOutOfSpec } = evaluateValue(numeric, text, existing.minValue, existing.maxValue, existing.decimals);
-      await tx.result.update({ where: { id: r.result_id }, data: { numericValue: numeric, textValue: text, evaluation, isOutOfSpec, instrumentId: input.instrument_id ?? existing.instrumentId, enteredById: userId ?? null } });
+      if (changes.some((c) => c.result_id === r.result_id)) {
+        await tx.resultRevision.create({ data: { resultId: existing.id, numericValue: existing.numericValue, textValue: existing.textValue, evaluation: existing.evaluation, calcRecord: existing.calcRecord ?? Prisma.DbNull, reason: changeReason, changedById: userId ?? null, changedByName: who } });
+      }
+      const rec = calc?.get(r.result_id);
+      let { evaluation, isOutOfSpec } = evaluateValue(numeric, text, existing.minValue, existing.maxValue, rec ? rec.decimals : existing.decimals, existing.alertMin, existing.alertMax);
+      // staged acceptance rules (dissolution, content uniformity) decide on more than the limit
+      if (rec?.complies === false) { evaluation = 'OOS'; isOutOfSpec = true; }
+      await tx.result.update({ where: { id: r.result_id }, data: { numericValue: numeric, textValue: text, evaluation, isOutOfSpec,
+        calcRecord: rec ? (rec as unknown as Prisma.InputJsonValue) : Prisma.DbNull, calculation: rec ? `${rec.code} v${rec.version}` : existing.calculation, instrumentId: input.instrument_id ?? existing.instrumentId, enteredById: userId ?? null, enteredAt: new Date() } });
       if (isOutOfSpec) oosResultIds.push(r.result_id);
+      else if (evaluation === 'OOT') ootResultIds.push(r.result_id);
     }
     // Recompute test rollup.
     const after = await tx.result.findMany({ where: { sampleTestId } });
@@ -199,63 +301,123 @@ export const enterResults = async (sampleTestId: string, input: EnterResultsInpu
     await tx.sampleTest.update({
       where: { id: sampleTestId },
       data: {
-        analystName: input.analyst_name ?? test.analystName, analystId: userId ?? test.analystId,
+        analystName: input.analyst_name ?? test.analystName ?? who, analystId: userId ?? test.analystId,
         instrumentId: input.instrument_id ?? test.instrumentId,
         startedAt: test.startedAt ?? new Date(),
         status: allEntered ? 'COMPLETED' : 'IN_PROGRESS',
         completedAt: allEntered ? new Date() : null,
         overallResult: allEntered ? (anyOos ? 'OOS' : 'PASS') : null,
+        // a reworked test goes back to the reviewer
+        reviewStatus: 'PENDING', reviewedById: null, reviewedAt: null,
       },
     });
   }, { timeout: 30_000, maxWait: 10_000 });
 
-  await writeTrail({ entityType: 'SampleTest', entityId: sampleTestId, action: 'UPDATE', field: 'results', newValue: oosResultIds.length ? `OOS x${oosResultIds.length}` : 'entered' }, userId);
+  await writeTrail({ entityType: 'SampleTest', entityId: sampleTestId, action: 'UPDATE', field: 'results', newValue: oosResultIds.length ? `OOS x${oosResultIds.length}` : changes.length ? `changed x${changes.length}` : 'entered', reason: changes.length ? changeReason : undefined }, userId);
+  if (input.instrument_id) await logTestUse(input.instrument_id, { id: sampleTestId, testName: test.testName }, userId);
+  await syncSampleStatus(test.sampleId, userId);
 
-  // L4 — auto-raise an OOS investigation for the first breach.
+  // L4 — auto-raise an investigation for the first breach: OOS first, else a trend (OOT) alert.
   if (oosResultIds.length) {
     await openInvestigation({ sample_id: test.sampleId, sample_test_id: sampleTestId, result_id: oosResultIds[0], title: `OOS — ${test.testName}` }, userId).catch(() => undefined);
+  } else if (ootResultIds.length) {
+    await openInvestigation({ sample_id: test.sampleId, sample_test_id: sampleTestId, result_id: ootResultIds[0], title: `OOT — ${test.testName}`, kind: 'OOT' }, userId).catch(() => undefined);
   }
   return getSampleTest(sampleTestId);
+};
+
+/**
+ * Calculate a result from raw data with an approved formula. With `preview`
+ * nothing is saved: the analyst sees the steps and the rounded value first.
+ */
+export const calculateResult = async (resultId: string, input: CalculateInput, userId?: string) => {
+  const result = await prisma.result.findUnique({ where: { id: resultId }, include: { specLine: true, sampleTest: { include: { testDefinition: { select: { methodId: true } } } } } });
+  if (!result) throw NotFound('Result not found');
+  const formula = await prisma.calcFormula.findUnique({ where: { id: input.formula_id } });
+  if (!formula) throw NotFound('Formula not found');
+  if (formula.status !== 'APPROVED') throw refuse('FORMULA_NOT_APPROVED', `${formula.code} v${formula.version} is ${formula.status.toLowerCase()}. Only an approved formula can be used.`);
+  const must = await requiredFormula(result.sampleTest.testDefinition?.methodId);
+  if (must && must.id !== formula.id) throw refuse('FORMULA_REQUIRED', `This method must be calculated with ${must.code} v${must.version}.`);
+  if (!must && formula.methodIds.length) throw refuse('FORMULA_OTHER_METHOD', `${formula.code} v${formula.version} is approved for other methods only.`);
+
+  let rec: ReturnType<typeof runFormula>;
+  try {
+    rec = runFormula(asVersion(formula), input.inputs, { decimals: result.decimals, criterion: result.specLine?.textCriteria ?? null, lower: result.minValue, upper: result.maxValue });
+  } catch (e) {
+    if (e instanceof CalcError) throw refuse('CALC_INPUT_INVALID', e.message);
+    throw e;
+  }
+  const { nextStage, ...record } = rec;
+  const preview = evaluateValue(record.rounded, null, result.minValue, result.maxValue, record.decimals, result.alertMin, result.alertMax);
+  const outcome = { record, next_stage: nextStage ?? null, evaluation: record.complies === false ? 'OOS' : preview.evaluation };
+  if (input.preview) return { saved: false, ...outcome };
+  if (nextStage) throw refuse('NEXT_STAGE_REQUIRED', nextStage);
+  const test = await enterResults(result.sampleTestId, { results: [{ result_id: resultId, numeric_value: record.rounded }], instrument_id: input.instrument_id, change_reason: input.change_reason }, userId, new Map([[resultId, record]]));
+  return { saved: true, ...outcome, test };
+};
+
+/** Earlier values of a test's results, newest first. */
+export const getResultHistory = async (sampleTestId: string) => {
+  const rows = await prisma.resultRevision.findMany({ where: { result: { sampleTestId } }, include: { result: { select: { analyteName: true, unit: true } } }, orderBy: { changedAt: 'desc' } });
+  return { data: rows.map((r) => ({ id: r.id, result_id: r.resultId, analyte_name: r.result.analyteName, unit: r.result.unit, numeric_value: r.numericValue, text_value: r.textValue, evaluation: r.evaluation, calc_record: r.calcRecord ?? null, reason: r.reason, changed_by: r.changedByName, changed_at: r.changedAt })) };
 };
 
 // ── L3: second-person e-signed review ────────────────────────────────────────
 export const reviewTest = async (sampleTestId: string, input: ReviewTestInput, userId?: string) => {
   const test = await prisma.sampleTest.findUnique({ where: { id: sampleTestId } });
   if (!test) throw NotFound('Sample test not found');
-  if (test.status !== 'COMPLETED' && input.decision === 'APPROVED') throw BadRequest('Only completed tests can be approved');
-  if (test.analystId && test.analystId === userId) throw BadRequest('Second-person review: the analyst cannot review their own test');
-  if (input.credential) await recordSignature({ entity_type: 'SampleTest', entity_id: sampleTestId, meaning: `Test review: ${input.decision}`, credential: input.credential }, userId);
-  await prisma.sampleTest.update({ where: { id: sampleTestId }, data: { reviewStatus: input.decision, reviewedById: userId ?? null, reviewedAt: new Date(), status: input.decision === 'APPROVED' ? 'REVIEWED' : test.status } });
-  await writeTrail({ entityType: 'SampleTest', entityId: sampleTestId, action: 'TRANSITION', field: 'reviewStatus', newValue: input.decision, reason: input.remarks ?? undefined }, userId);
+  if (test.status !== 'COMPLETED') throw refuse('TEST_NOT_COMPLETE', test.status === 'REVIEWED' ? 'This test is already reviewed.' : 'Only a completed test can be reviewed.');
+  assertOtherPerson(userId, [test.analystId], 'REVIEWER_IS_ANALYST', 'Second-person review: the analyst cannot review their own test.');
+  const reason = input.reason ?? input.remarks;
+  const approved = input.decision === 'APPROVED';
+  // A test run on an instrument is approved against its raw data, so the data must be on the record.
+  if (approved && test.instrumentId && !(await hasRawData('SampleTest', sampleTestId))) {
+    throw refuse('RAW_DATA_REQUIRED', 'Attach the raw data of this instrument run before the test is approved.');
+  }
+  const signer = await verifySigner({ credential: input.credential, reason }, userId);
+  // A rejected test goes back to the analyst for rework; the entered values stay
+  // and any change to them then needs a reason.
+  await prisma.sampleTest.update({
+    where: { id: sampleTestId },
+    data: approved
+      ? { reviewStatus: 'APPROVED', reviewedById: signer.userId, reviewedAt: new Date(), status: 'REVIEWED' }
+      : { reviewStatus: 'REJECTED', reviewedById: signer.userId, reviewedAt: new Date(), status: 'IN_PROGRESS', completedAt: null },
+  });
+  await commitSignature({ entityType: 'SampleTest', entityId: sampleTestId, meaning: `Test review: ${input.decision}`, reason }, signer);
+  await writeTrail({ entityType: 'SampleTest', entityId: sampleTestId, action: 'TRANSITION', field: 'reviewStatus', newValue: input.decision, reason: reason ?? undefined }, userId);
+  await syncSampleStatus(test.sampleId, userId);
   return getSampleTest(sampleTestId);
 };
 
 // ── L5: e-signed sample disposition ──────────────────────────────────────────
 export const disposeSample = async (sampleId: string, input: DisposeSampleInput, userId?: string) => {
-  const sample = await prisma.sample.findFirst({ where: { id: sampleId, isDeleted: false }, include: { sampleTests: true } });
+  const sample = await prisma.sample.findFirst({ where: { id: sampleId, isDeleted: false }, include: { sampleTests: true, oosInvestigations: { where: { status: { not: 'CLOSED' } }, select: { code: true } } } });
   if (!sample) throw NotFound('Sample not found');
   if (sample.disposition) throw BadRequest(`Sample already ${sample.disposition}`);
+  const live = sample.sampleTests.filter((t) => t.status !== 'CANCELLED');
   if (input.disposition === 'RELEASED') {
-    if (!sample.sampleTests.length) throw BadRequest('No tests to release against');
-    const unreviewed = sample.sampleTests.filter((t) => t.reviewStatus !== 'APPROVED');
-    if (unreviewed.length) throw BadRequest(`${unreviewed.length} test(s) not yet review-approved`);
-    const failed = sample.sampleTests.filter((t) => t.overallResult === 'OOS' || t.overallResult === 'FAIL');
-    if (failed.length) throw BadRequest('Cannot release: out-of-spec results present');
+    if (!live.length) throw refuse('NO_TESTS', 'No tests to release against.');
+    const unreviewed = live.filter((t) => t.reviewStatus !== 'APPROVED');
+    if (unreviewed.length) throw refuse('TESTS_NOT_REVIEWED', `${unreviewed.length} test(s) not yet review-approved.`);
+    const failed = live.filter((t) => t.overallResult === 'OOS' || t.overallResult === 'FAIL');
+    if (failed.length) throw refuse('OOS_RESULTS_PRESENT', 'Cannot release: out-of-specification results present.');
+    if (sample.oosInvestigations.length) throw refuse('INVESTIGATION_OPEN', `Cannot release: investigation ${sample.oosInvestigations.map((o) => o.code).join(', ')} is still open.`);
   }
-  if (input.credential) await recordSignature({ entity_type: 'Sample', entity_id: sampleId, meaning: `Sample disposition: ${input.disposition}`, credential: input.credential }, userId);
+  const signer = await verifySigner({ credential: input.credential, reason: input.reason }, userId);
   await prisma.sample.update({
     where: { id: sampleId },
     data: {
       disposition: input.disposition, status: input.disposition === 'RELEASED' ? 'RELEASED' : 'REJECTED',
-      releasedById: userId ?? null, releasedAt: new Date(), reviewedById: userId ?? null, reviewedAt: new Date(), remarks: input.reason ?? sample.remarks,
+      releasedById: signer.userId, releasedAt: new Date(), reviewedById: signer.userId, reviewedAt: new Date(), remarks: input.reason ?? sample.remarks,
     },
   });
+  await commitSignature({ entityType: 'Sample', entityId: sampleId, meaning: `Sample disposition: ${input.disposition}`, reason: input.reason }, signer);
   await writeTrail({ entityType: 'Sample', entityId: sampleId, action: 'TRANSITION', field: 'disposition', newValue: input.disposition, reason: input.reason ?? undefined }, userId);
   return prisma.sample.findUnique({ where: { id: sampleId } }).then((s) => ({ id: s!.id, sample_number: s!.sampleNumber, status: s!.status, disposition: s!.disposition }));
 };
 
 // ── L3: worklists / batches ──────────────────────────────────────────────────
-const nextWorklistCode = async () => `WL-${new Date().getFullYear()}-${String((await prisma.worklist.count()) + 1).padStart(4, '0')}`;
+const nextWorklistCode = () => nextNumber('WL', { perYear: true, existing: async (p) => (await prisma.worklist.findMany({ where: { code: { startsWith: p } }, select: { code: true } })).map((c) => c.code) });
 const serializeWorklist = (w: Prisma.WorklistGetPayload<object>, tests = 0) => ({
   id: w.id, code: w.code, name: w.name, status: w.status, analyst_name: w.analystName, instrument_id: w.instrumentId,
   system_suitability: w.systemSuitability, notes: w.notes, test_count: tests, created_at: w.createdAt, updated_at: w.updatedAt,

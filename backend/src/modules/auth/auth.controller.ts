@@ -18,3 +18,14 @@ export const me = async (req: Request, res: Response) => {
   if (!user) throw NotFound('User not found');
   res.json({ user });
 };
+
+export const changeExpiredPassword = async (req: Request, res: Response) => {
+  await authService.changeExpiredPassword(req.body);
+  res.json({ ok: true });
+};
+
+export const changePassword = async (req: Request, res: Response) => {
+  if (!req.user) throw Unauthorized();
+  await authService.changePassword(req.user.userId, req.body);
+  res.status(204).send();
+};

@@ -34,6 +34,7 @@ export const RegisterSampleSchema = z.object({
   supplier_id: z.string().optional().nullable(), // W-1c — raw-material source
   sampling_point_id: z.string().optional().nullable(), // W-1a — where the sample was drawn
   batch_no: z.string().max(120).optional().nullable(),
+  batch_id: z.string().optional().nullable(), // LIMS 3.0 — link to the Batch record (fills batch_no)
   sample_type: z.string().max(80).optional().nullable(),
   source_site: z.string().max(200).optional().nullable(),
   specification_id: z.string().optional().nullable(),
@@ -45,7 +46,20 @@ export const RegisterSampleSchema = z.object({
   current_location_id: z.string().optional().nullable(),
   priority: z.string().max(20).optional().nullable(),
   remarks: z.string().max(1000).optional().nullable(),
+  // LIMS 3.0 — sampling plan: how many of the received containers are sampled
+  sampling_plan: z.enum(['ROOT_N_PLUS_1', 'ALL', 'FIXED']).optional().nullable(),
+  containers_total: z.coerce.number().int().min(1).max(100000).optional().nullable(),
+  containers_sampled: z.coerce.number().int().min(1).max(100000).optional().nullable(), // FIXED plan only
 });
+
+/** Receipt of the sample in QC: the checklist answers and the decision. */
+export const ReceiveSampleSchema = z.object({
+  decision: z.enum(['ACCEPTED', 'ACCEPTED_WITH_REMARKS', 'REJECTED']),
+  checklist: z.array(z.object({ key: z.string(), ok: z.boolean() })).min(1),
+  temperature_c: z.coerce.number().min(-100).max(100).optional().nullable(),
+  remarks: z.string().max(1000).optional().nullable(),
+});
+export type ReceiveSampleInput = z.infer<typeof ReceiveSampleSchema>;
 
 export const UpdateSampleSchema = RegisterSampleSchema.partial();
 

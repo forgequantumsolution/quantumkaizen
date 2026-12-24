@@ -1,7 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   Settings2, FlaskConical, Gauge, Snowflake, BadgeCheck, Package, Atom, Ruler,
-  MapPin, Users, Truck, Beaker, Layers, ScrollText, FileText,
+  MapPin, Users, Truck, Beaker, Layers, ScrollText, FileText, Calculator,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { cn } from '@/lib/utils';
@@ -41,6 +41,7 @@ const GROUPS: { label: string; items: { to: string; label: string; icon: typeof 
     label: 'Test Library',
     items: [
       { to: '/lims/methods', label: 'Test Methods', icon: Beaker, permission: 'method.read' },
+      { to: '/lims/formulas', label: 'Calculation Formulas', icon: Calculator, permission: 'result.read' },
       { to: '/lims/tests', label: 'Test Definitions', icon: FlaskConical, permission: 'test_definition.read' },
       { to: '/lims/panels', label: 'Test Panels', icon: Layers, permission: 'test_panel.read' },
       { to: '/lims/specifications', label: 'Specifications', icon: FileText, permission: 'specification.read' },

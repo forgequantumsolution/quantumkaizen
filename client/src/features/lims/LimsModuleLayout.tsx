@@ -1,7 +1,9 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, TestTubes, ClipboardList, Microscope, Thermometer,
-  AlertTriangle, Award, ShieldCheck, FlaskConical,
+  AlertTriangle, Award, ShieldCheck, FlaskConical, Boxes, Layers, PackageCheck, Archive,
+  Activity, FileBarChart,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { cn } from '@/lib/utils';
@@ -13,17 +15,42 @@ import { cn } from '@/lib/utils';
 const TABS = [
   { to: '/lims/dashboard', label: 'Overview', icon: LayoutDashboard, permission: 'lims_dashboard.read' },
   { to: '/lims/samples', label: 'Samples', icon: TestTubes, permission: 'sample.read' },
+  { to: '/lims/batches', label: 'Batches', icon: Layers, permission: 'batch.read' },
+  { to: '/lims/release', label: 'Release', icon: PackageCheck, permission: 'batch.read' },
+  { to: '/lims/retained', label: 'Retained', icon: Archive, permission: 'retained.read' },
   { to: '/lims/worklists', label: 'Worklists', icon: ClipboardList, permission: 'worklist.read' },
   { to: '/lims/qc', label: 'Quality Control', icon: Microscope, permission: 'qc.read' },
   { to: '/lims/stability', label: 'Stability', icon: Thermometer, permission: 'stability.read' },
   { to: '/lims/oos', label: 'OOS / OOT', icon: AlertTriangle, permission: 'oos.read' },
   { to: '/lims/coa', label: 'CoA', icon: Award, permission: 'coa.read' },
   { to: '/lims/data-review', label: 'Data Review', icon: ShieldCheck, permission: 'data_review.read' },
+  { to: '/lims/monitoring', label: 'Monitoring', icon: Activity, permission: 'monitoring.read' },
+  { to: '/lims/reports', label: 'Reports', icon: FileBarChart, permission: 'lims_dashboard.read' },
+  { to: '/lims/resources', label: 'Resources', icon: Boxes, permission: 'reagent.read' },
 ];
 
 export default function LimsModuleLayout() {
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const tabs = TABS.filter((t) => hasPermission(t.permission));
+
+  // The tab strip scrolls sideways when the tabs do not fit, so no label is ever
+  // cut short. Keep the active tab in view, and let a plain mouse wheel scroll it.
+  const navRef = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [pathname]);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
   return (
     <div>
       {/* Compact single-row header: identity + tabs share one line. Child pages
@@ -39,9 +66,10 @@ export default function LimsModuleLayout() {
             </h1>
             <div className="h-6 w-px bg-gray-200 shrink-0 hidden sm:block" />
 
-            {/* Segmented pill tabs — stretch to fill the row, equal-width tabs. */}
+            {/* Segmented pill tabs — they share spare width, never shrink below
+                their label, and the strip scrolls sideways when they do not fit. */}
             <div className="flex-1 min-w-0 -my-1">
-              <nav className="flex w-full gap-1.5 p-1 rounded-lg bg-gray-100/80 ring-1 ring-gray-200/60">
+              <nav ref={navRef} aria-label="LIMS sections" className="flex w-full gap-1 p-1 rounded-lg bg-gray-100/80 ring-1 ring-inset ring-gray-200/60 overflow-x-auto scrollbar-none">
                 {tabs.map((t) => {
                   const Icon = t.icon;
                   return (
@@ -50,7 +78,7 @@ export default function LimsModuleLayout() {
                       to={t.to}
                       className={({ isActive }) =>
                         cn(
-                          'flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 px-2 py-1.5 text-[13px] font-semibold rounded-md whitespace-nowrap transition-all duration-150',
+                          'grow shrink-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[13px] font-semibold rounded-md whitespace-nowrap transition-all duration-150',
                           isActive
                             ? 'bg-white text-gold-700 shadow-sm ring-1 ring-gray-200/80'
                             : 'text-gray-500 hover:text-gray-900 hover:bg-white/70',
@@ -58,7 +86,7 @@ export default function LimsModuleLayout() {
                       }
                     >
                       <Icon size={14} className="shrink-0" />
-                      <span className="truncate">{t.label}</span>
+                      <span>{t.label}</span>
                     </NavLink>
                   );
                 })}

@@ -292,7 +292,8 @@ export default function Sidebar() {
     };
     // Day-to-day LIMS operations open inside one tabbed frame (LimsModuleLayout),
     // mirroring the Audit module — the sub-sections (Overview / Samples / Worklists
-    // / QC / Stability / OOS / CoA / Data Review) are top tabs, not sidebar items.
+    // / QC / Stability / OOS / CoA / Data Review / Resources) are top tabs, not
+    // sidebar items.
     // Set-up-once master data lives under the separate "LIMS Configuration" entry.
     const limsItem: NavItem = {
       label: "LIMS",
@@ -303,12 +304,18 @@ export default function Sidebar() {
       activeForPrefixes: [
         "/lims/dashboard",
         "/lims/samples",
+        "/lims/batches",
+        "/lims/release",
+        "/lims/retained",
         "/lims/worklists",
         "/lims/qc",
         "/lims/stability",
         "/lims/oos",
         "/lims/coa",
         "/lims/data-review",
+        "/lims/monitoring",
+        "/lims/reports",
+        "/lims/resources",
       ],
     };
     // Calibration is its own module, not a LIMS sub-section: production gauges
@@ -353,6 +360,7 @@ export default function Sidebar() {
         "/lims/customers",
         "/lims/suppliers",
         "/lims/methods",
+        "/lims/formulas",
         "/lims/tests",
         "/lims/panels",
         "/lims/specifications",

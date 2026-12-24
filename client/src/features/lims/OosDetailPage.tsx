@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { App, Button, DatePicker, Input, Modal, Radio, Select, Spin, Switch } from 'antd';
-import { AlertTriangle, ArrowLeft, ShieldPlus, ExternalLink } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ShieldPlus, ExternalLink, ListChecks } from 'lucide-react';
+import SignDialog, { MIN_REASON_LENGTH } from './resources/SignDialog';
 import type { Dayjs } from 'dayjs';
 import PageContainer from '@/components/layout/PageContainer';
 import { useHasPermission } from '@/stores/authStore';
@@ -15,6 +16,8 @@ import {
   PHASE_LABELS,
   STATUS_BADGE,
   CLASSIFICATION_LABELS,
+  KIND_BADGE,
+  type Phase1Check,
   type OosPhase,
   type OosClassification,
   type Investigation,
@@ -106,6 +109,9 @@ export default function OosDetailPage() {
           </Link>
           <span className="text-gray-300">·</span>
           <span className="font-mono text-sm text-gray-700">{inv.code}</span>
+          <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${KIND_BADGE[inv.kind ?? 'OOS']}`}>
+            {inv.kind ?? 'OOS'}
+          </span>
           <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border bg-slate-50 text-slate-700 border-slate-200">
             {PHASE_LABELS[inv.phase]}
           </span>
@@ -181,6 +187,8 @@ export default function OosDetailPage() {
           </div>
         )}
       </div>
+
+      <Phase1Card inv={inv} editable={canUpdate && !closed} />
 
       {/* Risk. A confirmed OOS is a product-quality risk by definition — closing
           one as CONFIRMED_OOS raises the risk automatically when the trigger
@@ -363,78 +371,142 @@ function RaiseCapaModal({ open, onClose, oos }: { open: boolean; onClose: () => 
   );
 }
 
-function CloseModal({ open, onClose, id }: { open: boolean; onClose: () => void; id: string }) {
+/**
+ * Phase Ia laboratory checks. Each item is answered Yes or No, with an optional
+ * note; the investigation cannot move on or close until every item is answered.
+ */
+function Phase1Card({ inv, editable }: { inv: Investigation; editable: boolean }) {
   const { message } = App.useApp();
-  const closeMut = useCloseInvestigation(id);
-  const { data: capas } = useCapas({ page_size: 200 });
-  const capaOpts = (capas?.data ?? []).map((c) => ({ value: c.id, label: `${c.capa_number} — ${c.title} (${c.status})` }));
-  const [classification, setClassification] = useState<OosClassification>('LAB_ERROR');
-  const [conclusion, setConclusion] = useState('');
-  const [capaId, setCapaId] = useState<string | undefined>();
-  const [credential, setCredential] = useState('');
+  const updateMut = useUpdateInvestigation(inv.id);
+  const [items, setItems] = useState<Phase1Check[]>([]);
+  const [dirty, setDirty] = useState(false);
 
-  const submit = async () => {
+  useEffect(() => { setItems(inv.phase1_checklist ?? []); setDirty(false); }, [inv.phase1_checklist]);
+
+  if (items.length === 0) return null;
+  const answered = items.filter((c) => c.ok !== null).length;
+  const complete = answered === items.length;
+
+  const patch = (key: string, p: Partial<Phase1Check>) => {
+    setItems((list) => list.map((c) => (c.key === key ? { ...c, ...p } : c)));
+    setDirty(true);
+  };
+
+  const save = async () => {
     try {
-      await closeMut.mutateAsync({
-        classification,
-        conclusion: conclusion || null,
-        capa_id: capaId || null,
-        credential: credential || null,
-      });
-      message.success('Investigation closed');
-      onClose();
-      setConclusion('');
-      setCapaId(undefined);
-      setCredential('');
+      // The server replaces the list, so the full list is sent.
+      await updateMut.mutateAsync({ phase1_checklist: items.map((c) => ({ key: c.key, label: c.label, ok: c.ok, note: c.note?.trim() || null })) });
+      message.success('Laboratory checks saved');
     } catch (e) {
       message.error(extractErr(e));
     }
   };
 
   return (
-    <Modal
-      title="Close Investigation"
-      open={open}
-      onCancel={onClose}
-      onOk={submit}
-      okText="Close"
-      okButtonProps={{ danger: true, loading: closeMut.isPending }}
-      centered
-    >
-      <div className="space-y-3">
-        <Labeled label="Classification *">
-          <Select
-            value={classification}
-            onChange={setClassification}
-            className="w-full"
-            options={CLASSIFICATIONS.map((c) => ({ value: c, label: CLASSIFICATION_LABELS[c] }))}
-          />
-        </Labeled>
-        <Labeled label="Conclusion">
-          <Input.TextArea rows={3} value={conclusion} onChange={(e) => setConclusion(e.target.value)} />
-        </Labeled>
-        <Labeled label="Link CAPA">
-          <Select
-            value={capaId}
-            onChange={setCapaId}
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            className="w-full"
-            placeholder="Link an existing CAPA (optional)"
-            options={capaOpts}
-          />
-        </Labeled>
-        <Labeled label="Signature PIN / password">
-          <Input.Password
-            value={credential}
-            onChange={(e) => setCredential(e.target.value)}
-            placeholder="••••••"
-            onPressEnter={submit}
-          />
-        </Labeled>
+    <div className="bg-white rounded-xl border border-gray-200 p-5 mb-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap mb-1">
+        <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5">
+          <ListChecks size={15} className="text-gray-500" />Phase Ia laboratory checks
+        </h3>
+        <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${complete ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+          {answered} of {items.length} answered
+        </span>
       </div>
-    </Modal>
+      <p className="text-[11px] text-gray-500 mb-3">
+        Answer every check before moving to the next phase or closing. &ldquo;No&rdquo; means the check found a problem; say what in the note.
+      </p>
+      <ul className="divide-y divide-gray-100">
+        {items.map((c) => (
+          <li key={c.key} className="py-2.5 grid grid-cols-1 md:grid-cols-[1fr_auto_260px] gap-2 md:gap-4 md:items-center">
+            <div className="text-sm text-gray-800">{c.label}</div>
+            {editable ? (
+              <Radio.Group
+                size="small" optionType="button" buttonStyle="solid"
+                value={c.ok === null ? undefined : c.ok ? 'yes' : 'no'}
+                onChange={(e) => patch(c.key, { ok: e.target.value === 'yes' })}
+                options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]}
+              />
+            ) : (
+              <span className={`text-sm font-medium ${c.ok === null ? 'text-gray-400' : c.ok ? 'text-emerald-700' : 'text-red-700'}`}>
+                {c.ok === null ? 'Not answered' : c.ok ? 'Yes' : 'No'}
+              </span>
+            )}
+            {editable ? (
+              <Input size="small" value={c.note ?? ''} onChange={(e) => patch(c.key, { note: e.target.value })} placeholder="Note (optional)" maxLength={500} />
+            ) : (
+              <span className="text-[12px] text-gray-500">{c.note || '—'}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {editable && (
+        <div className="flex justify-end mt-3">
+          <Button type="primary" onClick={save} loading={updateMut.isPending} disabled={!dirty}>Save checks</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CloseModal({ open, onClose, id }: { open: boolean; onClose: () => void; id: string }) {
+  const { message } = App.useApp();
+  const closeMut = useCloseInvestigation(id);
+  const { data: capas } = useCapas({ page_size: 200 });
+  const capaOpts = (capas?.data ?? []).map((c) => ({ value: c.id, label: `${c.capa_number} — ${c.title} (${c.status})` }));
+  const [classification, setClassification] = useState<OosClassification>('LAB_ERROR');
+  const [capaId, setCapaId] = useState<string | undefined>();
+
+  useEffect(() => { if (open) { setClassification('LAB_ERROR'); setCapaId(undefined); } }, [open]);
+
+  const sendsBack = classification === 'LAB_ERROR' || classification === 'INVALIDATED';
+
+  return (
+    <SignDialog
+      open={open}
+      title="Close Investigation"
+      description={`You are signing the closure of this investigation. The conclusion is recorded as the signature reason (at least ${MIN_REASON_LENGTH} characters). Every Phase Ia laboratory check must be answered first.`}
+      confirmLabel="Sign & close"
+      reasonLabel="Conclusion *"
+      reasonPlaceholder="What the investigation found and what was decided"
+      danger
+      loading={closeMut.isPending}
+      onCancel={onClose}
+      onConfirm={async ({ credential, reason }) => {
+        try {
+          await closeMut.mutateAsync({ classification, conclusion: reason, capa_id: capaId || null, credential });
+          message.success(sendsBack ? 'Investigation closed — the test has been sent back for retest' : 'Investigation closed');
+          onClose();
+        } catch (e) {
+          message.error(extractErr(e));
+        }
+      }}
+    >
+      <Labeled label="Classification *">
+        <Select
+          value={classification}
+          onChange={setClassification}
+          className="w-full"
+          options={CLASSIFICATIONS.map((c) => ({ value: c, label: CLASSIFICATION_LABELS[c] }))}
+        />
+        <div className={`mt-1 text-[11px] ${sendsBack ? 'text-amber-700' : 'text-gray-500'}`}>
+          {sendsBack
+            ? 'Closing as Lab Error or Invalidated sends the test back for retest: the original result does not stand.'
+            : 'Lab Error and Invalidated send the test back for retest. With this classification the original result stands.'}
+        </div>
+      </Labeled>
+      <Labeled label="Link CAPA">
+        <Select
+          value={capaId}
+          onChange={setCapaId}
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          className="w-full"
+          placeholder="Link an existing CAPA (optional)"
+          options={capaOpts}
+        />
+      </Labeled>
+    </SignDialog>
   );
 }
 

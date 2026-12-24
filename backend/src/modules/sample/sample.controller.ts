@@ -22,3 +22,5 @@ export const transition = async (req: Request, res: Response) => res.json(await 
 export const addCustody = async (req: Request, res: Response) => res.json(await service.addCustody(req.params.id as string, req.body as AddCustodyInput, uid(req)));
 export const addAliquot = async (req: Request, res: Response) => res.json(await service.addAliquot(req.params.id as string, req.body as AddAliquotInput, uid(req)));
 export const remove = async (req: Request, res: Response) => { await service.deleteSample(req.params.id as string, uid(req)); res.status(204).send(); };
+
+export const receive = async (req: Request, res: Response) => res.json(await service.receiveSample(req.params.id as string, req.body, uid(req)));

@@ -5,6 +5,7 @@ import type { Dayjs } from 'dayjs';
 import { ShieldCheck, History, Search, ArrowRight } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { useHasPermission } from '@/stores/authStore';
+import PeriodicReviewSection from './PeriodicReviewSection';
 import {
   useAuditReview,
   useAuditEntityTypes,
@@ -135,8 +136,12 @@ export default function DataReviewPage() {
 
   return (
     <PageContainer>
+      <div className="mb-4"><Header /></div>
+
+      <PeriodicReviewSection />
+
       <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <Header />
+        <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5"><History size={15} className="text-gray-500" />Audit trail entries</h3>
         <div className="flex items-center gap-2 flex-wrap">
         <Select
           value={entityType}

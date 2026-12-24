@@ -10,7 +10,9 @@ import {
   PHASE_LABELS,
   STATUS_BADGE,
   CLASSIFICATION_LABELS,
+  KIND_BADGE,
   type Investigation,
+  type OosKind,
   type OosPhase,
   type OosStatus,
   type OosClassification,
@@ -26,7 +28,9 @@ export default function OosListPage() {
   const [phase, setPhase] = useState<OosPhase | undefined>();
   const [search, setSearch] = useState('');
   const { data, isLoading } = useInvestigations({ status, phase, search: search || undefined });
-  const rows = data?.data ?? [];
+  // The list endpoint has no kind filter, so this one is applied here.
+  const [kind, setKind] = useState<OosKind | undefined>();
+  const rows = (data?.data ?? []).filter((r) => !kind || (r.kind ?? 'OOS') === kind);
   const [open, setOpen] = useState(false);
 
   return (
@@ -48,6 +52,14 @@ export default function OosListPage() {
             placeholder="All statuses"
             style={{ width: 160 }}
             options={STATUSES.map((s) => ({ value: s, label: s.replace(/_/g, ' ') }))}
+          />
+          <Select
+            value={kind}
+            onChange={setKind}
+            allowClear
+            placeholder="OOS and OOT"
+            style={{ width: 140 }}
+            options={[{ value: 'OOS', label: 'OOS' }, { value: 'OOT', label: 'OOT' }]}
           />
           <Select
             value={phase}
@@ -89,6 +101,14 @@ export default function OosListPage() {
             dataIndex: 'code',
             width: 150,
             render: (v: string) => <span className="font-mono text-blue-600">{v}</span>,
+          },
+          {
+            title: 'Kind',
+            width: 80,
+            render: (_: unknown, r) => {
+              const k = r.kind ?? 'OOS';
+              return <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${KIND_BADGE[k]}`}>{k}</span>;
+            },
           },
           { title: 'Title', dataIndex: 'title', ellipsis: true, width: 320 },
           {
