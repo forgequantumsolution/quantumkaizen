@@ -5,6 +5,11 @@ import { ensureRbacCatalog } from './lib/rbac-sync';
 import { ensureDefaultSiteAndBackfill } from './lib/site-defaults';
 import { ensureNavGroups } from './lib/nav-group-defaults';
 import { sealPendingEntries } from './lib/audit-seal';
+import { pumpDueDeliveries } from './modules/integration/webhook.dispatch';
+import { installProcessErrorHandlers, reportError } from './lib/errorReporter';
+
+// Unhandled rejections and uncaught exceptions are logged, counted and alerted.
+installProcessErrorHandlers();
 
 const app = buildApp();
 
@@ -42,9 +47,15 @@ const sealTimer = setInterval(() => {
     .then((r) => {
       if (r.sealed > 0) console.log(`Audit chain: sealed ${r.sealed} entr${r.sealed === 1 ? 'y' : 'ies'}`);
     })
-    .catch((err) => console.error('Audit chain sealing failed:', err));
+    .catch((err) => reportError(err, { kind: 'job', job: 'audit-seal' }));
 }, env.AUDIT_SEAL_INTERVAL_MS);
 sealTimer.unref(); // never hold the process open on this alone
+
+// Outbound webhooks: send the retries that are due. In the API process for the
+// same reason as the sealing above (no Redis needed); the pass never throws and
+// each delivery is claimed before it is sent, so several API instances are safe.
+const webhookTimer = setInterval(() => { void pumpDueDeliveries(); }, 60_000);
+webhookTimer.unref();
 
 const shutdown = async (signal: string) => {
   console.log(`\n${signal} received — shutting down`);

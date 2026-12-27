@@ -28,6 +28,9 @@ interface Props {
   selectedStageCanonicalId?: string | null;
 }
 
+/** Shortest reason the server accepts on a signed action. */
+const SIGN_REASON_MIN = 10;
+
 const BEHAVIOR_ICON: Record<StageActionBehavior, React.ElementType> = {
   FORWARD: ArrowRight,
   REJECT: XCircle,
@@ -121,7 +124,14 @@ export default function ActionBar({
     : undefined;
   const [pending, setPending] = useState<{ action: AllowedAction; stage: StageActionsView } | null>(null);
   const [remarks, setRemarks] = useState('');
+  const [credential, setCredential] = useState('');
   const [returnToStageId, setReturnToStageId] = useState('');
+
+  // Approval-type actions are electronic signatures: the server says which
+  // (requiresSignature) and then needs a reason of 10+ characters and the password.
+  const needsSignature = !!pending?.action.requiresSignature;
+  const reasonLength = remarks.trim().length;
+  const signatureReady = !needsSignature || (reasonLength >= SIGN_REASON_MIN && credential.length > 0);
 
   // For RETURN actions, build the list of stages this ticket has previously
   // visited (excluding the current stage). The backend rejects targets the
@@ -139,6 +149,8 @@ export default function ActionBar({
 
   useEffect(() => {
     setReturnToStageId('');
+    // Never keep a typed password once the dialog is closed or another action is picked.
+    setCredential('');
   }, [pending]);
 
   const errorMsg = (err: unknown) =>
@@ -157,6 +169,7 @@ export default function ActionBar({
         actionId: pending.action.id,
         remarks: remarks.trim() || undefined,
         returnToStageId: isReturn ? returnToStageId : undefined,
+        ...(needsSignature ? { credential, reason: remarks.trim() } : {}),
       });
       const msg =
         res.status === 'completed'
@@ -324,11 +337,12 @@ export default function ActionBar({
               isLoading={transition.isPending}
               disabled={
                 transition.isPending ||
+                !signatureReady ||
                 (pending?.action.behavior === 'RETURN' &&
                   (returnTargets.length === 0 || !returnToStageId))
               }
             >
-              Confirm
+              {needsSignature ? 'Sign & confirm' : 'Confirm'}
             </Button>
           </div>
         }
@@ -355,8 +369,18 @@ export default function ActionBar({
             )}
           </div>
         )}
+        {needsSignature && (
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200/70 rounded-md px-3 py-2 mb-3">
+            This action is an electronic signature. Give the reason and confirm with your password; it is
+            recorded with your name, the date and time, and the meaning "{pending?.action.name}".
+          </p>
+        )}
         <label className="text-xs font-medium text-gray-700 mb-1 block">
-          Remarks <span className="text-gray-400 font-normal">(optional)</span>
+          {needsSignature ? (
+            <>Reason <span className="text-red-500">*</span></>
+          ) : (
+            <>Remarks <span className="text-gray-400 font-normal">(optional)</span></>
+          )}
         </label>
         <Textarea
           value={remarks}
@@ -365,6 +389,24 @@ export default function ActionBar({
           rows={3}
           maxLength={2000}
         />
+        {needsSignature && (
+          <>
+            <p className={`mt-1 text-[11px] ${reasonLength >= SIGN_REASON_MIN ? 'text-emerald-600' : 'text-gray-500'}`}>
+              {reasonLength >= SIGN_REASON_MIN ? 'Long enough.' : `At least ${SIGN_REASON_MIN} characters (${reasonLength}/${SIGN_REASON_MIN}).`}
+            </p>
+            <label className="text-xs font-medium text-gray-700 mb-1 mt-3 block" htmlFor="ticket-action-credential">
+              Password or signature PIN <span className="text-red-500">*</span>
+            </label>
+            <Input
+              id="ticket-action-credential"
+              type="password"
+              autoComplete="off"
+              value={credential}
+              onChange={(e) => setCredential(e.target.value)}
+              placeholder="Your e-signature"
+            />
+          </>
+        )}
       </Modal>
 
       {/* Raise a child ticket from a configured stage trigger. */}

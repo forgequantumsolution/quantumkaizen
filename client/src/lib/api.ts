@@ -67,7 +67,8 @@ api.interceptors.response.use(
     // form-validation failure, not a session expiry. Don't redirect or the
     // page reloads and the user loses the error message.
     const requestUrl = (error.config?.url ?? '') as string;
-    const isLoginRequest = requestUrl.includes('/auth/login');
+    // The MFA step of sign-in is the same case: a wrong code is not a session expiry.
+    const isLoginRequest = requestUrl.includes('/auth/login') || requestUrl.includes('/auth/mfa/verify');
     // A wrong current password (change password) or a wrong e-signature
     // credential also answers 401. The session is still valid: the dialog
     // shows the message, the user is not signed out.

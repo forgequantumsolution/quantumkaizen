@@ -50,6 +50,10 @@ model User {
   lockedUntil       DateTime?
   passwordChangedAt DateTime?
 
+  // Sign-in security (MFA). Relations only — no column on User.
+  mfa              UserMfa?
+  mfaRecoveryCodes MfaRecoveryCode[]
+
   headOfDepartments Department[] @relation("DepartmentHead")
 
   workflowsCreated Workflow[]            @relation("WorkflowCreatedBy")
@@ -3072,6 +3076,19 @@ model Supplier {
 
   samples Sample[]
   batches Batch[]
+
+  // Supplier qualification (back-relations only: no column on this table).
+  sqProfile           SupplierProfile?
+  sqSites             SupplierSite[]
+  sqContacts          SupplierContact[]
+  sqMaterials         SupplierMaterial[]
+  sqApprovals         SupplierApproval[]
+  sqQualifications    SupplierQualification[]
+  sqCertificates      SupplierCertificate[]
+  sqAgreements        SupplierAgreement[]
+  sqAuditLinks        SupplierAuditLink[]
+  sqCorrectiveActions SupplierCorrectiveAction[]
+  sqScorecards        SupplierScorecard[]
 }
 
 // ─────────────────────────── LIMS 2.0 — L1 Test Definitions & Spec Versions ───────────────────────────
@@ -5963,4 +5980,1972 @@ model MediaFill {
   createdAt      DateTime  @default(now())
 
   @@index([line])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Module licensing and toggles (docs/MODULE-LICENSING-and-production-readiness-plan.md)
+//
+// A module is usable only when it is licensed, not expired, and switched on.
+// Neither table holds business data: switching a module off hides it and blocks
+// its API, and deletes nothing.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The administrator's on/off switch for one module. No row = switched on.
+model ModuleSetting {
+  moduleKey     String   @id
+  enabled       Boolean  @default(true)
+  reason        String?
+  updatedById   String?
+  updatedByName String?
+  updatedAt     DateTime @updatedAt
+  createdAt     DateTime @default(now())
+}
+
+/// Every licence file ever installed. Exactly one row is current.
+model License {
+  id             String   @id @default(uuid())
+  /// The signed licence text exactly as uploaded.
+  raw            String
+  /// The verified payload, kept for the history list.
+  payload        Json
+  licenceId      String
+  customer       String
+  isCurrent      Boolean  @default(false)
+  uploadedById   String?
+  uploadedByName String?
+  reason         String?
+  uploadedAt     DateTime @default(now())
+
+  @@index([isCurrent])
+}
+
+// ── Sign-in security: MFA with an authenticator app (TOTP) ──────────────────
+// Kept in its own tables so the User table is untouched. A row with
+// enabledAt = null is an enrolment that was started but not yet confirmed.
+model UserMfa {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // TOTP shared secret, AES-256-GCM encrypted (see lib/mfa-crypto.ts). Never plain.
+  secretEnc String
+  enabledAt DateTime?
+
+  // Last accepted TOTP time step: a code cannot be used twice.
+  lastUsedStep Int?
+
+  // Wrong-code protection, separate from the password lock on User.
+  failedCount Int       @default(0)
+  lockedUntil DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// One-time recovery codes. Only a keyed hash is stored.
+model MfaRecoveryCode {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  codeHash String
+  usedAt   DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, codeHash])
+  @@index([userId])
+}
+
+// ── Integrations: instrument result import ──────────────────────────────────
+// One row per file an analyst imported results from (ALCOA+: the original file,
+// its SHA-256, who imported it, when, and what happened to every row). Results
+// are written by the same service as manual entry; a result imported from a
+// file is linked from InstrumentImportRow.resultId. New tables only: no
+// existing table is altered.
+model InstrumentImport {
+  id             String    @id @default(uuid())
+  code           String    @unique // IMP-2026-0001
+  fileName       String
+  fileSha256     String // of the bytes exactly as received
+  fileSize       Int
+  /// The file exactly as received.
+  content        Bytes
+  encoding       String // utf-8 | utf-16le | utf-16be | windows-1252
+  source         String    @default("UPLOAD") // UPLOAD | PASTE
+  instrumentType String? // BALANCE | HPLC | KF | PH | OTHER, or free text
+  /// Field → column name, as chosen for this import.
+  mapping        Json
+  /// delimiter, decimal separator, header row
+  options        Json?
+  status         String    @default("COMMITTING") // COMMITTING | COMPLETED | COMPLETED_WITH_ERRORS | FAILED
+  rowsTotal      Int       @default(0)
+  rowsMatched    Int       @default(0)
+  rowsImported   Int       @default(0)
+  rowsSkipped    Int       @default(0)
+  rowsFailed     Int       @default(0)
+  reason         String?
+  signatureId    String?
+  importedById   String?
+  importedByName String?
+  importedAt     DateTime  @default(now())
+  completedAt    DateTime?
+
+  rows InstrumentImportRow[]
+
+  @@index([fileSha256])
+  @@index([importedAt])
+  @@index([instrumentType, importedAt])
+}
+
+model InstrumentImportRow {
+  id             String           @id @default(uuid())
+  importId       String
+  import         InstrumentImport @relation(fields: [importId], references: [id], onDelete: Restrict)
+  /// Line of the file the row came from.
+  lineNumber     Int
+  /// Every cell of the record by column name, as written in the file.
+  raw            Json
+  sampleNumber   String?
+  testName       String?
+  parameter      String?
+  rawValue       String?
+  numericValue   Float?
+  unit           String?
+  instrumentCode String?
+  /// The analysis time as the instrument wrote it.
+  analysedAtRaw  String?
+  /// Set only when the file states the time zone.
+  analysedAt     DateTime?
+  analyst        String?
+  /// Outcome of matching: matched | sample_not_found | test_not_found | already_has_result | …
+  status         String
+  /// What happened at commit: IMPORTED | SKIPPED | FAILED
+  outcome        String           @default("SKIPPED")
+  message        String?
+  sampleId       String?
+  sampleTestId   String?
+  /// The Result this row was written to (plain id).
+  resultId       String?
+  /// Evaluation of the result right after the import: PASS | OOS | OOT | NA
+  evaluation     String?
+  createdAt      DateTime         @default(now())
+
+  @@index([importId])
+  @@index([resultId])
+  @@index([sampleTestId])
+}
+
+// ── Integrations: outbound webhooks ─────────────────────────────────────────
+model WebhookEndpoint {
+  id            String    @id @default(uuid())
+  name          String
+  url           String
+  /// Signing secret, AES-256-GCM encrypted (lib/webhook-kit.ts). Shown once at creation, never returned.
+  secretEnc     String
+  /// Last four characters of the secret, to tell endpoints apart.
+  secretHint    String?
+  /// Event types this endpoint receives.
+  events        String[]
+  isActive      Boolean   @default(true)
+  isDeleted     Boolean   @default(false)
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  deliveries WebhookDelivery[]
+
+  @@index([isActive, isDeleted])
+}
+
+/// Delivery log and retry queue: one row per event per endpoint.
+model WebhookDelivery {
+  id             String          @id @default(uuid())
+  endpointId     String
+  endpoint       WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Restrict)
+  eventId        String
+  eventType      String
+  /// The request body exactly as sent (and signed) on every attempt.
+  payload        String
+  status         String          @default("PENDING") // PENDING | DELIVERED | FAILED
+  attemptCount   Int             @default(0)
+  /// When the next attempt is due. Null once delivered or given up.
+  nextAttemptAt  DateTime?
+  lastAttemptAt  DateTime?
+  lastStatusCode Int?
+  lastError      String?
+  lastDurationMs Int?
+  deliveredAt    DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([endpointId, createdAt])
+}
+
+// ─────────────────────────── DMS document control ───────────────────────────
+// Controlled copies, print log, document types, change requests, distribution
+// and scheduled effectivity (docs/PHARMA-feature-completion-plan.md, item 1).
+// Every table is new and refers to Document / DocumentVersion by plain id, so
+// the existing DMS queries are unaffected until the migration is applied.
+
+/// Document type master: numbering rule, review period, approvers, training, template.
+model DocumentTypeConfig {
+  id                  String   @id @default(uuid())
+  code                String   @unique
+  name                String
+  description         String?
+  /// The built-in category (DocumentType enum value) documents of this type are filed under.
+  category            String   @default("SOP")
+  numberPrefix        String
+  numberPerYear       Boolean  @default(true)
+  numberPad           Int      @default(4)
+  reviewPeriodDays    Int      @default(365)
+  /// Role ids allowed to approve documents of this type. Empty = anyone with the approve permission.
+  approverRoleIds     String[] @default([])
+  trainingRequired    Boolean  @default(false)
+  /// Optional template: editor HTML, or an uploaded file as a base64 data URL.
+  templateContentType String?
+  templateContent     String?
+  templateFileName    String?
+  templateFileMime    String?
+  templateFileSize    Int?
+  templateFileData    String?
+  isActive            Boolean  @default(true)
+  siteId              String?
+  createdById         String?
+  updatedById         String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([isActive])
+}
+
+/// Control settings of one document, copied from its type when it was created.
+model DocumentControlProfile {
+  id               String   @id @default(uuid())
+  documentId       String   @unique
+  typeConfigId     String?
+  reviewPeriodDays Int      @default(365)
+  approverRoleIds  String[] @default([])
+  trainingRequired Boolean  @default(false)
+  siteId           String?
+  createdById      String?
+  updatedById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([typeConfigId])
+}
+
+/// One controlled paper copy of one document version.
+model DocumentControlledCopy {
+  id                 String    @id @default(uuid())
+  documentId         String
+  versionId          String
+  versionLabel       String
+  /// Running number within the document, given when the copy is issued.
+  copyNumber         Int?
+  /// REQUESTED | APPROVED | REJECTED | CANCELLED | ISSUED | RETRIEVAL_DUE | RETRIEVED | DESTROYED
+  status             String    @default("REQUESTED")
+  holderUserId       String?
+  holderName         String
+  location           String
+  purpose            String?
+  requestedById      String?
+  requestedAt        DateTime  @default(now())
+  approvedById       String?
+  approvedAt         DateTime?
+  rejectedReason     String?
+  issuedById         String?
+  issuedAt           DateTime?
+  /// When the copy has to be back. Set at issue (optional) or when it is flagged for retrieval.
+  retrievalDueAt     DateTime?
+  retrievalFlaggedAt DateTime?
+  retrievalReason    String?
+  closedById         String?
+  closedAt           DateTime?
+  destructionMethod  String?
+  destructionWitness String?
+  closureNote        String?
+  siteId             String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([documentId, copyNumber])
+  @@index([documentId, status])
+  @@index([versionId])
+  @@index([status, retrievalDueAt])
+}
+
+/// Every print or download of a document, stamped or not.
+model DocumentPrintLog {
+  id            String   @id @default(uuid())
+  documentId    String
+  versionId     String
+  versionLabel  String
+  /// PRINT | DOWNLOAD
+  action        String
+  /// PDF | IMAGE | HTML | ORIGINAL (original file handed out without a stamp)
+  format        String
+  stamped       Boolean  @default(true)
+  /// The version status printed in the stamp (EFFECTIVE, DRAFT, SUPERSEDED, …).
+  versionStatus String
+  copyId        String?
+  copyNumber    Int?
+  stampText     String
+  userId        String?
+  userName      String
+  siteId        String?
+  createdAt     DateTime @default(now())
+
+  @@index([documentId, createdAt])
+  @@index([copyId])
+}
+
+/// Document change request (DCR).
+model DocumentChangeRequest {
+  id             String    @id @default(uuid())
+  dcrNumber      String    @unique
+  title          String
+  reason         String
+  /// ADMINISTRATIVE | MINOR | MAJOR | REGULATORY | CORRECTIVE
+  changeType     String
+  description    String?
+  /// DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED | IMPLEMENTED
+  status         String    @default("DRAFT")
+  /// Linked change-control record (Ticket id), when there is one.
+  ticketId       String?
+  requestedById  String?
+  submittedAt    DateTime?
+  decidedById    String?
+  decidedAt      DateTime?
+  decisionReason String?
+  signatureId    String?
+  implementedAt  DateTime?
+  siteId         String?
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status])
+  @@index([ticketId])
+}
+
+/// A document affected by a change request.
+model DocumentChangeRequestItem {
+  id                String    @id @default(uuid())
+  changeRequestId   String
+  documentId        String
+  changeDescription String?
+  /// The draft version opened for this document when the request was approved.
+  revisionVersionId String?
+  revisionOpenedAt  DateTime?
+  /// When that version became effective.
+  implementedAt     DateTime?
+  siteId            String?
+  createdById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([changeRequestId, documentId])
+  @@index([documentId])
+  @@index([revisionVersionId])
+}
+
+/// Who a document is distributed to: a department, role, site or one user.
+model DocumentDistribution {
+  id          String    @id @default(uuid())
+  documentId  String
+  /// DEPARTMENT | ROLE | SITE | USER
+  targetType  String
+  targetId    String
+  isActive    Boolean   @default(true)
+  removedById String?
+  removedAt   DateTime?
+  siteId      String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([documentId, targetType, targetId])
+  @@index([documentId, isActive])
+}
+
+/// An approved version waiting for its effective date.
+model DocumentEffectivity {
+  id               String    @id @default(uuid())
+  documentId       String
+  versionId        String
+  versionLabel     String
+  effectiveAt      DateTime
+  reviewPeriodDays Int       @default(365)
+  /// SCHEDULED | DONE | CANCELLED
+  status           String    @default("SCHEDULED")
+  scheduledById    String?
+  executedAt       DateTime?
+  cancelledById    String?
+  cancelledAt      DateTime?
+  cancelReason     String?
+  siteId           String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([status, effectiveAt])
+  @@index([documentId])
+}
+
+// =====================================================================
+// Market complaints and product recall
+// (docs/PHARMA-feature-completion-plan.md, items 2 and 3).
+// Migration: 20261227170000_complaints_and_recall.
+//
+// Products, batches, retained samples, tickets and sites are referenced by id
+// without a database foreign key, so these tables add nothing to an existing
+// table. The service checks that a referenced record exists when it is linked;
+// the name / number is kept beside the id so a record still reads correctly
+// when the product or batch is not held in this system.
+// =====================================================================
+
+/// A market complaint, from intake to closure.
+model Complaint {
+  id          String  @id @default(uuid())
+  complaintNo String  @unique
+  siteId      String?
+  // RECEIVED | CLASSIFIED | UNDER_INVESTIGATION | INVESTIGATED | RESPONDED | CLOSED | CANCELLED
+  status      String  @default("RECEIVED")
+
+  // ── Intake ──
+  receivedAt           DateTime
+  source               String // CUSTOMER | PATIENT | HEALTHCARE_PROFESSIONAL | DISTRIBUTOR | AUTHORITY
+  channel              String? // PHONE | EMAIL | LETTER | WEB | IN_PERSON | OTHER
+  reporterName         String?
+  reporterOrganisation String?
+  reporterEmail        String?
+  reporterPhone        String?
+  country              String?
+  productId            String? // Product.id when the product is in the system
+  productName          String
+  strength             String?
+  packSize             String?
+  batchId              String? // Batch.id when the batch is in the system
+  batchNo              String?
+  expiryDate           DateTime?
+  description          String
+  sampleAvailable      Boolean   @default(false)
+  sampleReceivedAt     DateTime?
+
+  // ── Classification ──
+  severity       String? // CRITICAL | MAJOR | MINOR
+  category       String? // QUALITY_DEFECT | ADVERSE_EVENT | COUNTERFEIT_SUSPECT | PACKAGING | SERVICE
+  defectType     String? // free text within the category, e.g. "Broken tablet"
+  classifiedAt   DateTime?
+  classifiedById String?
+
+  // ── Acknowledgement and due dates ──
+  ackDueAt           DateTime?
+  acknowledgedAt     DateTime?
+  acknowledgedById   String?
+  ackMethod          String?
+  ackNotes           String?
+  investigationDueAt DateTime?
+  ownerId            String?
+
+  // ── Investigation ──
+  batchRecordReview        String? // NO_ANOMALY | ANOMALY_FOUND | NOT_APPLICABLE
+  batchRecordNotes         String?
+  retainedSampleId         String? // RetainedSample.id when one is held
+  retainedSampleResult     String? // CONFORMS | DOES_NOT_CONFORM | NOT_AVAILABLE | NOT_APPLICABLE
+  retainedSampleNotes      String?
+  labReference             String?
+  rootCause                String?
+  rootCauseCategory        String?
+  justified                String? // JUSTIFIED | NOT_JUSTIFIED | INCONCLUSIVE
+  investigationSummary     String?
+  investigationCompletedAt DateTime?
+  investigationCompletedBy String?
+
+  // ── Impact on other batches and markets ──
+  otherBatchesAffected Boolean?
+  otherMarketsAffected Boolean?
+  impactAssessment     String?
+
+  // ── Reportability: the system tracks the decision, it does not make it ──
+  reportable             Boolean?
+  reportAuthority        String?
+  reportDeadline         DateTime?
+  reportSubmittedAt      DateTime?
+  reportReference        String?
+  reportabilityNotes     String?
+  reportabilityDecidedAt DateTime?
+  reportabilityDecidedBy String?
+
+  // ── Response to the complainant ──
+  respondedAt     DateTime?
+  responseSummary String?
+  respondedById   String?
+
+  // ── Closure and reopening ──
+  closedAt       DateTime?
+  closedById     String?
+  closureSummary String?
+  cancelReason   String?
+  reopenedAt     DateTime?
+  reopenReason   String?
+  reopenCount    Int       @default(0)
+
+  // ── Repeat complaints, flagged on intake and again on classification ──
+  isRepeat         Boolean  @default(false)
+  repeatSameBatch  String[] @default([])
+  repeatSameDefect String[] @default([])
+
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  links ComplaintLink[]
+
+  @@index([status])
+  @@index([siteId, status])
+  @@index([receivedAt])
+  @@index([productId])
+  @@index([batchId])
+  @@index([batchNo])
+  @@index([investigationDueAt])
+}
+
+/// A complaint's link to another record: a deviation or CAPA ticket, or a recall.
+model ComplaintLink {
+  id          String    @id @default(uuid())
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Restrict)
+  siteId      String?
+  entityType  String // TICKET | RECALL
+  entityId    String
+  relation    String // DEVIATION | CAPA | RECALL | OTHER
+  label       String?
+  createdById String?
+  updatedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([complaintId, entityType, entityId])
+  @@index([entityType, entityId])
+}
+
+/// A product recall, or a mock recall run as an exercise (`isMock`).
+model Recall {
+  id       String  @id @default(uuid())
+  recallNo String  @unique
+  siteId   String?
+  /// A mock recall follows the same flow, is labelled as an exercise and is left out of the real figures.
+  isMock   Boolean @default(false)
+  // INITIATED | NOTIFYING | RETRIEVING | EFFECTIVENESS_CHECK | CLOSED | CANCELLED
+  status   String  @default("INITIATED")
+  title    String
+
+  triggerType         String // COMPLAINT | DEVIATION | STABILITY | AUTHORITY | OTHER
+  triggerReference    String?
+  recallClass         String? // I | II | III
+  depth               String? // WHOLESALE | RETAIL | PATIENT
+  recallType          String? // VOLUNTARY | MANDATED
+  productId           String?
+  productName         String
+  reason              String
+  healthHazardSummary String?
+  markets             String?
+  coordinatorId       String?
+  initiatedAt         DateTime
+  targetCompletionAt  DateTime?
+
+  // Tracing: when the distribution list was confirmed complete (time to trace = this − initiatedAt).
+  traceCompletedAt DateTime?
+  traceCompletedBy String?
+
+  decisionRationale String?
+  decidedAt         DateTime?
+  decidedById       String?
+
+  unaccountedJustification String?
+  closureSummary           String?
+  closedAt                 DateTime?
+  closedById               String?
+  cancelReason             String?
+  reopenedAt               DateTime?
+  reopenReason             String?
+
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  batches       RecallBatch[]
+  distributions RecallDistribution[]
+  returns       RecallReturn[]
+  authorities   RecallAuthorityNotification[]
+  effectiveness RecallEffectivenessCheck[]
+  links         RecallLink[]
+
+  @@index([status])
+  @@index([siteId, status])
+  @@index([isMock, status])
+  @@index([initiatedAt])
+}
+
+/// A batch in the scope of a recall, with the quantities made and distributed.
+model RecallBatch {
+  id              String    @id @default(uuid())
+  recallId        String
+  recall          Recall    @relation(fields: [recallId], references: [id], onDelete: Restrict)
+  siteId          String?
+  batchId         String? // Batch.id when the batch is in the system
+  batchNo         String
+  expiryDate      DateTime?
+  qtyManufactured Float
+  qtyDistributed  Float
+  /// Still under the company's control (warehouse, quarantined).
+  qtyInStock      Float     @default(0)
+  unit            String
+  remarks         String?
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  distributions RecallDistribution[]
+
+  @@unique([recallId, batchNo])
+  @@index([batchId])
+}
+
+/// One line of the distribution list: a consignee that received the batch, and its notification.
+model RecallDistribution {
+  id              String      @id @default(uuid())
+  recallId        String
+  recall          Recall      @relation(fields: [recallId], references: [id], onDelete: Restrict)
+  recallBatchId   String
+  recallBatch     RecallBatch @relation(fields: [recallBatchId], references: [id], onDelete: Restrict)
+  siteId          String?
+  consigneeName   String
+  consigneeType   String? // WHOLESALER | DISTRIBUTOR | RETAILER | PHARMACY | HOSPITAL | PATIENT | OTHER
+  country         String?
+  contact         String?
+  qtyShipped      Float
+  shippedAt       DateTime?
+  notifiedAt      DateTime?
+  notifyChannel   String? // EMAIL | PHONE | LETTER | VISIT | PUBLIC_NOTICE | OTHER
+  acknowledgedAt  DateTime?
+  remarks         String?
+  /// A line entered by mistake is withdrawn with a reason, never deleted.
+  isWithdrawn     Boolean     @default(false)
+  withdrawnReason String?
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  returns RecallReturn[]
+
+  @@index([recallId])
+  @@index([recallBatchId])
+}
+
+/// Stock received back from a consignee, or destroyed at the consignee with evidence.
+model RecallReturn {
+  id              String             @id @default(uuid())
+  recallId        String
+  recall          Recall             @relation(fields: [recallId], references: [id], onDelete: Restrict)
+  distributionId  String
+  distribution    RecallDistribution @relation(fields: [distributionId], references: [id], onDelete: Restrict)
+  siteId          String?
+  kind            String // RETURNED | DESTROYED
+  quantity        Float
+  recordedOn      DateTime
+  reference       String?
+  remarks         String?
+  isWithdrawn     Boolean            @default(false)
+  withdrawnReason String?
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([recallId])
+  @@index([distributionId])
+}
+
+/// A notification owed to a regulatory authority, with its deadline.
+model RecallAuthorityNotification {
+  id          String    @id @default(uuid())
+  recallId    String
+  recall      Recall    @relation(fields: [recallId], references: [id], onDelete: Restrict)
+  siteId      String?
+  authority   String
+  country     String?
+  deadlineAt  DateTime?
+  submittedAt DateTime?
+  reference   String?
+  method      String?
+  remarks     String?
+  createdById String?
+  updatedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([recallId])
+  @@index([deadlineAt])
+}
+
+/// An effectiveness check: a sample of consignees contacted to confirm the recall reached them.
+model RecallEffectivenessCheck {
+  id                  String   @id @default(uuid())
+  recallId            String
+  recall              Recall   @relation(fields: [recallId], references: [id], onDelete: Restrict)
+  siteId              String?
+  level               String // A | B | C | D | E
+  checkedAt           DateTime
+  consigneesTotal     Int
+  consigneesContacted Int
+  consigneesConfirmed Int
+  result              String // EFFECTIVE | PARTLY_EFFECTIVE | NOT_EFFECTIVE
+  method              String?
+  remarks             String?
+  createdById         String?
+  updatedById         String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([recallId])
+}
+
+/// A recall's link to another record (a deviation or CAPA ticket). Complaints link from their side.
+model RecallLink {
+  id          String   @id @default(uuid())
+  recallId    String
+  recall      Recall   @relation(fields: [recallId], references: [id], onDelete: Restrict)
+  siteId      String?
+  entityType  String // TICKET
+  entityId    String
+  relation    String // DEVIATION | CAPA | OTHER
+  label       String?
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([recallId, entityType, entityId])
+  @@index([entityType, entityId])
+}
+
+// ─────────────────────────── Supplier qualification ───────────────────────────
+// docs/PHARMA-feature-completion-plan.md §2.4. Every table hangs off the existing
+// `Supplier` master by supplierId; nothing is added to `Supplier` itself. Status
+// values are text, as elsewhere in LIMS, and are listed in
+// src/modules/supplier-quality/supplier-quality.rules.ts.
+
+/// Extended profile of a supplier (one per supplier, created on first save).
+model SupplierProfile {
+  id              String    @id @default(uuid())
+  supplierId      String    @unique
+  supplier        Supplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  supplierType    String    @default("OTHER") // API_MANUFACTURER | EXCIPIENT | PACKAGING | CONTRACT_MANUFACTURER | CONTRACT_LAB | SERVICE | DISTRIBUTOR | OTHER
+  riskClass       String? // CRITICAL | MAJOR | MINOR
+  riskReasoning   String?
+  regulatoryNotes String?
+  website         String?
+  phone           String?
+  ownerId         String?
+  ownerName       String?
+  siteId          String? // owning site of the relationship, if one
+  lastQualifiedAt DateTime?
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([riskClass])
+  @@index([supplierType])
+}
+
+/// A supplier's own site or address (manufacturing site, warehouse, office).
+model SupplierSite {
+  id          String   @id @default(uuid())
+  supplierId  String
+  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  name        String
+  siteType    String   @default("MANUFACTURING") // MANUFACTURING | WAREHOUSE | OFFICE | LABORATORY | OTHER
+  addressLine String?
+  city        String?
+  state       String?
+  country     String?
+  postalCode  String?
+  licenceNo   String?
+  siteId      String? // our receiving site this address serves, if specific
+  isActive    Boolean  @default(true)
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([supplierId])
+}
+
+model SupplierContact {
+  id          String   @id @default(uuid())
+  supplierId  String
+  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  name        String
+  role        String?
+  email       String?
+  phone       String?
+  isPrimary   Boolean  @default(false)
+  siteId      String?
+  isActive    Boolean  @default(true)
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([supplierId])
+}
+
+/// A material or service a supplier provides.
+model SupplierMaterial {
+  id             String             @id @default(uuid())
+  supplierId     String
+  supplier       Supplier           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  materialCode   String
+  materialName   String
+  category       String             @default("OTHER") // API | EXCIPIENT | PACKAGING | RAW_MATERIAL | SERVICE | OTHER
+  /// LIMS Product id when the material is a LIMS product; lets received lots be counted per material.
+  productId      String?
+  supplierSiteId String? // SupplierSite that makes it
+  specification  String?
+  siteId         String?
+  isActive       Boolean            @default(true)
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  approvals      SupplierApproval[]
+
+  @@unique([supplierId, materialCode])
+  @@index([materialCode])
+  @@index([productId])
+}
+
+/// One line of the approved supplier list: supplier × material × receiving site.
+/// `status` changes only through transition() in asl.service.ts.
+model SupplierApproval {
+  id                    String           @id @default(uuid())
+  supplierId            String
+  supplier              Supplier         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  materialId            String
+  material              SupplierMaterial @relation(fields: [materialId], references: [id], onDelete: Restrict)
+  /// Receiving site. Null means every site.
+  siteId                String?
+  status                String           @default("PENDING") // PENDING | APPROVED | CONDITIONAL | SUSPENDED | DISQUALIFIED
+  effectiveDate         DateTime?
+  conditions            String?
+  nextRequalificationAt DateTime?
+  qualificationId       String?
+  lastDecisionAt        DateTime?
+  lastDecisionById      String?
+  lastDecisionByName    String?
+  lastDecisionReason    String?
+  lastSignatureId       String?
+  createdById           String?
+  updatedById           String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  @@index([supplierId])
+  @@index([materialId])
+  @@index([siteId])
+  @@index([status])
+  @@index([nextRequalificationAt])
+}
+
+/// A qualification (initial, periodic or for cause) with its steps and signed decision.
+model SupplierQualification {
+  id             String                      @id @default(uuid())
+  qualNo         String                      @unique // SQ-2026-0001
+  supplierId     String
+  supplier       Supplier                    @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  type           String                      @default("INITIAL") // INITIAL | REQUALIFICATION | FOR_CAUSE
+  riskClass      String // snapshot of the class the steps were built for
+  scope          String?
+  status         String                      @default("IN_PROGRESS") // IN_PROGRESS | APPROVED | CONDITIONAL | REJECTED | CANCELLED
+  conditions     String?
+  decisionReason String?
+  decidedAt      DateTime?
+  decidedById    String?
+  decidedByName  String?
+  signatureId    String?
+  siteId         String?
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime                    @default(now())
+  updatedAt      DateTime                    @updatedAt
+  steps          SupplierQualificationStep[]
+
+  @@index([supplierId])
+  @@index([status])
+}
+
+model SupplierQualificationStep {
+  id              String                @id @default(uuid())
+  qualificationId String
+  qualification   SupplierQualification @relation(fields: [qualificationId], references: [id], onDelete: Restrict)
+  stepKey         String // QUESTIONNAIRE_SENT | QUESTIONNAIRE_RECEIVED | QUESTIONNAIRE_ASSESSED | DOCUMENTS_COLLECTED | AUDIT | TRIAL_BATCHES | QUALITY_AGREEMENT
+  sequence        Int
+  required        Boolean               @default(true)
+  status          String                @default("PENDING") // PENDING | IN_PROGRESS | DONE | NOT_APPLICABLE
+  result          String? // PASS | FAIL
+  ownerId         String?
+  ownerName       String?
+  dueDate         DateTime?
+  completedAt     DateTime?
+  completedById   String?
+  completedByName String?
+  evidenceNote    String?
+  /// AUDIT step: the AuditRegister this step is satisfied by.
+  auditRegisterId String?
+  /// TRIAL_BATCHES step: [{ batch_no, result, note }].
+  details         Json?
+  siteId          String?
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@unique([qualificationId, stepKey])
+  @@index([dueDate])
+}
+
+/// GMP certificate, ISO certificate, licence, TSE/BSE statement and the like.
+model SupplierCertificate {
+  id              String    @id @default(uuid())
+  supplierId      String
+  supplier        Supplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  supplierSiteId  String?
+  certType        String // GMP | WHO_GMP | ISO_9001 | ISO_15378 | ISO_13485 | MANUFACTURING_LICENCE | TSE_BSE | CEP | DMF | GDP | OTHER
+  title           String?
+  certificateNo   String?
+  issuedBy        String?
+  issueDate       DateTime?
+  expiryDate      DateTime?
+  documentRef     String? // controlled document number or where the copy is kept
+  notes           String?
+  /// Smallest notice threshold (days before expiry; 0 = expired) already sent, so each notice goes out once.
+  lastNoticeDays  Int?
+  lastNoticeAt    DateTime?
+  siteId          String?
+  isActive        Boolean   @default(true) // false = withdrawn or replaced; kept for history
+  withdrawnReason String?
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([supplierId])
+  @@index([expiryDate])
+}
+
+/// Quality (technical) agreement with a supplier, one row per version.
+model SupplierAgreement {
+  id            String    @id @default(uuid())
+  supplierId    String
+  supplier      Supplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  agreementNo   String?
+  title         String
+  version       String
+  status        String    @default("DRAFT") // DRAFT | EFFECTIVE | SUPERSEDED | TERMINATED
+  effectiveDate DateTime?
+  reviewDueDate DateTime?
+  documentRef   String?
+  notes         String?
+  siteId        String?
+  createdById   String?
+  updatedById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([supplierId])
+  @@index([reviewDueDate])
+}
+
+/// Link from a supplier to an audit held in the Audit module (AuditRegister.id).
+model SupplierAuditLink {
+  id              String    @id @default(uuid())
+  supplierId      String
+  supplier        Supplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  auditRegisterId String
+  note            String?
+  siteId          String?
+  removedAt       DateTime?
+  removedById     String?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([supplierId, auditRegisterId])
+  @@index([auditRegisterId])
+}
+
+/// Supplier corrective action request (SCAR).
+model SupplierCorrectiveAction {
+  id                 String    @id @default(uuid())
+  scarNo             String    @unique // SCAR-2026-0001
+  supplierId         String
+  supplier           Supplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  materialId         String?
+  siteId             String?
+  source             String // REJECTION | COMPLAINT | AUDIT_FINDING | OTHER
+  sourceRef          String? // lot number, complaint number, finding number
+  title              String
+  description        String
+  severity           String    @default("MAJOR") // CRITICAL | MAJOR | MINOR
+  status             String    @default("OPEN") // OPEN | RESPONSE_RECEIVED | VERIFICATION | CLOSED | CANCELLED
+  ownerId            String?
+  ownerName          String?
+  issuedAt           DateTime  @default(now())
+  dueDate            DateTime
+  responseReceivedAt DateTime?
+  rootCause          String?
+  correctiveAction   String?
+  preventiveAction   String?
+  responseReview     String? // why a response was accepted or sent back
+  verificationNote   String?
+  verifiedAt         DateTime?
+  verifiedById       String?
+  verifiedByName     String?
+  closedAt           DateTime?
+  closedById         String?
+  closedByName       String?
+  closureSignatureId String?
+  cancelReason       String?
+  /// Optional link to a CAPA (or other) ticket: Ticket.id and its number.
+  capaTicketId       String?
+  capaTicketUniqueId String?
+  createdById        String?
+  updatedById        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([supplierId])
+  @@index([status])
+  @@index([dueDate])
+  @@index([siteId])
+}
+
+/// Scorecard of one supplier for one period. Null figures are "no data", not zero.
+model SupplierScorecard {
+  id                    String   @id @default(uuid())
+  supplierId            String
+  supplier              Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  periodLabel           String // "2026-Q4", "2026-H2", "2026"
+  periodStart           DateTime
+  periodEnd             DateTime
+  lotsReceived          Int?
+  lotsRejected          Int?
+  complaints            Int?
+  scarsOpen             Int?
+  scarsOverdue          Int?
+  auditFindingsCritical Int?
+  auditFindingsMajor    Int?
+  auditFindingsMinor    Int?
+  deliveriesTotal       Int?
+  deliveriesOnTime      Int?
+  /// Where each figure came from: { lots: "BATCH_RECORDS" | "MANUAL", … }.
+  sources               Json?
+  /// Weights and penalties used, copied in so an old score can be re-read as it was computed.
+  weights               Json?
+  components            Json? // per-component scores, null where there was no data
+  score                 Float?
+  grade                 String?
+  notes                 String?
+  siteId                String?
+  createdById           String?
+  updatedById           String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([supplierId, periodLabel])
+  @@index([periodEnd])
+}
+
+/// Settings of the supplier module (one row, id "default").
+model SupplierQualityConfig {
+  id             String   @id @default("default")
+  /// Years between qualifications by risk class: { CRITICAL: 2, MAJOR: 3, MINOR: 5 }.
+  requalYears    Json
+  /// Scorecard weights: { quality, delivery, complaints, scar, audit }.
+  scoreWeights   Json
+  /// Days before a certificate expires at which a notice is sent: [60, 30, 7].
+  certNoticeDays Json
+  siteId         String?
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// ─────────────── Part 11 / Annex 11 hardening (20261228090000) ───────────────
+// Companion tables only: nothing is added to User or ESignature, so the
+// application keeps working before this migration is applied (the code treats
+// a missing table as "feature not active yet" — lib/session-state.ts).
+
+/// Earlier password hashes of a user, newest first, for the "not one of the
+/// last five" rule. Credential material: excluded from the audit trail.
+model PasswordHistory {
+  id           String   @id @default(uuid())
+  userId       String
+  passwordHash String
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([userId, createdAt])
+}
+
+/// A session the user signed out of. The token carries the session id; a
+/// listed id is refused even though the token has not expired.
+model RevokedSession {
+  sessionId String    @id
+  userId    String
+  reason    String?
+  revokedAt DateTime  @default(now()) @db.Timestamptz(6)
+  /// When the token would have expired anyway; rows older than this can be pruned.
+  expiresAt DateTime? @db.Timestamptz(6)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// Per-user session cut-off: tokens issued before `sessionsValidAfter` are
+/// refused (set when an administrator resets the password).
+model UserSecurityState {
+  userId             String    @id
+  sessionsValidAfter DateTime? @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+}
+
+// =====================================================================
+// Regulatory inspection management (module `inspection`).
+// Migration 20261228100000_inspection_management. Users, sites, documents and
+// tickets are referenced by id without a database foreign key.
+// =====================================================================
+
+/// One inspection by an authority, a customer or a notified body.
+model Inspection {
+  id           String @id @default(uuid())
+  inspectionNo String @unique
+  siteId       String?
+  // PLANNED | IN_PROGRESS | CLOSED_OUT | RESPONSE_DUE | RESPONSE_SUBMITTED | COMMITMENTS_IN_PROGRESS | CLOSED | CANCELLED
+  status       String @default("PLANNED")
+  title        String
+
+  // ── Who inspects, and what ──
+  authority      String // code from inspection.rules.ts AUTHORITIES
+  authorityName  String? // which member state, customer or body
+  inspectionType String // PRE_APPROVAL | ROUTINE_GMP | FOR_CAUSE | FOLLOW_UP | REMOTE_DESKTOP
+  announced      Boolean  @default(true)
+  scopeSites     String[] @default([])
+  scopeProducts  String[] @default([])
+  scopeSystems   String[] @default([])
+  scopeNotes     String?
+
+  // ── Dates ──
+  plannedStart DateTime
+  plannedEnd   DateTime?
+  actualStart  DateTime?
+  actualEnd    DateTime? // close-out on site; the response clock starts here
+
+  // ── People ──
+  leadInspector  String?
+  inspectors     String[] @default([])
+  hostId         String?
+  coordinatorId  String?
+  scribeId       String?
+  backRoomLeadId String?
+
+  /// Minutes within which a request should be answered; older open requests are highlighted.
+  requestTargetMinutes Int @default(30)
+
+  // ── Outcome ──
+  outcome            String? // classification used by the authority, e.g. NAI | VAI | OAI
+  outcomeNotes       String?
+  authorityReference String? // the authority's own reference for the inspection or report
+
+  // ── Response ──
+  /// This inspection's own response rule; null means the authority's default.
+  responseDays         Int?
+  responseWorkingDays  Boolean?
+  responseDueAt        DateTime?
+  responseApprovedAt   DateTime?
+  responseApprovedById String?
+  responseSubmittedAt  DateTime?
+  responseReference    String?
+
+  // ── Closure ──
+  closedAt       DateTime?
+  closedById     String?
+  closureSummary String?
+  cancelReason   String?
+  reopenedAt     DateTime?
+  reopenReason   String?
+
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  requests       InspectionRequest[]
+  observations   InspectionObservation[]
+  commitments    InspectionCommitment[]
+  readinessItems InspectionReadinessItem[]
+
+  @@index([status])
+  @@index([siteId, status])
+  @@index([plannedStart])
+  @@index([responseDueAt])
+}
+
+/// One document or information request made during an inspection (front room / back room log).
+model InspectionRequest {
+  id            String     @id @default(uuid())
+  inspectionId  String
+  inspection    Inspection @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  siteId        String?
+  requestNo     Int
+  askedAt       DateTime
+  inspectorName String?
+  description   String
+  assignedToId  String?
+  // OPEN | RETRIEVING | UNDER_REVIEW | PROVIDED | DECLINED
+  status        String     @default("OPEN")
+  providedAt    DateTime?
+  declinedAt    DateTime?
+  providedDescription String?
+  documentId     String? // a DMS document, when what was provided is one
+  documentNumber String?
+  reviewedById   String? // who checked it before it went to the front room
+  reviewedAt     DateTime?
+  declineReason  String?
+  notes          String?
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([inspectionId, requestNo])
+  @@index([inspectionId, status])
+}
+
+/// An observation as written by the inspector, with the site's response to it.
+model InspectionObservation {
+  id                 String     @id @default(uuid())
+  inspectionId       String
+  inspection         Inspection @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  siteId             String?
+  observationNo      Int
+  text               String
+  // CRITICAL | MAJOR | MINOR | RECOMMENDATION
+  classification     String
+  authorityReference String? // e.g. the Form 483 item number
+  area               String?
+  requestIds         String[] @default([]) // InspectionRequest ids this observation came from
+  rootCauseSummary   String?
+  responseText       String?
+  responseUpdatedAt  DateTime?
+  responseUpdatedById String?
+  isWithdrawn        Boolean   @default(false)
+  withdrawnReason    String?
+  withdrawnAt        DateTime?
+  withdrawnById      String?
+  createdById        String?
+  updatedById        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  commitments InspectionCommitment[]
+
+  @@unique([inspectionId, observationNo])
+  @@index([classification])
+}
+
+/// A corrective or preventive commitment made to the authority for one observation.
+model InspectionCommitment {
+  id             String                @id @default(uuid())
+  inspectionId   String
+  inspection     Inspection            @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  observationId  String
+  observation    InspectionObservation @relation(fields: [observationId], references: [id], onDelete: Restrict)
+  siteId         String?
+  commitmentNo   Int
+  kind           String // CORRECTIVE | PREVENTIVE
+  description    String
+  ownerId        String?
+  dueAt          DateTime
+  // OPEN | COMPLETED | CANCELLED
+  status         String    @default("OPEN")
+  completedAt    DateTime?
+  completedById  String?
+  completionNote String?
+  cancelReason   String?
+  ticketId       String? // the CAPA (workflow ticket) that carries the work
+  ticketNumber   String?
+  /// The last reminder sent to the owner ("DUE:7", "OVERDUE:0"), so none is sent twice.
+  lastNoticeKey  String?
+  lastNoticeAt   DateTime?
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([inspectionId, commitmentNo])
+  @@index([status, dueAt])
+  @@index([ownerId, status])
+  @@index([observationId])
+}
+
+/// One line of the readiness checklist run before an inspection.
+model InspectionReadinessItem {
+  id           String     @id @default(uuid())
+  inspectionId String
+  inspection   Inspection @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  siteId       String?
+  // DOCUMENTS | TRAINING | FACILITY | DATA_INTEGRITY | OPEN_CAPAS | PREVIOUS_COMMITMENTS | OTHER
+  area         String
+  item         String
+  ownerId      String?
+  // NOT_STARTED | IN_PROGRESS | READY | NOT_READY | NOT_APPLICABLE
+  status       String   @default("NOT_STARTED")
+  evidenceNote String?
+  sortOrder    Int      @default(0)
+  createdById  String?
+  updatedById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([inspectionId, area])
+}
+
+// ─────────────── LMS: on-the-job training / task qualification (20261228140000) ───────────────
+// New tables only. Users, roles, departments, courses, documents and sites are
+// plain ids with no database foreign key, so no existing model changes. Rules:
+// backend/src/modules/lms/ojt.rules.ts.
+
+/// A task (skill) a person qualifies for by performing it under supervision.
+/// Versioned: an ACTIVE version is never edited; a change is a new version, and
+/// qualifications already running or granted stay on the version they began on.
+model LmsOjtTask {
+  id                      String   @id @default(uuid())
+  code                    String // shared across versions, e.g. OJT-T-0001
+  version                 Int      @default(1)
+  isLatestVersion         Boolean  @default(true)
+  // DRAFT | ACTIVE | SUPERSEDED | RETIRED
+  status                  String   @default("DRAFT")
+  title                   String
+  description             String?
+  departmentId            String?
+  area                    String?
+  gxpCritical             Boolean  @default(false)
+  /// LmsCourse ids; a completion of any version of the same course counts.
+  prerequisiteCourseIds   String[] @default([])
+  /// DMS Document ids; checked against read receipts while DMS is active.
+  prerequisiteDocumentIds String[] @default([])
+  requiredObservations    Int      @default(3)
+  requiredDemonstrations  Int      @default(1)
+  trainerRoleIds          String[] @default([])
+  trainerUserIds          String[] @default([])
+  /// 0 = the qualification does not expire.
+  validityMonths          Int      @default(24)
+  // FULL | REDUCED
+  requalRule              String   @default("FULL")
+  requalObservations      Int      @default(1)
+  requalDemonstrations    Int      @default(1)
+  changeSummary           String?
+  publishedAt             DateTime?
+  publishedById           String?
+  retiredAt               DateTime?
+  retiredById             String?
+  retireReason            String?
+  siteId                  String?
+  createdById             String?
+  updatedById             String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  steps          LmsOjtTaskStep[]
+  qualifications LmsOjtQualification[]
+
+  @@unique([code, version])
+  @@index([status])
+  @@index([isLatestVersion])
+  @@index([departmentId])
+  @@index([siteId])
+}
+
+/// One observable step of a task's checklist. A critical step not done
+/// correctly fails the observation.
+model LmsOjtTaskStep {
+  id          String     @id @default(uuid())
+  taskId      String
+  task        LmsOjtTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  seq         Int
+  text        String
+  critical    Boolean    @default(false)
+  siteId      String?
+  createdById String?
+  updatedById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([taskId, seq])
+}
+
+/// Who must qualify for a task: a role, a department or one person. Keyed on
+/// the task code so it follows the task through its versions.
+model LmsOjtRequirement {
+  id            String   @id @default(uuid())
+  taskCode      String
+  // ROLE | DEPARTMENT | USER
+  targetType    String
+  targetId      String
+  dueWithinDays Int?
+  isActive      Boolean  @default(true)
+  siteId        String?
+  createdById   String?
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([taskCode, targetType, targetId])
+  @@index([targetType, targetId])
+  @@index([isActive])
+}
+
+/// One qualification cycle of a person for a task. A requalification is a new
+/// cycle (a new row); the earlier cycle and its sign-offs are left as they are.
+model LmsOjtQualification {
+  id                     String     @id @default(uuid())
+  qualificationNo        String     @unique
+  taskId                 String
+  task                   LmsOjtTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  taskCode               String
+  taskVersion            Int
+  userId                 String
+  siteId                 String?
+  // NOT_STARTED | PREREQUISITES_PENDING | IN_TRAINING | AWAITING_ASSESSMENT | QUALIFIED | EXPIRED | DISQUALIFIED
+  status                 String     @default("NOT_STARTED")
+  cycle                  Int        @default(1)
+  /// Status of the cycle before this one, when this is a requalification.
+  previousStatus         String?
+  reducedProgramme       Boolean    @default(false)
+  requiredObservations   Int
+  requiredDemonstrations Int
+  supervisorId           String?
+  dueDate                DateTime?
+  // DIRECT | REQUIREMENT | REQUALIFICATION
+  source                 String     @default("DIRECT")
+  sourceRef              String?
+  startedAt              DateTime?
+  sentForAssessmentAt    DateTime?
+  assessmentComments     String?
+  qualifiedAt            DateTime?
+  qualifiedById          String?
+  expiresAt              DateTime?
+  expiredAt              DateTime?
+  disqualifiedAt         DateTime?
+  disqualifiedById       String?
+  disqualifyReason       String?
+  /// Expiry notices already sent, as days before expiry (60, 30, 7).
+  expiryNoticesSent      Int[]      @default([])
+  lastOverdueNoticeAt    DateTime?
+  createdById            String?
+  updatedById            String?
+  createdAt              DateTime   @default(now())
+  updatedAt              DateTime   @updatedAt
+
+  observations LmsOjtObservation[]
+
+  @@unique([userId, taskCode, cycle])
+  @@index([userId, status])
+  @@index([taskCode, status])
+  @@index([taskId])
+  @@index([status, expiresAt])
+  @@index([siteId])
+}
+
+/// One observed performance: signed by the trainer, then acknowledged by the
+/// trainee. The checklist is stored as it was answered, so a later version of
+/// the task does not change what was signed.
+model LmsOjtObservation {
+  id                 String              @id @default(uuid())
+  qualificationId    String
+  qualification      LmsOjtQualification @relation(fields: [qualificationId], references: [id], onDelete: Restrict)
+  // SUPERVISED | INDEPENDENT
+  kind               String
+  seq                Int
+  performedAt        DateTime
+  /// Batch, equipment or other reference of the performance.
+  context            String
+  comments           String?
+  // PASS | FAIL
+  result             String
+  /// [{ id, seq, text, critical, ok, note }]
+  steps              Json
+  trainerId          String
+  trainerName        String
+  // NAMED_TRAINER | ROLE | QUALIFIED
+  trainerBasis       String
+  trainerSignedAt    DateTime
+  acknowledgedAt     DateTime?
+  acknowledgedById   String?
+  traineeComment     String?
+  lastAckNoticeAt    DateTime?
+  siteId             String?
+  createdById        String?
+  updatedById        String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@index([qualificationId, seq])
+  @@index([trainerId])
+  @@index([acknowledgedAt])
+}
+
+// ─────────────── Quality tools on CAPA / change control / deviation (20261228130000) ───────────────
+// Companion tables keyed by ticket id. `ticketId` is a plain indexed column:
+// no foreign key into the ticket tables and no back-relation on Ticket, so the
+// workflow engine is untouched. Foreign keys only between these tables.
+// Lines are never hard-deleted: a removed line keeps its row (`removedAt`).
+
+/// Root cause investigation of a deviation or CAPA: one per ticket.
+model QtInvestigation {
+  id                 String            @id @default(uuid())
+  ticketId           String            @unique
+  siteId             String?
+  // IN_PROGRESS | COMPLETED
+  status             String            @default("IN_PROGRESS")
+  /// Fishbone branches of this record (6M by default).
+  fishboneCategories String[]
+  faultTreeNotes     String?
+  rootCauseStatement String?
+  rootCauseCategory  String?
+  conclusion         String?
+  completedAt        DateTime?
+  completedById      String?
+  signatureId        String?
+  reopenedAt         DateTime?
+  reopenedById       String?
+  reopenReason       String?
+  reopenCount        Int               @default(0)
+  whySteps           QtWhyStep[]
+  causes             QtFishboneCause[]
+  createdById        String?
+  updatedById        String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([siteId])
+  @@index([rootCauseCategory])
+}
+
+/// One step of a 5-why chain. The last step in order is the root cause.
+model QtWhyStep {
+  id              String          @id @default(uuid())
+  investigationId String
+  investigation   QtInvestigation @relation(fields: [investigationId], references: [id], onDelete: Restrict)
+  ticketId        String
+  siteId          String?
+  position        Int
+  why             String
+  because         String
+  evidence        String?
+  removedAt       DateTime?
+  removedById     String?
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([investigationId, position])
+  @@index([ticketId])
+}
+
+/// One cause on a fishbone branch.
+model QtFishboneCause {
+  id              String          @id @default(uuid())
+  investigationId String
+  investigation   QtInvestigation @relation(fields: [investigationId], references: [id], onDelete: Restrict)
+  ticketId        String
+  siteId          String?
+  category        String
+  cause           String
+  // CONTRIBUTING | ROOT | RULED_OUT
+  mark            String          @default("CONTRIBUTING")
+  evidence        String?
+  removedAt       DateTime?
+  removedById     String?
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([investigationId, category])
+  @@index([ticketId])
+}
+
+/// Deviation: impact questions, classification and the recurrence decision. One per ticket.
+model QtDeviationAssessment {
+  id                      String    @id @default(uuid())
+  ticketId                String    @unique
+  siteId                  String?
+  /// question key → true / false
+  answers                 Json?
+  // CRITICAL | MAJOR | MINOR
+  computedClass           String?
+  computedReasons         String[]
+  classifiedAt            DateTime?
+  classifiedById          String?
+  overrideClass           String?
+  overrideReason          String?
+  overriddenAt            DateTime?
+  overriddenById          String?
+  /// What the recurrence check compares on, where known.
+  equipment               String?
+  productName             String?
+  area                    String?
+  recurrence              Boolean?
+  recurrenceJustification String?
+  recurrenceDecidedAt     DateTime?
+  recurrenceDecidedById   String?
+  createdById             String?
+  updatedById             String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([siteId])
+  @@index([createdAt])
+}
+
+/// Deviation: a batch or product the deviation may have affected, with its disposition.
+model QtBatchImpact {
+  id          String    @id @default(uuid())
+  ticketId    String
+  siteId      String?
+  batchId     String?
+  batchNo     String
+  productId   String?
+  productName String?
+  // PENDING | NO_IMPACT | HOLD | REJECT | REWORK
+  disposition String    @default("PENDING")
+  rationale   String?
+  decidedAt   DateTime?
+  decidedById String?
+  removedAt   DateTime?
+  removedById String?
+  createdById String?
+  updatedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([ticketId])
+  @@index([batchNo])
+}
+
+/// An action on a record: immediate action (deviation), implementation action
+/// (change control), corrective or preventive action (CAPA).
+model QtAction {
+  id               String    @id @default(uuid())
+  ticketId         String
+  siteId           String?
+  // CONTAINMENT | CHANGE_PRE | CHANGE_POST | CORRECTIVE | PREVENTIVE
+  kind             String
+  description      String
+  ownerId          String?
+  dueDate          DateTime?
+  // OPEN | IN_PROGRESS | DONE | CANCELLED
+  status           String    @default("OPEN")
+  evidence         String?
+  doneAt           DateTime?
+  doneById         String?
+  verifiedAt       DateTime?
+  verifiedById     String?
+  verificationNote String?
+  statusReason     String?
+  createdById      String?
+  updatedById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([ticketId, kind])
+  @@index([status, dueDate])
+  @@index([ownerId, status])
+}
+
+/// Change control: the assessment of one impact area. One row per ticket and area.
+model QtImpactArea {
+  id          String    @id @default(uuid())
+  ticketId    String
+  siteId      String?
+  area        String
+  // YES | NO | NA
+  impacted    String?
+  assessorId  String?
+  assessment  String?
+  /// Area-specific detail, e.g. the variation category of a regulatory filing.
+  detail      String?
+  /// Affected controlled documents: [{ id, number, title }]
+  documents   Json?
+  assessedAt  DateTime?
+  createdById String?
+  updatedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([ticketId, area])
+}
+
+/// Change control: classification, signature of the impact assessment and the
+/// post-implementation review. One per ticket.
+model QtChangeAssessment {
+  id                      String    @id @default(uuid())
+  ticketId                String    @unique
+  siteId                  String?
+  computedClass           String?
+  computedReasons         String[]
+  overrideClass           String?
+  overrideReason          String?
+  overriddenAt            DateTime?
+  overriddenById          String?
+  impactSignedAt          DateTime?
+  impactSignedById        String?
+  impactSignatureId       String?
+  impactReopenedAt        DateTime?
+  impactReopenReason      String?
+  reviewEffective         Boolean?
+  reviewUnintendedEffects Boolean?
+  reviewUnintendedDetails String?
+  reviewSummary           String?
+  reviewSignedAt          DateTime?
+  reviewSignedById        String?
+  reviewSignatureId       String?
+  createdById             String?
+  updatedById             String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([siteId])
+}
+
+/// CAPA: an effectiveness check. A new round is planned when one concludes "not effective".
+model QtEffectivenessCheck {
+  id                String    @id @default(uuid())
+  ticketId          String
+  siteId            String?
+  round             Int       @default(1)
+  measure           String?
+  successCriteria   String?
+  // DATE | BATCHES
+  dueType           String?
+  dueDate           DateTime?
+  afterBatches      Int?
+  result            String?
+  // EFFECTIVE | NOT_EFFECTIVE
+  conclusion        String?
+  // REOPEN | NEW_CAPA
+  followUpType      String?
+  followUpReference String?
+  concludedAt       DateTime?
+  concludedById     String?
+  signatureId       String?
+  createdById       String?
+  updatedById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([ticketId, round])
+  @@index([conclusion, dueDate])
+}
+
+// ─────────────── LIMS column register and usage log (20261228150000) ───────────────
+// Companion tables only: nothing is added to LabColumn, Reagent,
+// ReferenceStandard, WorkingStandard, Solution or SampleTest. Records of other
+// modules are referenced by plain id (no foreign key). The application keeps
+// working before this migration is applied: the routes answer 503
+// (lib/feature-setup.ts) and the older Columns screen is shown.
+
+/// The extended register record of a chromatography column, one per LabColumn.
+/// LabColumn keeps the code, chemistry text, serial number, manufacturer,
+/// injection count and the original status; everything else is here.
+model LabColumnProfile {
+  id                        String    @id @default(uuid())
+  /// LabColumn.id
+  columnId                  String    @unique
+  // HPLC | UPLC | GC
+  columnType                String    @default("HPLC")
+  /// Stationary phase class (column.rules.ts PHASES), e.g. C18, HILIC, GC_POLAR.
+  phase                     String    @default("OTHER")
+  partNo                    String?
+  lotNo                     String?
+  lengthMm                  Float?
+  innerDiameterMm           Float?
+  particleSizeUm            Float?
+  receivedAt                DateTime?
+  certificateRef            String?
+  storageSolvent            String?
+  storageLocation           String?
+  /// The instrument the column is normally fitted to (Equipment.id).
+  instrumentId              String?
+  instrumentCode            String?
+  isDedicated               Boolean   @default(false)
+  dedicatedProductId        String?
+  dedicatedProductName      String?
+  dedicatedMethodId         String?
+  dedicatedMethodName       String?
+  dedicatedTestDefinitionId String?
+  dedicatedTestName         String?
+  dedicationNote            String?
+  // NEW | QUALIFIED | IN_USE | UNDER_OBSERVATION | RETIRED
+  lifecycle                 String    @default("NEW")
+  statusReason              String?
+  statusChangedAt           DateTime?
+  /// Injections the column already had when its usage log began.
+  openingInjections         Int       @default(0)
+  maxAgeMonths              Int?
+  firstUsedAt               DateTime?
+  lastUsedAt                DateTime?
+  minPlates                 Float?
+  maxTailing                Float?
+  maxPressure               Float?
+  pressureUnit              String    @default("bar")
+  minResolution             Float?
+  performanceFlagged        Boolean   @default(false)
+  /// Why it is flagged, in plain words: string[].
+  performanceReasons        Json?
+  performanceFlaggedAt      DateTime?
+  /// Set when the end-of-life warning was sent, so it is sent once.
+  lifeWarningSentAt         DateTime?
+  siteId                    String?
+  createdById               String?
+  updatedById               String?
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  usages LabColumnUsage[]
+
+  @@index([lifecycle])
+  @@index([phase])
+  @@index([instrumentId])
+  @@index([dedicatedProductId])
+  @@index([performanceFlagged])
+}
+
+/// One run on a column. Insert-only: a correction is a new entry that names
+/// the entry it replaces (`correctsId`) and says why; nothing is edited or deleted.
+model LabColumnUsage {
+  id                    String           @id @default(uuid())
+  profileId             String
+  profile               LabColumnProfile @relation(fields: [profileId], references: [id], onDelete: Restrict)
+  /// LabColumn.id
+  columnId              String
+  /// The entry this one replaces. One correction per entry.
+  correctsId            String?          @unique
+  correctionReason      String?
+  usedAt                DateTime
+  analystId             String?
+  analystName           String?
+  instrumentId          String?
+  instrumentCode        String?
+  methodId              String?
+  methodCode            String?
+  testDefinitionId      String?
+  testName              String?
+  productId             String?
+  productName           String?
+  batchNo               String?
+  sampleRef             String?
+  /// SampleTest.id when the run was recorded from a test.
+  sampleTestId          String?
+  mobilePhase           String?
+  injections            Int
+  pressureStart         Float?
+  pressureEnd           Float?
+  plates                Float?
+  tailing               Float?
+  resolution            Float?
+  rsdPct                Float?
+  washPerformed         Boolean          @default(false)
+  washDetails           String?
+  storageSolventAfter   String?
+  remarks               String?
+  /// The column was used outside its dedication, with this justification.
+  dedicationOverride    Boolean          @default(false)
+  overrideJustification String?
+  /// Limits broken by this run, in plain words: string[].
+  breaches              Json?
+  siteId                String?
+  createdById           String?
+  createdAt             DateTime         @default(now())
+
+  @@index([profileId, usedAt])
+  @@index([columnId, usedAt])
+  @@index([sampleTestId])
+  @@index([instrumentId])
+}
+
+/// A reagent, standard or solution used in a test run. Insert-only: a line
+/// entered in error is withdrawn by a new line that names it and says why.
+model LabRunConsumable {
+  id          String    @id @default(uuid())
+  /// SampleTest.id
+  sampleTestId String
+  // REAGENT | REFERENCE_STANDARD | WORKING_STANDARD | SOLUTION
+  itemType    String
+  itemId      String
+  itemCode    String
+  itemName    String
+  lotNo       String?
+  quantity    Float?
+  unit        String?
+  /// Expiry of the item at the moment of use.
+  expiryAt    DateTime?
+  /// Stock left on the item after this use, where the item carries stock.
+  stockAfter  Float?
+  purpose     String?
+  /// The line this one withdraws. One withdrawal per line.
+  withdrawsId String?   @unique
+  reason      String?
+  usedAt      DateTime  @default(now())
+  usedById    String?
+  usedByName  String?
+  siteId      String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([sampleTestId])
+  @@index([itemType, itemId])
+}
+
+/// Settings of the column register (one row, id "default").
+model LabColumnConfig {
+  id               String   @id @default("default")
+  /// Life by stationary phase: { C18: { maxInjections, maxAgeMonths }, … }.
+  phaseDefaults    Json
+  // REFUSE | ALLOW_WITH_JUSTIFICATION
+  dedicationPolicy String   @default("REFUSE")
+  warnPct          Float    @default(90)
+  trendRuns        Int      @default(5)
+  trendChangePct   Float    @default(10)
+  /// System suitability limits per method: { <methodId>: { minPlates, maxTailing, maxPressure, minResolution } }.
+  methodLimits     Json
+  siteId           String?
+  updatedById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 }

@@ -420,7 +420,8 @@ function StatusTransition({
           placeholder="Select the new status"
           value={next}
           onChange={(v) => setNext(v as RiskStatus)}
-          options={RISK_STATUSES.filter((s) => s !== current).map((s) => ({
+          // "Accepted" is not offered here: acceptance of residual risk is a signed step of its own (Acceptance section).
+          options={RISK_STATUSES.filter((s) => s !== current && s !== 'ACCEPTED').map((s) => ({
             value: s,
             label: RISK_STATUS_LABELS[s],
           }))}

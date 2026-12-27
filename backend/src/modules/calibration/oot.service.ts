@@ -21,11 +21,14 @@ import {
   describeLimsRecords,
   scanLimsImpact,
   signRecord,
+  verifyCalSigner,
+  type CalSignInput,
   spawnRisk,
   spawnTicket,
   trail,
 } from './integrations';
 import { num, resolveConfig } from './calibration.lib';
+import { assertSecondPerson } from '../../lib/second-person';
 import type {
   ListOotQuery,
   NotifyCustomerInput,
@@ -399,34 +402,35 @@ export const submitOotForApproval = async (id: string, userId?: string) => {
   return serializeOot(updated);
 };
 
-export const approveOot = async (id: string, comments: string | null | undefined, userId?: string) => {
+export const approveOot = async (id: string, input: CalSignInput, userId?: string) => {
+  const comments = input.comments;
   const o = await load(id);
   if (o.status === 'CLOSED') throw BadRequest('This assessment is already closed');
+  // Approval cannot skip submission: that step holds the justification,
+  // customer-notification and product-hold checks.
+  if (o.status !== 'PENDING_QA_APPROVAL') throw BadRequest('Submit this assessment for approval before approving it');
   if (!o.disposition) throw BadRequest('Record a disposition before closing');
+  // Second person: QA approval is not given by the person who made the assessment.
+  assertSecondPerson(userId, [o.assessedById], 'approve this impact assessment', 'made the assessment');
+  const signer = await verifyCalSigner(input, userId, { entityType: 'OutOfToleranceAssessment', entityId: id, meaning: 'Impact assessment approved' });
 
-  await signRecord({
-    entityType: 'OutOfToleranceAssessment',
-    entityId: id,
-    meaning: 'Impact assessment approved',
-    meaningCode: 'OOT_APPROVED',
-    userId,
-    snapshot: {
-      disposition: o.disposition,
-      window: [o.impactWindowFrom, o.impactWindowTo],
-      affected: o.affectedResultIds.length + o.affectedSampleIds.length + o.affectedBatchRefs.length,
-    },
-  });
-
-  const updated = await prisma.outOfToleranceAssessment.update({
-    where: { id },
-    data: {
-      status: 'CLOSED',
-      approvedById: userId ?? null,
-      approvedAt: new Date(),
-      qaComments: comments ?? o.qaComments,
-    },
-    include: OOT_INCLUDE,
-  });
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.outOfToleranceAssessment.update({
+      where: { id },
+      data: {
+        status: 'CLOSED',
+        approvedById: userId ?? null,
+        approvedAt: new Date(),
+        qaComments: comments ?? o.qaComments,
+      },
+      include: OOT_INCLUDE,
+    });
+    await signRecord({
+      entityType: 'OutOfToleranceAssessment', entityId: id, meaning: 'Impact assessment approved', meaningCode: 'OOT_APPROVED',
+      signer, reason: (input.reason ?? input.comments ?? '').trim(), tx,
+    });
+    return row;
+  }, { timeout: 20_000 });
 
   await trail(
     {

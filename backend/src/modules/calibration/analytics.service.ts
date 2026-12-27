@@ -5,10 +5,10 @@
  * returns honest zeroes rather than plausible-looking demo numbers.
  */
 import { Prisma } from '@prisma/client';
-import type { CalibrationStatus } from '@prisma/client';
+import type { CalibrationStatus, InstrumentKind } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { addDays, num, resolveConfig } from './calibration.lib';
-import { probeIntegrations } from './integrations';
+import { probeIntegrations, resolveNames } from './integrations';
 import type { AnalyticsQuery } from './calibration.schema';
 
 const pct = (numer: number, denom: number): number | null =>
@@ -763,5 +763,381 @@ export const getOverview = async (q: AnalyticsQuery) => {
       requiring_msa: categoryStats.filter((c) => c.requiresMsa).length,
       requiring_checks: categoryStats.filter((c) => c.requiresInUseCheck).length,
     },
+  };
+};
+
+// ─────────────────────────── Dashboard board ───────────────────────────
+
+/**
+ * The module dashboard, one block per surface.
+ *
+ * Unlike `getOverview`, a block is computed and sent only when the caller holds
+ * the read permission of the page it summarises, so the board never shows
+ * figures from a page the user may not open. Pack-dependent blocks (in-use
+ * checks, MSA) are also left out when the site's configuration disables them.
+ *
+ * Filters: a reporting window (rolling days or a calendar year) for everything
+ * counted "in the period", plus site and instrument kind, which narrow every
+ * block except providers.
+ */
+export interface BoardFilter {
+  days: number;
+  /** A calendar year; when given it replaces `days`. */
+  year?: number;
+  siteId?: string;
+  kind?: InstrumentKind;
+}
+
+const DAY_MS = 86_400_000;
+const OPEN_EVENT_STATUSES = ['SCHEDULED', 'IN_PROGRESS', 'PENDING_REVIEW', 'PENDING_APPROVAL'] as const;
+const OVERDUE_BUCKETS: [string, number][] = [['1–7', 7], ['8–30', 30], ['31–60', 60], ['61–90', 90], ['> 90', Infinity]];
+
+/** Monday 00:00 UTC of the week holding `d`. */
+const weekStartUtc = (d: Date) => {
+  const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7));
+  return x;
+};
+const monthStartUtc = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+
+/** Trend buckets covering the window: weeks for a short window, months for a long one. */
+const trendBuckets = <T extends object>(since: Date, until: Date, zero: () => T) => {
+  const weekly = until.getTime() - since.getTime() <= 100 * DAY_MS;
+  const start = weekly ? weekStartUtc : monthStartUtc;
+  const last = start(new Date(until.getTime() - 1));
+  const rows: ({ key: string } & T)[] = [];
+  const index = new Map<string, number>();
+  for (let d = start(since); d <= last; d = weekly ? new Date(d.getTime() + 7 * DAY_MS) : new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) {
+    const key = weekly ? d.toISOString().slice(0, 10) : d.toISOString().slice(0, 7);
+    index.set(key, rows.length);
+    rows.push({ key, ...zero() });
+  }
+  const at = (d: Date | null | undefined) => {
+    if (!d || d < since || d >= until) return undefined;
+    const s = start(d);
+    const i = index.get(weekly ? s.toISOString().slice(0, 10) : s.toISOString().slice(0, 7));
+    return i === undefined ? undefined : rows[i];
+  };
+  return { granularity: weekly ? ('week' as const) : ('month' as const), rows, at };
+};
+
+const topCounts = (labels: (string | null | undefined)[], take = 8) => {
+  const m = new Map<string, number>();
+  for (const l of labels) if (l) m.set(l, (m.get(l) ?? 0) + 1);
+  return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, take).map(([label, count]) => ({ label, count }));
+};
+
+export const getBoard = async (keys: Set<string>, filter: BoardFilter) => {
+  const now = new Date();
+  const year = filter.year;
+  const since = year ? new Date(Date.UTC(year, 0, 1)) : new Date(now.getTime() - filter.days * DAY_MS);
+  const until = year && year !== now.getUTCFullYear() ? new Date(Date.UTC(year + 1, 0, 1)) : new Date(now.getTime() + 1);
+  const inWindow = { gte: since, lt: until };
+  const cfg = await resolveConfig(filter.siteId ?? null);
+  const can = (perm: string) => keys.has(perm);
+  const when = <T>(ok: boolean, fn: () => Promise<T>): Promise<T | undefined> => (ok ? fn() : Promise.resolve(undefined));
+
+  const site = filter.siteId ? { siteId: filter.siteId } : {};
+  const kind = filter.kind ? { kind: filter.kind } : {};
+  const liveInstrument: Prisma.CalibrationInstrumentWhereInput = { isDeleted: false, status: { not: 'RETIRED' }, ...site, ...kind };
+  const eventScope: Prisma.CalibrationEventWhereInput = { isDeleted: false, ...site, ...(filter.kind ? { instrument: { kind: filter.kind } } : {}) };
+  const ootScope: Prisma.OutOfToleranceAssessmentWhereInput = {
+    isDeleted: false,
+    ...(filter.siteId || filter.kind ? { event: { ...site, ...(filter.kind ? { instrument: { kind: filter.kind } } : {}) } } : {}),
+  };
+  const checkScope: Prisma.InUseVerificationWhereInput = {
+    isDeleted: false,
+    ...(filter.siteId || filter.kind ? { instrument: { ...site, ...kind } } : {}),
+  };
+
+  // ── Instruments: one read, every figure derived from it so they cannot disagree ──
+  const instrumentsBlock = async () => {
+    const [rows, withoutPlan] = await Promise.all([
+      prisma.calibrationInstrument.findMany({
+        where: liveInstrument,
+        select: {
+          id: true, code: true, name: true, kind: true, criticality: true, calibrationStatus: true, isCalibrationRequired: true,
+          calibrationDueAt: true, location: true, departmentId: true, category: { select: { name: true } },
+        },
+      }),
+      prisma.calibrationInstrument.count({
+        where: { ...liveInstrument, isCalibrationRequired: true, plans: { none: { isActive: true, isDeleted: false } } },
+      }),
+    ]);
+    const names = await resolveNames({ departmentIds: rows.map((r) => r.departmentId) });
+    const overdueBefore = addDays(now, -cfg.graceDays);
+    const dueSoonBefore = addDays(now, cfg.dueSoonWindowDays);
+    // Same derivation as liveStatusCounts: event-driven states win, the clock decides the rest.
+    const statusOf = (r: (typeof rows)[number]): CalibrationStatus => {
+      if ((TERMINAL_STATUSES as readonly string[]).includes(r.calibrationStatus)) return r.calibrationStatus;
+      if (!r.isCalibrationRequired) return 'NOT_REQUIRED';
+      if (r.calibrationDueAt && r.calibrationDueAt < overdueBefore) return 'OVERDUE';
+      if (r.calibrationDueAt && r.calibrationDueAt <= dueSoonBefore) return 'DUE_SOON';
+      return 'CALIBRATED';
+    };
+    const live = rows.map((r) => ({ ...r, live: statusOf(r) }));
+    const n = (s: CalibrationStatus) => live.filter((r) => r.live === s).length;
+    const overdue = live.filter((r) => r.live === 'OVERDUE');
+    const clock = live.filter((r) => r.live === 'OVERDUE' || r.live === 'DUE_SOON' || r.live === 'CALIBRATED');
+    const dueWithin = (d: number) => clock.filter((r) => r.calibrationDueAt && r.calibrationDueAt >= now && r.calibrationDueAt <= addDays(now, d)).length;
+
+    const ageing = OVERDUE_BUCKETS.map(([bucket]) => ({ bucket, count: 0 }));
+    for (const r of overdue) {
+      const age = (now.getTime() - r.calibrationDueAt!.getTime()) / DAY_MS;
+      ageing[OVERDUE_BUCKETS.findIndex(([, max]) => age <= max)].count += 1;
+    }
+
+    // Workload ahead: instruments falling due in each of the next twelve months.
+    const forecast = Array.from({ length: 12 }, (_, i) => ({
+      month: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1)).toISOString().slice(0, 7),
+      count: 0,
+    }));
+    for (const r of clock) {
+      if (!r.calibrationDueAt || r.calibrationDueAt < now) continue;
+      const slot = forecast.find((f) => f.month === r.calibrationDueAt!.toISOString().slice(0, 7));
+      if (slot) slot.count += 1;
+    }
+
+    return {
+      total: live.length,
+      in_service: live.filter((r) => r.live !== 'OUT_OF_SERVICE' && r.live !== 'UNDER_CALIBRATION').length,
+      by_status: (['CALIBRATED', 'DUE_SOON', 'OVERDUE', 'UNDER_CALIBRATION', 'LIMITED_USE', 'OUT_OF_SERVICE', 'NOT_REQUIRED'] as const).map((status) => ({ status, count: n(status) })),
+      /** Same definition as the overview: calibrated or due soon, over every live instrument. */
+      compliance_rate: pct(n('CALIBRATED') + n('DUE_SOON'), live.length),
+      in_date: n('CALIBRATED') + n('DUE_SOON'),
+      overdue: overdue.length,
+      overdue_critical: overdue.filter((r) => r.criticality === 'CRITICAL').length,
+      due_7: dueWithin(7),
+      due_30: dueWithin(30),
+      without_plan: withoutPlan,
+      blocked_for_use: (cfg.blockUseWhenOverdue ? overdue.length : 0) + (cfg.blockUseWhenFailed ? n('OUT_OF_SERVICE') : 0),
+      overdue_ageing: ageing,
+      forecast,
+      by_category: topCounts(live.map((r) => r.category?.name ?? 'Uncategorised')),
+      by_location: topCounts(live.map((r) => r.location?.trim() || null)),
+      by_department: topCounts(live.map((r) => (r.departmentId ? names.departments.get(r.departmentId) ?? null : null))),
+      by_kind: topCounts(live.map((r) => r.kind)),
+      by_criticality: (['CRITICAL', 'MAJOR', 'MINOR', 'INDICATIVE'] as const).map((criticality) => ({ criticality, count: live.filter((r) => r.criticality === criticality).length })),
+      /** Overdue first, then what falls due inside the due-soon window. */
+      attention: live
+        .filter((r) => r.live === 'OVERDUE' || r.live === 'DUE_SOON')
+        .sort((a, b) => a.calibrationDueAt!.getTime() - b.calibrationDueAt!.getTime())
+        .slice(0, 25)
+        .map((r) => ({ id: r.id, code: r.code, name: r.name, criticality: r.criticality, status: r.live, due_at: r.calibrationDueAt })),
+    };
+  };
+
+  const standardsBlock = async () => {
+    const rows = await prisma.calibrationInstrument.findMany({
+      where: { isDeleted: false, status: { not: 'RETIRED' }, kind: 'REFERENCE_STANDARD', ...site },
+      select: { calibrationDueAt: true },
+    });
+    return {
+      total: rows.length,
+      lapsed: rows.filter((s) => s.calibrationDueAt && s.calibrationDueAt < now).length,
+      expiring_60: rows.filter((s) => s.calibrationDueAt && s.calibrationDueAt >= now && s.calibrationDueAt <= addDays(now, 60)).length,
+    };
+  };
+
+  const eventsBlock = async () => {
+    const [byStatus, unassigned, pastSchedule, approved, scheduled, open] = await Promise.all([
+      prisma.calibrationEvent.groupBy({ by: ['status'], where: eventScope, _count: { _all: true } }),
+      prisma.calibrationEvent.count({ where: { ...eventScope, assignedToId: null, status: { in: ['PLANNED', 'SCHEDULED', 'IN_PROGRESS'] } } }),
+      prisma.calibrationEvent.count({ where: { ...eventScope, scheduledFor: { lt: now }, status: { in: ['PLANNED', 'SCHEDULED', 'IN_PROGRESS'] } } }),
+      prisma.calibrationEvent.findMany({
+        where: { ...eventScope, status: 'APPROVED', performedAt: inWindow },
+        select: { performedAt: true, scheduledFor: true, asFoundOutcome: true, providerType: true },
+      }),
+      prisma.calibrationEvent.findMany({
+        where: { ...eventScope, status: { not: 'CANCELLED' }, scheduledFor: inWindow },
+        select: { scheduledFor: true },
+      }),
+      prisma.calibrationEvent.findMany({
+        where: { ...eventScope, status: { in: [...OPEN_EVENT_STATUSES] } },
+        select: { id: true, eventNo: true, status: true, scheduledFor: true, instrument: { select: { code: true, name: true } } },
+        orderBy: [{ scheduledFor: { sort: 'asc', nulls: 'last' } }],
+        take: 25,
+      }),
+    ]);
+    const st = Object.fromEntries(byStatus.map((s) => [s.status, s._count._all]));
+    const dated = approved.filter((e) => e.performedAt && e.scheduledFor);
+    const onTime = dated.filter((e) => e.performedAt!.getTime() <= e.scheduledFor!.getTime()).length;
+    const judged = approved.filter((e) => e.asFoundOutcome && e.asFoundOutcome !== 'NOT_PERFORMED');
+    const passed = judged.filter((e) => e.asFoundOutcome === 'PASS').length;
+
+    const trend = trendBuckets(since, until, () => ({ scheduled: 0, completed: 0, as_found_pass: 0, as_found_fail: 0 }));
+    for (const e of scheduled) { const b = trend.at(e.scheduledFor); if (b) b.scheduled += 1; }
+    for (const e of approved) {
+      const b = trend.at(e.performedAt);
+      if (!b) continue;
+      b.completed += 1;
+      if (e.asFoundOutcome === 'PASS') b.as_found_pass += 1;
+      else if (e.asFoundOutcome === 'FAIL' || e.asFoundOutcome === 'CONDITIONAL') b.as_found_fail += 1;
+    }
+
+    return {
+      scheduled: st.SCHEDULED ?? 0,
+      in_progress: st.IN_PROGRESS ?? 0,
+      pending_review: st.PENDING_REVIEW ?? 0,
+      pending_approval: st.PENDING_APPROVAL ?? 0,
+      rejected: st.REJECTED ?? 0,
+      open_workload: OPEN_EVENT_STATUSES.reduce((sum, s) => sum + (st[s] ?? 0), 0),
+      unassigned,
+      past_schedule: pastSchedule,
+      completed: approved.length,
+      on_time: { on_time: onTime, with_schedule: dated.length, pct: pct(onTime, dated.length) },
+      /** First pass = found within tolerance on arrival, before any adjustment. */
+      first_pass: { pass: passed, judged: judged.length, pct: pct(passed, judged.length) },
+      by_provider_type: (['INTERNAL', 'EXTERNAL', 'MANUFACTURER'] as const).map((type) => ({ type, count: approved.filter((e) => e.providerType === type).length })),
+      granularity: trend.granularity,
+      trend: trend.rows,
+      open: open.map((e) => ({
+        id: e.id, event_no: e.eventNo, status: e.status, scheduled_for: e.scheduledFor,
+        instrument_code: e.instrument?.code ?? null, instrument_name: e.instrument?.name ?? null,
+      })),
+    };
+  };
+
+  const ootBlock = async () => {
+    const [byStatus, openRows, opened, closed] = await Promise.all([
+      prisma.outOfToleranceAssessment.groupBy({ by: ['status'], where: ootScope, _count: { _all: true } }),
+      prisma.outOfToleranceAssessment.findMany({
+        where: { ...ootScope, status: { not: 'CLOSED' } },
+        select: {
+          id: true, status: true, createdAt: true, customerNotificationRequired: true, customerNotifiedAt: true, productHoldRequired: true, productHoldRef: true,
+          event: { select: { eventNo: true, instrument: { select: { code: true, name: true } } } },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+      prisma.outOfToleranceAssessment.findMany({
+        where: { ...ootScope, createdAt: inWindow },
+        select: { createdAt: true, disposition: true, affectedResultIds: true, affectedSampleIds: true, affectedBatchRefs: true },
+      }),
+      prisma.outOfToleranceAssessment.findMany({ where: { ...ootScope, status: 'CLOSED', approvedAt: inWindow }, select: { approvedAt: true } }),
+    ]);
+    const age = (d: Date) => Math.floor((now.getTime() - d.getTime()) / DAY_MS);
+    const trend = trendBuckets(since, until, () => ({ opened: 0, closed: 0 }));
+    for (const o of opened) { const b = trend.at(o.createdAt); if (b) b.opened += 1; }
+    for (const o of closed) { const b = trend.at(o.approvedAt); if (b) b.closed += 1; }
+    return {
+      open: openRows.length,
+      /** Raised but nobody has started the impact assessment. */
+      open_unassessed: openRows.filter((o) => o.status === 'OPEN').length,
+      open_over_30_days: openRows.filter((o) => age(o.createdAt) > 30).length,
+      by_status: (['OPEN', 'IMPACT_IN_PROGRESS', 'PENDING_QA_APPROVAL', 'CLOSED'] as const).map((status) => ({
+        status, count: byStatus.find((s) => s.status === status)?._count._all ?? 0,
+      })),
+      opened: opened.length,
+      closed: closed.length,
+      impact_confirmed: opened.filter((o) => o.disposition === 'IMPACT_CONFIRMED').length,
+      affected_records: opened.reduce((sum, o) => sum + o.affectedResultIds.length + o.affectedSampleIds.length + o.affectedBatchRefs.length, 0),
+      awaiting_customer_notification: openRows.filter((o) => o.customerNotificationRequired && !o.customerNotifiedAt).length,
+      awaiting_product_hold: openRows.filter((o) => o.productHoldRequired && !o.productHoldRef).length,
+      granularity: trend.granularity,
+      trend: trend.rows,
+      oldest_open: openRows.slice(0, 25).map((o) => ({
+        id: o.id, status: o.status, age_days: age(o.createdAt), event_no: o.event?.eventNo ?? null,
+        instrument_code: o.event?.instrument?.code ?? null, instrument_name: o.event?.instrument?.name ?? null,
+      })),
+    };
+  };
+
+  const checksBlock = async () => {
+    const [monitored, inPeriod, holds] = await Promise.all([
+      prisma.calibrationInstrument.findMany({
+        where: { ...liveInstrument, status: 'ACTIVE', category: { requiresInUseCheck: true, isDeleted: false } },
+        select: {
+          category: { select: { inUseCheckFrequency: true } },
+          inUseChecks: { where: { isDeleted: false }, orderBy: { performedAt: 'desc' }, take: 1, select: { performedAt: true } },
+        },
+      }),
+      prisma.inUseVerification.findMany({ where: { ...checkScope, performedAt: inWindow }, select: { performedAt: true, outcome: true } }),
+      prisma.inUseVerification.count({ where: { ...checkScope, holdTriggered: true, holdRef: null } }),
+    ]);
+    const hoursFor = (f: string | null | undefined) => (f === 'DAILY' ? 24 : f === 'WEEKLY' ? 168 : f === 'MONTHLY' ? 720 : 8);
+    const dueNow = monitored.filter((m) => {
+      const last = m.inUseChecks[0];
+      return !last || now.getTime() - last.performedAt.getTime() > hoursFor(m.category?.inUseCheckFrequency) * 3_600_000;
+    }).length;
+    const trend = trendBuckets(since, until, () => ({ pass: 0, not_pass: 0 }));
+    for (const c of inPeriod) {
+      const b = trend.at(c.performedAt);
+      if (!b || c.outcome === 'NOT_PERFORMED') continue;
+      if (c.outcome === 'PASS') b.pass += 1; else b.not_pass += 1;
+    }
+    return {
+      monitored_instruments: monitored.length,
+      due_now: dueNow,
+      performed: inPeriod.length,
+      failed: inPeriod.filter((c) => c.outcome === 'FAIL').length,
+      holds_unreferenced: holds,
+      granularity: trend.granularity,
+      trend: trend.rows,
+    };
+  };
+
+  const providersBlock = async () => {
+    const rows = await prisma.calibrationProvider.findMany({ where: { isDeleted: false, isActive: true }, select: { accreditationExpiry: true } });
+    return {
+      active: rows.length,
+      accreditation_lapsed: rows.filter((p) => p.accreditationExpiry && p.accreditationExpiry < now).length,
+      accreditation_expiring_60: rows.filter((p) => p.accreditationExpiry && p.accreditationExpiry >= now && p.accreditationExpiry <= addDays(now, 60)).length,
+    };
+  };
+
+  const msaBlock = async () => {
+    const rows = await prisma.msaStudy.findMany({
+      where: { isDeleted: false, ...(filter.siteId || filter.kind ? { instrument: { ...site, ...kind } } : {}) },
+      select: { verdict: true, approvedAt: true },
+    });
+    return {
+      total: rows.length,
+      unacceptable: rows.filter((m) => m.verdict === 'UNACCEPTABLE').length,
+      awaiting_approval: rows.filter((m) => m.verdict && !m.approvedAt).length,
+    };
+  };
+
+  // Filter choices: the sites that actually hold instruments, and the years with calibration history.
+  const siteChoices = async () => {
+    const ids = await prisma.calibrationInstrument.findMany({
+      where: { isDeleted: false, status: { not: 'RETIRED' }, siteId: { not: null } },
+      select: { siteId: true },
+      distinct: ['siteId'],
+    });
+    const names = await resolveNames({ siteIds: ids.map((i) => i.siteId) });
+    return [...names.sites.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  };
+
+  const [instruments, standards, events, oot, checks, providers, msa, sites, firstEvent] = await Promise.all([
+    when(can('calibration_instrument.read'), instrumentsBlock),
+    when(can('calibration_standard.read'), standardsBlock),
+    when(can('calibration_event.read'), eventsBlock),
+    when(can('calibration_oot.read'), ootBlock),
+    when(cfg.enableInUseChecks && can('calibration_check.read'), checksBlock),
+    when(can('calibration_provider.read'), providersBlock),
+    when(cfg.enableMsa && can('msa_study.read'), msaBlock),
+    when(can('calibration_instrument.read'), siteChoices),
+    prisma.calibrationEvent.findFirst({ where: { isDeleted: false, performedAt: { not: null } }, orderBy: { performedAt: 'asc' }, select: { performedAt: true } }),
+  ]);
+
+  const thisYear = now.getUTCFullYear();
+  const firstYear = Math.min(thisYear, firstEvent?.performedAt?.getUTCFullYear() ?? thisYear);
+
+  return {
+    generated_at: now,
+    period_days: year ? null : filter.days,
+    year: year ?? null,
+    years: Array.from({ length: thisYear - firstYear + 1 }, (_, i) => thisYear - i),
+    site_id: filter.siteId ?? null,
+    kind: filter.kind ?? null,
+    sites: sites ?? [],
+    config: { industry_pack: cfg.industryPack, due_soon_window_days: cfg.dueSoonWindowDays },
+    instruments,
+    standards,
+    events,
+    oot,
+    checks,
+    providers,
+    msa,
   };
 };

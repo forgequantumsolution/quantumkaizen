@@ -6,8 +6,13 @@ import { Toaster } from 'react-hot-toast';
 import { ConfigProvider, App as AntApp } from 'antd';
 import { ToastProvider } from '@/components/shared/Toast';
 import { antdTheme } from '@/lib/antdTheme';
+import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
+import { installGlobalErrorReporting } from '@/lib/errorReporting';
 import App from './App';
 import './index.css';
+
+// Uncaught errors and unhandled promise rejections are reported to the API.
+installGlobalErrorReporting();
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -39,6 +44,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ConfigProvider theme={antdTheme}>
       <AntApp>
+        <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
           <BrowserRouter>
             <ToastProvider>
@@ -56,6 +62,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             </ToastProvider>
           </BrowserRouter>
         </QueryClientProvider>
+        </ErrorBoundary>
       </AntApp>
     </ConfigProvider>
   </React.StrictMode>

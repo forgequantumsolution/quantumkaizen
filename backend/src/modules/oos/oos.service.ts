@@ -12,6 +12,7 @@ import { createCapa } from '../audit/capa.service';
 import { raiseTicket as engineRaiseTicket } from '../workflow/engine/orchestrator';
 import type { OpenInvestigationInput, UpdateInvestigationInput, AdvancePhaseInput, CloseInvestigationInput, CreateCapaFromOosInput, ListInvestigationQuery } from './oos.schema';
 import { maybeAutoTrigger } from '../risk/risk-trigger.service';
+import { emitEvent } from '../integration/webhook.dispatch';
 
 const PHASES = ['PHASE_1A', 'PHASE_1B', 'PHASE_2', 'CLOSED'];
 
@@ -53,6 +54,8 @@ export const openInvestigation = async (input: OpenInvestigationInput, userId?: 
     },
   });
   await writeTrail({ entityType: 'OosInvestigation', entityId: o.id, action: 'CREATE', newValue: code }, userId);
+  // Outbound webhooks: not awaited, never fails the result entry that raised this.
+  void emitEvent('oos.raised', { investigation_id: o.id, code, kind: o.kind, title: o.title, sample_id: o.sampleId, sample_test_id: o.sampleTestId, result_id: o.resultId, opened_at: o.openedAt });
   return serialize(o);
 };
 

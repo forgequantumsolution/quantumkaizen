@@ -127,6 +127,8 @@ export interface FilePayload {
 export interface CreateDocBody extends FilePayload {
   title: string;
   type: DocumentType;
+  /** Document type from the type master: gives the number, review period, approvers and template. */
+  document_type_id?: string | null;
   description?: string | null;
   department_id?: string | null;
   owner_id?: string | null;
@@ -202,7 +204,7 @@ export const useSubmitDocument = (id: string) => {
 
 export const useApproveDocument = (id: string) => {
   const qc = useQueryClient();
-  return useMutation<DocDetail, unknown, { credential: string; review_period_days?: number }>({
+  return useMutation<DocDetail, unknown, { credential: string; review_period_days?: number; effective_date?: string | null }>({
     mutationFn: (body) => api.post(`/dms/documents/${id}/approve`, body).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
@@ -301,3 +303,53 @@ export const DOC_TYPE_LABELS: Record<DocumentType, string> = {
   SPECIFICATION: 'Specification',
   OTHER: 'Other',
 };
+
+// ── Dashboard overview (GET /dms/overview) ──────────────────────────────────
+interface OverviewDoc { id: string; doc_number: string; title: string; type: DocumentType; owner: string | null; department: string | null }
+interface DayStats { count: number; avg_days: number | null; p90_days: number | null }
+
+export interface DmsOverview {
+  generated_at: string;
+  period_days: number | null;
+  year: number | null;
+  years: number[];
+  types: DocumentType[];
+  departments: { id: string; name: string }[];
+  total: number;
+  by_status: { key: DocumentStatus; count: number }[];
+  created_in_period: number;
+  effective_in_period: number;
+  monthly: { month: string; created: number; effective: number; avg_days_to_effective: number | null }[];
+  time_to_effective: DayStats;
+  approval: {
+    waiting: number; late_days: number; over_14_days: number; over_30_days: number;
+    ageing: { bucket: string; count: number }[];
+    cycle: DayStats;
+    list: (OverviewDoc & { since: string; age_days: number })[];
+  };
+  drafts: { total: number; idle_days: number; idle: number; list: (OverviewDoc & { updated_at: string; idle_days: number })[] };
+  review: {
+    overdue: number; due_30d: number; no_review_date: number; on_schedule_pct: number | null;
+    by_month: { month: string; due: number }[];
+    list: (OverviewDoc & { review_due_date: string; overdue: boolean })[];
+  };
+  acknowledgement: {
+    assigned: number; acknowledged: number; pending: number; pct: number | null; late_days: number; pending_over_14_days: number;
+    by_document: (OverviewDoc & { pending: number; total: number; oldest_assigned_at: string })[];
+  };
+  by_type: { key: DocumentType; total: number; effective: number; other: number }[];
+  by_department: { name: string; count: number }[];
+  in_force_age: { bucket: string; count: number }[];
+  library: { without_owner: number; revised: number; revisions_in_period: number };
+}
+
+export interface DmsOverviewFilter { days: number; /** A calendar year; replaces `days`. */ year?: number; type?: DocumentType; departmentId?: string }
+
+export const useDmsOverview = (f: DmsOverviewFilter, enabled = true) =>
+  useQuery<DmsOverview>({
+    queryKey: ['dms', 'overview', f.year ?? f.days, f.type ?? null, f.departmentId ?? null],
+    queryFn: () => api.get('/dms/overview', { params: { ...(f.year ? { year: f.year } : { days: f.days }), type: f.type, department_id: f.departmentId } }).then((r) => r.data),
+    enabled,
+    refetchInterval: 5 * 60_000,
+    placeholderData: (prev) => prev, // keep the board steady while a filter change loads
+  });

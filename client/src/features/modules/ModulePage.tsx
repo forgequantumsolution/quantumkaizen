@@ -67,6 +67,7 @@ import RaiseTicketDrawer from '@/features/tickets/shared/RaiseTicketDrawer';
 import StageProgressDots from '@/components/shared/StageProgressDots';
 import { downloadTicketReport } from '@/features/tickets/report/downloadTicketReport';
 import ModuleAnalytics from './analytics';
+import { BoardSkeleton } from '@/components/dashboard/kit';
 import ModuleFindingsRegister from './ModuleFindingsRegister';
 
 type KpiId = 'mine' | 'department' | 'createdByMe' | 'all' | 'pending' | 'saved';
@@ -603,7 +604,7 @@ export default function ModulePage({
       {/* ── Overview tab: purely the module analytics panel ─────────────── */}
       {tab === 'dashboard' && (
         <div className="mt-4">
-          <ModuleAnalytics tickets={analyticsTickets} moduleName={moduleName} onDrill={handleDrill} />
+          {isLoading || loadingTypes ? <BoardSkeleton /> : <ModuleAnalytics tickets={analyticsTickets} moduleName={moduleName} onDrill={handleDrill} />}
         </div>
       )}
 

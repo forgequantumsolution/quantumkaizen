@@ -7,6 +7,17 @@ import path from 'path';
 // Set VITE_PROXY_TARGET=http://127.0.0.1:4000 to work against a local backend.
 const proxyTarget = process.env.VITE_PROXY_TARGET?.trim() || 'http://68.178.164.38:8081';
 
+const VENDOR_CHUNKS: Record<string, string> = {};
+for (const [chunk, pkgs] of Object.entries({
+  vendor: ['react', 'react-dom', 'react-router', 'react-router-dom', '@remix-run/router', 'scheduler', 'react-is', '@babel/runtime'],
+  query: ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-table', '@tanstack/table-core'],
+  charts: ['recharts', 'recharts-scale', 'victory-vendor', 'react-smooth'],
+  ui: ['framer-motion', 'motion-dom', 'motion-utils', 'lucide-react', 'clsx', 'tailwind-merge'],
+  state: ['zustand', 'axios', 'zod'],
+})) {
+  for (const pkg of pkgs) VENDOR_CHUNKS[pkg] = chunk;
+}
+
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
   resolve: {
@@ -41,12 +52,16 @@ export default defineConfig(({ mode }) => ({
     sourcemap: mode !== 'production',
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom', 'react-router-dom'],
-          query: ['@tanstack/react-query', '@tanstack/react-table'],
-          charts: ['recharts'],
-          ui: ['framer-motion', 'lucide-react', 'clsx', 'tailwind-merge'],
-          state: ['zustand', 'axios', 'zod'],
+        // Stable vendor chunks keyed by package. A function (not the object
+        // form) so helpers shared between libraries — @babel/runtime is used by
+        // both antd and recharts — land in `vendor` instead of being pinned to
+        // `charts`, which would drag recharts into the first paint. antd is
+        // left to Rollup: it splits per component, so each route only fetches
+        // the antd pieces it renders.
+        manualChunks(id) {
+          const m = id.match(/.*node_modules\/((?:@[^/]+\/)?[^/]+)/);
+          if (!m) return undefined;
+          return VENDOR_CHUNKS[m[1]];
         },
       },
     },

@@ -6,6 +6,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { cn } from '@/lib/utils';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import ChatBot from '@/components/shared/ChatBot';
+import ModuleGuard from './ModuleGuard';
 
 export default function AppLayout() {
   const { sidebarCollapsed } = useUIStore();
@@ -27,7 +28,7 @@ export default function AppLayout() {
       >
         <Header />
         <main className="flex-1 w-full">
-          <Outlet />
+          <ModuleGuard><Outlet /></ModuleGuard>
         </main>
       </div>
       <ChatBot />

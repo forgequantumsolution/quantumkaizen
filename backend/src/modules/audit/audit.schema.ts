@@ -458,7 +458,8 @@ export type CalendarQuery = z.infer<typeof CalendarQuerySchema>;
 // =====================================================================
 
 export const SignSchema = z.object({
-  entity_type: z.string().min(1).max(60),
+  /** Only the audit module's own records can be signed through this endpoint. */
+  entity_type: z.enum(['Capa', 'AuditRegister']),
   entity_id: z.string().min(1),
   meaning: z.string().min(1).max(200),
   credential: z.string().min(1).max(200),

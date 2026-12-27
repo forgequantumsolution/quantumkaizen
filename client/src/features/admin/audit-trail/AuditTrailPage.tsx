@@ -6,6 +6,7 @@ import PageContainer from '@/components/layout/PageContainer';
 import { useHasPermission } from '@/stores/authStore';
 import { buildTrailColumns } from '@/components/shared/EntityAuditTrail';
 import AuditEntryDrawer from '@/components/shared/AuditEntryDrawer';
+import PeriodicReviewSection from '@/features/lims/PeriodicReviewSection';
 import {
   downloadTrailCsv,
   useAuditTrailList,
@@ -27,6 +28,7 @@ const PAGE_SIZE = 25;
 export default function AuditTrailPage() {
   const canRead = useHasPermission('audit_trail.read');
   const canExport = useHasPermission('audit_trail.export');
+  const canReview = useHasPermission('data_review.read');
 
   const [entityType, setEntityType] = useState<string | undefined>();
   const [module, setModule] = useState<string | undefined>();
@@ -115,6 +117,10 @@ export default function AuditTrailPage() {
           }
         />
       )}
+
+      {/* Periodic, signed review of the audit trail of every module. A platform
+          function: available without the Laboratory licence. */}
+      {canReview && <PeriodicReviewSection />}
 
       <div className="bg-white rounded-xl border border-gray-200 p-3 mb-4 flex flex-wrap gap-2 items-center">
         <Input

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   Search, Plug, CheckCircle2, Clock, ArrowUpRight, Sparkles,
@@ -50,7 +51,7 @@ const INTEGRATIONS: Integration[] = [
   { id: 'chromeleon', name: 'Thermo Chromeleon', category: 'lab', icon: FlaskConical, accent: '#E23F2A', status: 'coming-soon',
     description: 'Pull instrument runs and OOS / OOT flags from Chromeleon CDS.' },
   { id: 'instruments', name: 'Instrument Interface', category: 'lab', icon: Cable, accent: '#0891B2', status: 'available',
-    description: 'Capture balances, pH meters and analysers (OPC / RS-232) straight into worklists.' },
+    description: 'Import results exported from balances, HPLC / CDS, KF titrators and pH meters (CSV) into sample tests.' },
 
   { id: 'docusign', name: 'DocuSign', category: 'docs', icon: PenTool, accent: '#C99A06', status: 'available',
     description: '21 CFR Part 11 compliant electronic signatures on controlled documents.' },
@@ -105,6 +106,7 @@ const HUB_NODES = ['entra', 'm365', 'powerbi', 'docusign', 'slack', 'sap'];
 export default function IntegrationsPage() {
   const [cat, setCat] = useState<string>('all');
   const [query, setQuery] = useState('');
+  const navigate = useNavigate();
 
   const q = query.trim().toLowerCase();
   const matches = (it: Integration) =>
@@ -134,6 +136,9 @@ export default function IntegrationsPage() {
     key === 'all' ? INTEGRATIONS.length : INTEGRATIONS.filter((i) => i.category === key).length;
 
   const act = (it: Integration) => {
+    // The two connectors that have a real screen behind them.
+    if (it.id === 'rest') return navigate('/integrations/webhooks');
+    if (it.id === 'instruments') return navigate('/lims/import-results');
     if (it.status === 'coming-soon') toast.success(`We'll notify you when ${it.name} is ready.`);
     else if (it.status === 'connected') toast(`${it.name} settings — configuration UI coming soon.`, { icon: '⚙️' });
     else toast.success(`Connection flow for ${it.name} will open here.`);
@@ -276,13 +281,21 @@ export default function IntegrationsPage() {
             <p className="text-[12px] text-gray-500">Build it with our REST API &amp; webhooks, or request a new connector.</p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => toast.success('Thanks! Your integration request has been noted.')}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-gold-600"
-        >
-          Request an integration <ArrowUpRight size={15} />
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/integrations/webhooks"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-4 py-2 text-[13px] font-semibold text-gray-700 transition-colors hover:bg-gray-50"
+          >
+            <Webhook size={15} /> Manage webhooks
+          </Link>
+          <button
+            type="button"
+            onClick={() => toast.success('Thanks! Your integration request has been noted.')}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-gold-600"
+          >
+            Request an integration <ArrowUpRight size={15} />
+          </button>
+        </div>
       </div>
     </PageContainer>
   );

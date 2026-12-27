@@ -861,3 +861,54 @@ export const useTranscript = (userId: string | undefined) =>
 // Public verify (no auth) — used by the standalone verify page.
 export const verifyCertificate = (token: string): Promise<CertVerifyResult> =>
   api.get(`/public/lms/certificates/verify/${token}`).then((r) => r.data);
+
+// ─────────────────────────── Training overview board ───────────────────────────
+export interface LmsOverview {
+  generated_at: string;
+  period_days: number | null;
+  year: number | null;
+  /** Years with training on record, newest first. */
+  years: number[];
+  department_id: string | null;
+  /** Department choices; id "none" = learners without a department. */
+  departments: { id: string; name: string }[];
+  summary: {
+    total: number; required: number; open: number; not_started: number; in_progress: number; completed: number; failed: number; waived: number;
+    overdue: number; overdue_over_30_days: number; due_7d: number; due_30d: number; no_due_date: number;
+    learners: number; learners_with_open: number; learners_with_overdue: number;
+    /** Required training not past its due date, %. */ compliance_pct: number | null;
+    /** Completed of all enrolments, % (the Reports page figure). */ completion_rate: number | null;
+    assigned_in_period: number; completed_in_period: number;
+    on_time: { on_time: number; with_due_date: number; pct: number | null };
+    matrix_total: number; matrix_coverage: number | null;
+  };
+  by_status: { key: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE' | 'FAILED' | 'WAIVED'; count: number }[];
+  overdue_ageing: { bucket: string; count: number }[];
+  weekly: { week: string; assigned: number; completed: number; passed: number; failed: number }[];
+  by_department: { id: string; name: string; total: number; completed: number; overdue: number; completion_rate: number }[];
+  by_course_type: { key: string; count: number }[];
+  by_source: { key: string; count: number }[];
+  overdue_courses: { code: string; title: string; overdue: number; open: number }[];
+  ahead: { month: string; due: number; expiring: number }[];
+  exams: {
+    attempts: number; passed: number; failed: number; pass_rate: number | null; avg_score: number | null; awaiting_grading: number;
+    by_course: { code: string; title: string; passed: number; failed: number; pass_rate: number }[];
+  };
+  certificates: { held: number; valid: number; expired: number; expiring_30d: number; expiring_60d: number };
+  courses: { published: number; in_review: number; draft: number; active_matrix_rules: number };
+  worklist: {
+    assignments_total: number;
+    assignments: { id: string; learner: string; department: string | null; course_code: string; course_title: string; status: string; progress_pct: number; due_date: string; overdue: boolean }[];
+    grading: { id: string; learner: string; assessment: string; course_code: string | null; attempt_no: number; submitted_at: string | null; waiting_days: number }[];
+  };
+}
+export interface LmsOverviewFilter { days: number; /** A calendar year; replaces `days`. */ year?: number; departmentId?: string }
+
+export const useLmsOverview = (f: LmsOverviewFilter, enabled = true) =>
+  useQuery<LmsOverview>({
+    queryKey: ['lms', 'report', 'overview', f.year ?? f.days, f.departmentId ?? null],
+    queryFn: () => api.get('/lms/reports/overview', { params: f.year ? { year: f.year, department_id: f.departmentId } : { days: f.days, department_id: f.departmentId } }).then((r) => r.data),
+    enabled,
+    refetchInterval: 5 * 60_000,
+    placeholderData: (prev) => prev, // keep the page steady while a filter change loads
+  });

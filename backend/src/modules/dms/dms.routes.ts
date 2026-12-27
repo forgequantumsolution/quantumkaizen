@@ -21,6 +21,7 @@ import {
   IssueSchema,
   ListDocumentsQuerySchema,
   MarkReviewedSchema,
+  OverviewQuerySchema,
   RejectSchema,
   ReviseSchema,
   SaveContentSchema,
@@ -31,6 +32,7 @@ import { validate } from '../../middleware/validate';
 import { requireAuth } from '../../middleware/auth';
 import { requirePermission } from '../../middleware/permissions';
 import { asyncHandler } from '../../lib/asyncHandler';
+import controlRoutes from './dms-control.routes';
 
 const router = Router();
 router.use(requireAuth);
@@ -40,6 +42,13 @@ router.get(
   requirePermission('document.read'),
   validate(ListDocumentsQuerySchema, 'query'),
   asyncHandler(ctrl.list),
+);
+// Dashboard figures: aggregates over the same documents the list serves.
+router.get(
+  '/overview',
+  requirePermission('document.read'),
+  validate(OverviewQuerySchema, 'query'),
+  asyncHandler(ctrl.overview),
 );
 router.get(
   '/documents/:id',
@@ -147,5 +156,9 @@ router.post(
 );
 // "My pending reads" across all documents.
 router.get('/my-reads', requirePermission('document.read'), asyncHandler(ctrl.myReads));
+
+// Document control: types, controlled copies, print control, change requests,
+// distribution and effectivity (dms-control.routes.ts).
+router.use(controlRoutes);
 
 export default router;

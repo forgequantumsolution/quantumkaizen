@@ -3,6 +3,8 @@ import { prisma } from '../../lib/prisma';
 import { hashPassword } from '../../lib/password';
 import { BadRequest, Conflict, NotFound } from '../../lib/httpError';
 import { invalidatePermissionCache } from '../../middleware/permissions';
+import { endAllSessions, invalidateSessionState } from '../../lib/session-state';
+import { adminSetPasswordDate, rememberPassword } from '../../lib/password-history';
 import { computeEffectiveWithSources } from '../../lib/effective-permissions';
 import { writeTrail } from '../audit/compliance.service';
 import { recordAudit } from '../../lib/audit';
@@ -17,6 +19,7 @@ import type {
   SetOverridesInput,
   UpdateUserInput,
 } from './user.schema';
+import { assertUserLimit } from '../module-admin/module-admin.service';
 
 const publicSelect = {
   id: true,
@@ -284,6 +287,7 @@ const applyTrainingMatrix = async (userId: string) => {
 };
 
 export const create = async (input: CreateUserInput) => {
+  if (input.isActive ?? true) await assertUserLimit();
   const conflictCheck: Prisma.UserWhereInput[] = [{ email: input.email }];
   if (input.employeeId) conflictCheck.push({ employeeId: input.employeeId });
   const existing = await prisma.user.findFirst({
@@ -305,6 +309,8 @@ export const create = async (input: CreateUserInput) => {
     data: {
       email: input.email,
       passwordHash,
+      // Set by an administrator: the owner replaces it at the first sign-in.
+      passwordChangedAt: adminSetPasswordDate(),
       employeeId: input.employeeId ?? null,
       firstName: input.firstName ?? null,
       lastName: input.lastName ?? null,
@@ -359,6 +365,9 @@ export const update = async (id: string, input: UpdateUserInput) => {
   };
   const recomputedName = computeName(merged, current.name);
 
+  // Reactivating a user takes a licensed seat.
+  if (input.isActive === true && !current.isActive) await assertUserLimit();
+
   const updated = await prisma.user.update({
     where: { id },
     data: {
@@ -382,6 +391,8 @@ export const update = async (id: string, input: UpdateUserInput) => {
     select: publicSelect,
   });
   if (input.roleId !== undefined) invalidatePermissionCache(id);
+  // Deactivation (or reactivation) takes effect on open sessions at the next request.
+  if (input.isActive !== undefined) invalidateSessionState(id);
 
   // Compare against the RETURNED row, not `input` — every one of these fields is
   // optional, and Prisma reads `undefined` as "leave unchanged", so comparing
@@ -402,8 +413,13 @@ export const update = async (id: string, input: UpdateUserInput) => {
 export const resetPassword = async (id: string, { password }: ResetPasswordInput) => {
   const user = await getById(id);
   const passwordHash = await hashPassword(password);
+  const before = await prisma.user.findUnique({ where: { id }, select: { passwordHash: true } });
+  if (before) await rememberPassword(id, before.passwordHash);
   // An administrator's reset also clears a lock, which is how a locked-out user gets back in.
-  await prisma.user.update({ where: { id }, data: { passwordHash, passwordChangedAt: new Date(), failedLoginCount: 0, lockedUntil: null } });
+  // The change date marks the password as "must be changed by its owner" (FORCE_PASSWORD_CHANGE_ON_RESET).
+  await prisma.user.update({ where: { id }, data: { passwordHash, passwordChangedAt: adminSetPasswordDate(), failedLoginCount: 0, lockedUntil: null } });
+  // Sessions opened with the old password end here.
+  await endAllSessions(id);
   // The automatic interceptor redacts credential fields, so a password reset
   // would otherwise leave no trace at all. The fact of the change is recorded;
   // neither the old nor the new value ever is.
@@ -426,6 +442,8 @@ export const deactivate = async (id: string) => {
     select: publicSelect,
   });
   invalidatePermissionCache(id);
+  // Open sessions of the account stop at the next request.
+  invalidateSessionState(id);
   return updated;
 };
 

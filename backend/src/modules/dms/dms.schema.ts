@@ -32,6 +32,15 @@ export const ListDocumentsQuerySchema = z.object({
   review_due: z.coerce.boolean().optional(),
 });
 
+// Dashboard overview: a rolling period or a calendar year, optionally one type / department.
+export const OverviewQuerySchema = z.object({
+  days: z.coerce.number().int().refine((n) => [90, 180, 365].includes(n), 'days must be 90, 180 or 365').optional(),
+  year: z.coerce.number().int().min(2000).refine((y) => y <= new Date().getUTCFullYear(), 'year cannot be in the future').optional(),
+  type: DocumentTypeEnum.optional(),
+  department_id: z.string().uuid().optional(),
+});
+export type OverviewQuery = z.infer<typeof OverviewQuerySchema>;
+
 export const ContentTypeEnum = z.enum(['EDITOR', 'FILE']);
 
 // Uploaded file (stored inline as a base64 data URL). ~8MB cap.
@@ -46,6 +55,9 @@ const fileFields = {
 export const CreateDocumentSchema = z.object({
   title: z.string().min(1).max(300),
   type: DocumentTypeEnum.default('SOP'),
+  // Document type from the type master: gives the number, review period, approvers,
+  // training requirement and template. Without it the document is numbered DOC-<year>-NNNN as before.
+  document_type_id: z.string().uuid().optional().nullable(),
   description: z.string().max(2000).optional().nullable(),
   department_id: z.string().optional().nullable(),
   owner_id: z.string().optional().nullable(),
@@ -86,6 +98,9 @@ export const SubmitSchema = z.object({});
 export const ApproveSchema = z.object({
   credential: z.string().min(1),
   review_period_days: z.coerce.number().int().min(1).max(3650).optional(),
+  // A future date: the version is approved now and becomes effective on that date.
+  // Left out: effective at once, as before.
+  effective_date: z.string().datetime({ offset: true }).optional().nullable(),
 });
 
 export const RejectSchema = z.object({

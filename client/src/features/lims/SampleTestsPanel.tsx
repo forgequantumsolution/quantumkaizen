@@ -4,6 +4,7 @@ import { FlaskConical, Plus, ClipboardCheck, ShieldCheck, Play, Upload, FlaskRou
 import SignDialog, { type SignValues } from './resources/SignDialog';
 import ReasonDialog from './ReasonDialog';
 import RecordFiles from './RecordFiles';
+import RunUsagePanel from './columns/RunUsagePanel';
 import { CalcAction, CalcTag } from './CalcDialog';
 import { useUsableFormulas, formulaLabel } from '@/lib/api/calcFormulas';
 import { extractErrCode } from './resources/shared';
@@ -309,6 +310,9 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
           )}
         </div>
       )}
+
+      {/* Column and consumables used: its own records and endpoints (features/lims/columns); result entry is not involved. */}
+      {test.status !== 'CANCELLED' && <RunUsagePanel sampleTestId={test.id} started={started} />}
 
       {test.status !== 'CANCELLED' && (
         <RecordFiles

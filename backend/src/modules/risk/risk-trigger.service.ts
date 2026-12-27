@@ -21,10 +21,11 @@
  */
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
-import { BadRequest, NotFound } from '../../lib/httpError';
+import { BadRequest, Conflict, NotFound } from '../../lib/httpError';
 import { writeTrail } from '../audit/compliance.service';
 import { isLinkableType } from '../../lib/risk-entity-registry';
 import { onLinkChanged } from './risk-profile.service';
+import { moduleActive } from '../../lib/modules/state';
 
 export interface TriggerSeed {
   title: string;
@@ -157,6 +158,8 @@ export const createRiskFromTrigger = async (
   input: TriggerInput,
   userId?: string,
 ): Promise<TriggerResult> => {
+  // Raised from other modules (findings, OOS): refuse plainly when Risk is unavailable.
+  if (!(await moduleActive('risk'))) throw Conflict('Risk management is not available, so risk work cannot be raised from this record.');
   if (!isLinkableType(input.triggerType)) {
     throw BadRequest(`"${input.triggerType}" is not a record type risk work can be raised from`);
   }

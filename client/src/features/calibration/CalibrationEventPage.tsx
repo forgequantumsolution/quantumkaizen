@@ -4,6 +4,8 @@ import { App, Alert, Button, Descriptions, Empty, Input, InputNumber, Modal, Sel
 import { ArrowLeft, ClipboardCheck, Play, Send, CheckCircle2, XCircle, ShieldCheck, Plus, AlertTriangle } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { useHasPermission } from '@/stores/authStore';
+import { useSignDialog } from '@/components/shared/useSignDialog';
+import { extractErr } from '@/features/lims/resources/shared';
 import {
   useEvent,
   useAssignEvent,
@@ -53,6 +55,8 @@ export default function CalibrationEventPage() {
 
   const [draft, setDraft] = useState<Draft[]>([]);
   const [stdOpen, setStdOpen] = useState(false);
+  // Performed, reviewed and approved are electronic signatures: reason and password.
+  const signer = useSignDialog();
 
   useEffect(() => {
     if (!ev?.readings) return;
@@ -107,7 +111,7 @@ export default function CalibrationEventPage() {
       await fn();
       message.success(ok);
     } catch (e) {
-      message.error((e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Failed');
+      message.error(extractErr(e, 'Failed'));
     }
   };
 
@@ -171,7 +175,18 @@ export default function CalibrationEventPage() {
                 icon={<Send size={14} />}
                 onClick={async () => {
                   await doSave();
-                  await act(() => submit.mutateAsync({ id: ev.id, body: {} }), 'Submitted');
+                  // The site decides whether the performer signs (calibration settings).
+                  if (ev.config?.require_performer_signature === false) {
+                    await act(() => submit.mutateAsync({ id: ev.id, body: {} }), 'Submitted');
+                    return;
+                  }
+                  signer.ask({
+                    title: 'Sign as performed',
+                    description: `You are signing that you performed calibration ${ev.event_no} and that the readings are as recorded.`,
+                    confirmLabel: 'Sign & submit',
+                    success: 'Submitted',
+                    run: (v) => submit.mutateAsync({ id: ev.id, body: { credential: v.credential, reason: v.reason } }),
+                  });
                 }}
               >
                 Submit
@@ -183,7 +198,15 @@ export default function CalibrationEventPage() {
               <Button
                 type="primary"
                 icon={<CheckCircle2 size={14} />}
-                onClick={() => act(() => review.mutateAsync({ id: ev.id, body: { decision: 'APPROVE' } }), 'Reviewed')}
+                onClick={() =>
+                  signer.ask({
+                    title: 'Review & sign',
+                    description: `You are signing that you reviewed calibration ${ev.event_no}. The reviewer cannot be the person who performed it.`,
+                    confirmLabel: 'Sign review',
+                    success: 'Reviewed',
+                    run: (v) => review.mutateAsync({ id: ev.id, body: { decision: 'APPROVE', credential: v.credential, reason: v.reason } }),
+                  })
+                }
               >
                 Review &amp; sign
               </Button>
@@ -202,12 +225,16 @@ export default function CalibrationEventPage() {
               danger={ev.overall_outcome === 'FAIL'}
               icon={<ShieldCheck size={14} />}
               onClick={() =>
-                act(
-                  () => approve.mutateAsync({ id: ev.id, body: {} }),
-                  ev.overall_outcome === 'FAIL'
+                signer.ask({
+                  title: ev.overall_outcome === 'FAIL' ? 'Approve failure & withdraw instrument' : 'Approve & issue certificate',
+                  description: `You are signing the approval of calibration ${ev.event_no}. The approver cannot be the person who performed it.`,
+                  confirmLabel: 'Sign approval',
+                  danger: ev.overall_outcome === 'FAIL',
+                  success: ev.overall_outcome === 'FAIL'
                     ? 'Failure approved — instrument withdrawn from service'
                     : 'Approved — certificate issued',
-                )
+                  run: (v) => approve.mutateAsync({ id: ev.id, body: { credential: v.credential, reason: v.reason } }),
+                })
               }
             >
               {ev.overall_outcome === 'FAIL' ? 'Approve failure & withdraw' : 'Approve & issue certificate'}
@@ -468,6 +495,7 @@ export default function CalibrationEventPage() {
       </div>
 
       <AddStandardModal open={stdOpen} onClose={() => setStdOpen(false)} eventId={ev.id} />
+      {signer.element}
     </PageContainer>
   );
 }

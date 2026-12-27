@@ -21,7 +21,10 @@ import {
   getOrganization,
   signRecord,
   trail,
+  verifyCalSigner,
 } from './integrations';
+import { assertSecondPerson } from '../../lib/second-person';
+import type { VerifiedSigner } from '../../lib/esign';
 import {
   TX_OPTIONS,
   computeNextDue,
@@ -616,31 +619,28 @@ export const submitEvent = async (id: string, input: SignatureInput, userId?: st
   const performedAt = e.performedAt ?? new Date();
   const status = nextGate(cfg);
 
-  const updated = await prisma.calibrationEvent.update({
-    where: { id },
-    data: {
-      status,
-      performedAt,
-      performedById: e.performedById ?? userId ?? null,
-    },
-    include: EVENT_INCLUDE,
-  });
+  // The performer's signature: password and reason, checked before anything is
+  // changed. It used to be written from the session alone.
+  const signer = cfg.requirePerformerSignature
+    ? await verifyCalSigner(input, userId, { entityType: 'CalibrationEvent', entityId: id, meaning: 'Performed' })
+    : null;
 
-  if (cfg.requirePerformerSignature) {
-    await signRecord({
-      entityType: 'CalibrationEvent',
-      entityId: id,
-      meaning: 'Performed',
-      meaningCode: 'CALIBRATION_PERFORMED',
-      userId,
-      snapshot: {
-        eventNo: e.eventNo,
-        asFound: updated.asFoundOutcome,
-        asLeft: updated.asLeftOutcome,
-        readings: readings.map((r) => [r.sequence, num(r.asFoundValue), num(r.asLeftValue)]),
+  await prisma.$transaction(async (tx) => {
+    await tx.calibrationEvent.update({
+      where: { id },
+      data: {
+        status,
+        performedAt,
+        performedById: e.performedById ?? userId ?? null,
       },
     });
-  }
+    if (signer) {
+      await signRecord({
+        entityType: 'CalibrationEvent', entityId: id, meaning: 'Performed', meaningCode: 'CALIBRATION_PERFORMED',
+        signer, reason: (input.reason ?? input.comments ?? '').trim(), tx,
+      });
+    }
+  }, TX_OPTIONS);
 
   await trail(
     {
@@ -677,20 +677,23 @@ export const reviewEvent = async (id: string, input: ReviewDecisionInput, userId
   }
 
   const cfg = await resolveConfig(e.siteId);
-  await signRecord({
-    entityType: 'CalibrationEvent',
-    entityId: id,
-    meaning: 'Reviewed',
-    meaningCode: 'CALIBRATION_REVIEWED',
-    userId,
-    snapshot: { eventNo: e.eventNo, overall: e.overallOutcome },
-  });
+  // Second person: the reviewer is not the person who performed the calibration.
+  assertSecondPerson(userId, [e.performedById], 'review this calibration', 'performed it');
+  const signer = await verifyCalSigner(input, userId, { entityType: 'CalibrationEvent', entityId: id, meaning: 'Reviewed' });
+  const signReason = (input.reason ?? input.comments ?? '').trim();
 
-  const updated = await prisma.calibrationEvent.update({
-    where: { id },
-    data: { status: 'PENDING_APPROVAL', reviewedById: userId ?? null, reviewedAt: new Date() },
-    include: EVENT_INCLUDE,
-  });
+  const updated = await prisma.$transaction(async (tx) => {
+    const ev = await tx.calibrationEvent.update({
+      where: { id },
+      data: { status: 'PENDING_APPROVAL', reviewedById: userId ?? null, reviewedAt: new Date() },
+      include: EVENT_INCLUDE,
+    });
+    await signRecord({
+      entityType: 'CalibrationEvent', entityId: id, meaning: 'Reviewed', meaningCode: 'CALIBRATION_REVIEWED',
+      signer, reason: signReason, tx,
+    });
+    return ev;
+  }, TX_OPTIONS);
 
   await trail(
     { entityType: 'CalibrationEvent', entityId: id, action: 'UPDATE', field: 'status', oldValue: e.status, newValue: 'PENDING_APPROVAL', reason: input.comments ?? 'Reviewed' },
@@ -698,7 +701,11 @@ export const reviewEvent = async (id: string, input: ReviewDecisionInput, userId
   );
 
   // With no approver gate configured, review closes it.
-  if (!cfg.requireApproverSignature) return approveEvent(id, { comments: 'Auto-approved: no approver signature configured' }, userId);
+  // The reviewer's signature (checked above) is the one that closes it; the
+  // credential is not asked for a second time.
+  if (!cfg.requireApproverSignature) {
+    return approveEvent(id, { comments: 'Auto-approved: no approver signature configured', reason: signReason }, userId, { signer, afterReview: true });
+  }
   return serializeEvent(updated);
 };
 
@@ -709,11 +716,20 @@ export const reviewEvent = async (id: string, input: ReviewDecisionInput, userId
  * requires one. That single rule is what makes the pharma and IATF answers
  * auditable rather than aspirational.
  */
-export const approveEvent = async (id: string, input: SignatureInput, userId?: string) => {
+export const approveEvent = async (
+  id: string,
+  input: SignatureInput,
+  userId?: string,
+  /** Set only by reviewEvent, when the site has no separate approver: the reviewer's verified signature closes the record. */
+  internal?: { signer: VerifiedSigner; afterReview: true },
+) => {
   const e = await load(id);
-  if (!['PENDING_APPROVAL', 'PENDING_REVIEW'].includes(e.status)) {
-    throw BadRequest(`${e.eventNo} is not awaiting approval`);
+  // Approval cannot skip review: a calibration awaiting review is reviewed first.
+  if (e.status !== 'PENDING_APPROVAL') {
+    throw BadRequest(e.status === 'PENDING_REVIEW' ? `${e.eventNo} has to be reviewed before it can be approved` : `${e.eventNo} is not awaiting approval`);
   }
+  // Second person: the approver is not the person who performed the calibration.
+  assertSecondPerson(userId, [e.performedById], 'approve this calibration', 'performed it');
 
   const cfg = await resolveConfig(e.siteId);
   const oot = e.oot ?? (await prisma.outOfToleranceAssessment.findUnique({ where: { eventId: id } }));
@@ -785,19 +801,10 @@ export const approveEvent = async (id: string, input: SignatureInput, userId?: s
    */
   const certificateNo = passed ? e.certificateNo ?? `${cfg.certificateNumberPrefix}-${e.eventNo}` : null;
 
-  await signRecord({
-    entityType: 'CalibrationEvent',
-    entityId: id,
-    meaning: 'Approved',
-    meaningCode: 'CALIBRATION_APPROVED',
-    userId,
-    snapshot: {
-      eventNo: e.eventNo,
-      overall: e.overallOutcome,
-      nextDue,
-      readings: e.readings.map((r) => [r.sequence, num(r.asFoundValue), num(r.asLeftValue)]),
-    },
-  });
+  // Every business rule has passed: now the approver's password and reason.
+  const signer = internal?.signer
+    ?? (await verifyCalSigner(input, userId, { entityType: 'CalibrationEvent', entityId: id, meaning: 'Approved' }));
+  const signReason = (input.reason ?? input.comments ?? '').trim();
 
   const updated = await prisma.$transaction(async (tx) => {
     const ev = await tx.calibrationEvent.update({
@@ -832,6 +839,11 @@ export const approveEvent = async (id: string, input: SignatureInput, userId?: s
       where: { id: e.planId ?? '' },
       data: passed && nextDue ? { nextDueAt: nextDue, lastEventId: id } : { lastEventId: id },
     }).catch(() => undefined);
+    // Signature and approval are saved together; the hash is of the approved record with its readings.
+    await signRecord({
+      entityType: 'CalibrationEvent', entityId: id, meaning: 'Approved', meaningCode: 'CALIBRATION_APPROVED',
+      signer, reason: signReason, tx,
+    });
     return ev;
   }, TX_OPTIONS);
 

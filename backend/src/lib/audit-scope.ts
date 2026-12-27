@@ -41,6 +41,18 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   // Superseded by a richer hand-written entry that renders the whole
   // permission set as a before/after diff (user.service.ts, department.service.ts).
   UserPermission: 'covered by the permission-diff entry written in user.service.ts',
+
+  // MFA state holds an encrypted secret and hashed recovery codes: neither may
+  // reach the trail. The events themselves (enrol, disable, failed code) are
+  // written by hand in modules/auth/mfa.service.ts.
+  UserMfa: 'credential material — MFA_ENROLL / MFA_DISABLE / MFA_FAILED entries are written in mfa.service.ts',
+  MfaRecoveryCode: 'credential material — use of a recovery code is recorded in mfa.service.ts',
+  PasswordHistory: 'credential material (earlier password hashes) — the PASSWORD_CHANGE entry is the record',
+  RevokedSession: 'session state — the LOGOUT entry is the record',
+  UserSecurityState: 'session state — the PASSWORD_CHANGE entry of the reset is the record',
+
+  InstrumentImportRow: 'row-level evidence of a file import, written once — the InstrumentImport IMPORT entry and the SampleTest/Result entries are audited',
+  WebhookDelivery: 'machine delivery log and retry queue — WebhookEndpoint (the configuration) is audited',
 };
 
 /**
@@ -58,7 +70,7 @@ export const MANUALLY_AUDITED_MODELS = new Set([
   'RiskFramework', 'RiskRegister', 'RiskReview', 'Sample', 'SampleTest',
   'SamplingPoint', 'SpecVersion', 'Specification', 'StabilityStudy',
   'StorageLocation', 'Supplier', 'TestDefinition', 'TestMethod', 'TestPanel',
-  'TrainingItem', 'UnitOfMeasure', 'Worklist',
+  'TrainingItem', 'UnitOfMeasure', 'Worklist', 'InstrumentImport',
 ]);
 
 /**
@@ -116,7 +128,9 @@ const MODULE_OVERRIDES: Record<string, AuditModule> = {
   Reagent: 'LIMS', ReferenceStandard: 'LIMS', StandardIssuance: 'LIMS', WorkingStandard: 'LIMS',
   Solution: 'LIMS', SolutionRecipe: 'LIMS', SolutionReagent: 'LIMS', LabColumn: 'LIMS',
   LabColumnMethod: 'LIMS', LabColumnEvent: 'LIMS', AnalystAuthorisation: 'LIMS',
+  LabColumnProfile: 'LIMS', LabColumnUsage: 'LIMS', LabRunConsumable: 'LIMS', LabColumnConfig: 'LIMS',
   HazardLibraryItem: 'QMS', ControlLibraryItem: 'QMS',
+  InstrumentImport: 'LIMS', WebhookEndpoint: 'ADMIN',
 };
 
 export const moduleFor = (model: string): AuditModule => {
@@ -142,6 +156,7 @@ export const isAutoAudited = (model: string): boolean =>
 export const REDACTED_FIELDS = new Set([
   'passwordHash', 'signaturePinHash', 'password', 'credential', 'token',
   'refreshToken', 'secret', 'apiKey',
+  'secretEnc', 'codeHash',
 ]);
 
 /** Volatile bookkeeping columns — noise, not evidence of a human decision. */

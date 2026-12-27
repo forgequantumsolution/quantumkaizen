@@ -12,3 +12,10 @@ export const AuditReviewQuerySchema = z.object({
 });
 
 export type AuditReviewQuery = z.infer<typeof AuditReviewQuerySchema>;
+
+export const OverviewQuerySchema = z.object({
+  days: z.coerce.number().int().refine((n) => [30, 90, 180, 365].includes(n), 'days must be 30, 90, 180 or 365').optional(),
+  year: z.coerce.number().int().min(2000).refine((y) => y <= new Date().getUTCFullYear(), 'year cannot be in the future').optional(),
+  product_id: z.string().uuid().optional(),
+});
+export type OverviewQuery = z.infer<typeof OverviewQuerySchema>;

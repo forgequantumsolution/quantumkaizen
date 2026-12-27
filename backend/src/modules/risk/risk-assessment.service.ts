@@ -15,6 +15,7 @@
  *     out-of-order client cannot land an assessment in APPROVED without passing
  *     through review and approval.
  */
+import { assertSecondPerson } from '../../lib/second-person';
 import { Prisma, RiskAssessmentStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, Conflict, NotFound } from '../../lib/httpError';
@@ -601,6 +602,8 @@ export const updateAssessmentStatus = async (
 export const approveAssessment = async (id: string, body: ApproveAssessment, userId?: string) => {
   const existing = await loadAssessmentOrThrow(id);
   assertTransition(existing.status, 'APPROVED');
+  // Second person: an assessment is not approved by the person who prepared it.
+  assertSecondPerson(userId, [existing.createdById], 'approve this risk assessment', 'prepared it');
 
   const lineCount = await prisma.riskAssessmentLine.count({ where: { assessmentId: id } });
   if (lineCount === 0) {

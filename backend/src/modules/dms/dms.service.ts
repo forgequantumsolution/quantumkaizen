@@ -10,14 +10,28 @@
  */
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
-import { BadRequest, NotFound } from '../../lib/httpError';
-import { writeTrail, recordSignature } from '../audit/compliance.service';
+import { BadRequest, HttpError, NotFound } from '../../lib/httpError';
+import { writeTrail } from '../audit/compliance.service';
+import { checkSigningCredential } from '../../lib/esign';
+import { commitSignature, signedChange } from '../../lib/lims-kit';
+import { assertSecondPerson } from '../../lib/second-person';
 import { completeForDocument } from '../training/training.service';
 import { completeDocAckForDocument } from '../lms/lms-learn.service';
+import { emitEvent } from '../integration/webhook.dispatch';
 import {
   assertDocumentRetirable,
   openReviewsForDocumentRevision,
 } from '../risk/risk-control-effect.service';
+import {
+  afterEffective,
+  afterRetired,
+  assertApproverAllowed,
+  assertSchedulingReady,
+  controlDefaults,
+  futureEffectiveDate,
+  scheduleEffectivity,
+} from './dms-effectivity.service';
+import { categoryOf, createProfileFromType, nextNumberForType, templateOf, typeForNewDocument } from './dms-type.service';
 import type {
   ApproveInput,
   AssignReadersInput,
@@ -183,12 +197,18 @@ export const getDocument = async (id: string) => {
 
 export const createDocument = async (input: CreateDocumentInput, userId?: string) => {
   const year = new Date().getFullYear();
-  const docNumber = await nextDocNumber(year);
+  // With a document type the number, category and (when the author supplied no
+  // content) the template come from the type; without one, nothing changes.
+  const docType = input.document_type_id ? await typeForNewDocument(input.document_type_id) : null;
+  const template = docType ? templateOf(docType) : null;
+  const hasOwnContent = input.content_type === 'FILE' ? !!input.file_data : !!(input.content && input.content.replace(/<[^>]*>/g, '').trim());
+  if (template && !hasOwnContent) input = { ...input, ...template };
+  const docNumber = docType ? await nextNumberForType(docType, year) : await nextDocNumber(year);
   const created = await prisma.document.create({
     data: {
       docNumber,
       title: input.title,
-      type: input.type,
+      type: docType ? categoryOf(docType) : input.type,
       status: 'DRAFT',
       description: input.description ?? null,
       departmentId: input.department_id ?? null,
@@ -213,6 +233,7 @@ export const createDocument = async (input: CreateDocumentInput, userId?: string
     { entityType: 'Document', entityId: created.id, action: 'CREATE', newValue: docNumber },
     userId,
   );
+  if (docType) await createProfileFromType(created.id, docType, userId);
   return getDocument(created.id);
 };
 
@@ -238,6 +259,11 @@ export const saveContent = async (id: string, input: SaveContentInput, userId?: 
   const working = [...d.versions].sort((a, b) => b.version - a.version).find((v) => !v.isLocked);
   if (!working) {
     throw BadRequest('No editable draft version — revise the document to create a new draft');
+  }
+  // What is under review is what gets approved: the text cannot change between
+  // submission and the approver's signature.
+  if (d.status === 'IN_REVIEW') {
+    throw new HttpError(409, 'This document is in review and cannot be edited. Reject it back to draft to change it.', { code: 'RECORD_IN_REVIEW' });
   }
   const isFile = (input.content_type ?? working.contentType) === 'FILE';
   await prisma.documentVersion.update({
@@ -290,7 +316,16 @@ export const reviseDocument = async (id: string, input: ReviseInput, userId?: st
 };
 
 // Make the working draft EFFECTIVE: lock it, supersede the prior effective version.
+/** The unsigned direct issue is closed (21 CFR 11.10(f), sequencing of steps). */
+export const DIRECT_ISSUE_DISABLED = true;
 export const issueDocument = async (id: string, input: IssueInput, userId?: string) => {
+  // This direct route made a draft effective from any status with no review
+  // and no signature. A document now becomes effective only through
+  // submit → signed approval (approveDocument). The route stays so that a
+  // caller gets a clear answer instead of a 404.
+  if (DIRECT_ISSUE_DISABLED) {
+    throw new HttpError(409, 'A document becomes effective through review and signed approval (Submit for review, then Approve). The direct issue function is switched off.', { code: 'SIGNED_APPROVAL_REQUIRED' });
+  }
   const d = await getDocRow(id);
   const working = [...d.versions].sort((a, b) => b.version - a.version).find((v) => !v.isLocked);
   if (!working) throw BadRequest('No draft version to issue');
@@ -299,7 +334,7 @@ export const issueDocument = async (id: string, input: IssueInput, userId?: stri
   }
   const now = new Date();
   const reviewDue = new Date(now);
-  reviewDue.setDate(reviewDue.getDate() + (input.review_period_days ?? 365));
+  reviewDue.setDate(reviewDue.getDate() + (input.review_period_days ?? (await controlDefaults(id))?.reviewPeriodDays ?? 365));
 
   await prisma.$transaction([
     prisma.documentVersion.update({ where: { id: working.id }, data: { isLocked: true } }),
@@ -324,7 +359,15 @@ export const issueDocument = async (id: string, input: IssueInput, userId?: stri
     },
     userId,
   );
+  void emitEvent('document.effective', () => effectiveEventData(id, working.versionLabel));
+  await afterEffective({ documentId: id, versionId: working.id, versionLabel: working.versionLabel, userId });
   return getDocument(id);
+};
+
+/** What a webhook says about a document that became effective. Read only when an endpoint subscribes. */
+const effectiveEventData = async (id: string, versionLabel: string) => {
+  const doc = await prisma.document.findUnique({ where: { id }, select: { docNumber: true, title: true, type: true, effectiveDate: true, reviewDueDate: true } });
+  return { document_id: id, doc_number: doc?.docNumber ?? null, title: doc?.title ?? null, type: doc?.type ?? null, version: versionLabel, effective_date: doc?.effectiveDate ?? null, review_due_date: doc?.reviewDueDate ?? null };
 };
 
 const workingHasContent = (v: DocRow['versions'][number]): boolean =>
@@ -353,26 +396,51 @@ export const approveDocument = async (id: string, input: ApproveInput, userId?: 
   const working = [...d.versions].sort((a, b) => b.version - a.version).find((v) => !v.isLocked);
   if (!working) throw BadRequest('No draft version to approve');
 
-  // Re-auth + ESignature + SIGN audit-trail (throws on bad credential).
-  await recordSignature(
-    { entity_type: 'Document', entity_id: id, meaning: `Approved & made effective (v${working.versionLabel})`, credential: input.credential },
-    userId,
-  );
+  // Checked before anything is signed: the approver's role (when the document
+  // type names approver roles) and, for a future effective date, that scheduling
+  // is available.
+  await assertApproverAllowed(id, userId);
+  // Second person: the approver is not the author of the version being approved.
+  assertSecondPerson(userId, [working.authorId ?? d.createdById], 'approve this document', 'wrote this version');
+  const effectiveAt = futureEffectiveDate(input.effective_date);
+  if (effectiveAt) await assertSchedulingReady();
+  const reviewPeriodDays = input.review_period_days ?? (await controlDefaults(id))?.reviewPeriodDays ?? 365;
 
+  // Re-authentication (a wrong credential is audited and counts toward the
+  // lockout — lib/esign.ts). Nothing is written until it has passed.
+  const meaning = effectiveAt
+    ? `Approved, effective on ${effectiveAt.toISOString().slice(0, 10)} (v${working.versionLabel})`
+    : `Approved & made effective (v${working.versionLabel})`;
+  const signer = await checkSigningCredential(userId, input.credential, { entityType: 'Document', entityId: id, meaning });
+  const signInput = { entityType: 'Document', entityId: id, meaning, reason: meaning };
+
+  // Future effective date: the version waits, and the one in force stays in force.
+  if (effectiveAt) {
+    await scheduleEffectivity(
+      { documentId: id, versionId: working.id, versionLabel: working.versionLabel, effectiveAt, reviewPeriodDays, fromStatus: 'IN_REVIEW' },
+      userId,
+    );
+    await commitSignature(signInput, signer);
+    return getDocument(id);
+  }
+
+  // The approval and its signature are saved together.
   const now = new Date();
   const reviewDue = new Date(now);
-  reviewDue.setDate(reviewDue.getDate() + (input.review_period_days ?? 365));
-  await prisma.$transaction([
-    prisma.documentVersion.update({ where: { id: working.id }, data: { isLocked: true } }),
-    prisma.document.update({
+  reviewDue.setDate(reviewDue.getDate() + reviewPeriodDays);
+  await signedChange(signInput, signer, async (tx) => {
+    await tx.documentVersion.update({ where: { id: working.id }, data: { isLocked: true } });
+    await tx.document.update({
       where: { id },
       data: { status: 'EFFECTIVE', currentVersionId: working.id, effectiveDate: now, reviewDueDate: reviewDue, reviewOverdueAt: null },
-    }),
-  ]);
+    });
+  });
   await writeTrail(
     { entityType: 'Document', entityId: id, action: 'TRANSITION', field: 'status', oldValue: 'IN_REVIEW', newValue: 'EFFECTIVE' },
     userId,
   );
+  void emitEvent('document.effective', () => effectiveEventData(id, working.versionLabel));
+  await afterEffective({ documentId: id, versionId: working.id, versionLabel: working.versionLabel, userId });
   return getDocument(id);
 };
 
@@ -398,6 +466,7 @@ export const retireDocument = async (id: string, userId?: string) => {
     { entityType: 'Document', entityId: id, action: 'TRANSITION', field: 'status', oldValue: d.status, newValue: 'RETIRED' },
     userId,
   );
+  await afterRetired(id, userId);
   return getDocument(id);
 };
 
@@ -407,7 +476,7 @@ export const markReviewed = async (id: string, input: MarkReviewedInput, userId?
   const d = await getDocRow(id);
   if (d.status !== 'EFFECTIVE') throw BadRequest('Only effective documents can be reviewed');
   const next = new Date();
-  next.setDate(next.getDate() + (input.review_period_days ?? 365));
+  next.setDate(next.getDate() + (input.review_period_days ?? (await controlDefaults(id))?.reviewPeriodDays ?? 365));
   await prisma.document.update({ where: { id }, data: { reviewDueDate: next, reviewOverdueAt: null } });
   await writeTrail(
     { entityType: 'Document', entityId: id, action: 'UPDATE', field: 'reviewDueDate', newValue: next.toISOString() },

@@ -1,5 +1,8 @@
 import type { Request, Response } from 'express';
 import * as service from './dms.service';
+import { env } from '../../config/env';
+import { HttpError } from '../../lib/httpError';
+import * as overviewService from './dms-overview.service';
 import type {
   ApproveInput,
   AssignReadersInput,
@@ -7,6 +10,7 @@ import type {
   IssueInput,
   ListDocumentsQuery,
   MarkReviewedInput,
+  OverviewQuery,
   RejectInput,
   ReviseInput,
   SaveContentInput,
@@ -17,6 +21,11 @@ const uid = (req: Request) => req.user?.userId;
 
 export const list = async (req: Request, res: Response) => {
   res.json(await service.listDocuments(req.query as unknown as ListDocumentsQuery));
+};
+
+export const overview = async (req: Request, res: Response) => {
+  const q = req.query as unknown as OverviewQuery;
+  res.json(await overviewService.overview({ days: q.days ?? 365, year: q.year, type: q.type, departmentId: q.department_id }));
 };
 
 export const get = async (req: Request, res: Response) => {
@@ -36,6 +45,10 @@ export const saveContent = async (req: Request, res: Response) => {
 };
 
 export const revise = async (req: Request, res: Response) => {
+  // Revisions opened by an approved change request call the service directly and are not affected.
+  if (env.DMS_REVISION_REQUIRES_CHANGE_REQUEST === 'true') {
+    throw new HttpError(409, 'A controlled document is revised through a change request. Raise a change request for this document; its approval opens the new revision.', { code: 'REVISION_NEEDS_CHANGE_REQUEST' });
+  }
   res.json(await service.reviseDocument(req.params.id as string, req.body as ReviseInput, uid(req)));
 };
 

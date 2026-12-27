@@ -10,7 +10,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, NotFound } from '../../lib/httpError';
 import { writeTrail } from '../audit/compliance.service';
-import { actorName, assertOtherPerson, commitSignature, nextNumber, refuse, SIGN_REASON_MIN, verifySigner } from '../../lib/lims-kit';
+import { actorName, assertOtherPerson, commitSignature, nextNumber, refuse, SIGN_REASON_MIN, signedChange, verifySigner } from '../../lib/lims-kit';
+import { assertSecondPerson } from '../../lib/second-person';
 import { assertAnalystAuthorised } from '../lab-inventory/lab-inventory.service';
 import { hasRawData } from '../lims-file/lims-file.service';
 import { openInvestigation } from '../oos/oos.service';
@@ -403,15 +404,21 @@ export const disposeSample = async (sampleId: string, input: DisposeSampleInput,
     if (failed.length) throw refuse('OOS_RESULTS_PRESENT', 'Cannot release: out-of-specification results present.');
     if (sample.oosInvestigations.length) throw refuse('INVESTIGATION_OPEN', `Cannot release: investigation ${sample.oosInvestigations.map((o) => o.code).join(', ')} is still open.`);
   }
-  const signer = await verifySigner({ credential: input.credential, reason: input.reason }, userId);
-  await prisma.sample.update({
-    where: { id: sampleId },
-    data: {
-      disposition: input.disposition, status: input.disposition === 'RELEASED' ? 'RELEASED' : 'REJECTED',
-      releasedById: signer.userId, releasedAt: new Date(), reviewedById: signer.userId, reviewedAt: new Date(), remarks: input.reason ?? sample.remarks,
-    },
-  });
-  await commitSignature({ entityType: 'Sample', entityId: sampleId, meaning: `Sample disposition: ${input.disposition}`, reason: input.reason }, signer);
+  // Second person: the sample is not dispositioned by an analyst who tested it.
+  assertSecondPerson(userId, live.map((t) => t.analystId), `${input.disposition === 'RELEASED' ? 'release' : 'reject'} this sample`, 'tested it');
+  const signer = await verifySigner({ credential: input.credential, reason: input.reason, entityType: 'Sample', entityId: sampleId, meaning: `Sample disposition: ${input.disposition}` }, userId);
+  // The disposition and its signature are saved together.
+  await signedChange(
+    { entityType: 'Sample', entityId: sampleId, meaning: `Sample disposition: ${input.disposition}`, reason: input.reason },
+    signer,
+    (tx) => tx.sample.update({
+      where: { id: sampleId },
+      data: {
+        disposition: input.disposition, status: input.disposition === 'RELEASED' ? 'RELEASED' : 'REJECTED',
+        releasedById: signer.userId, releasedAt: new Date(), reviewedById: signer.userId, reviewedAt: new Date(), remarks: input.reason ?? sample.remarks,
+      },
+    }),
+  );
   await writeTrail({ entityType: 'Sample', entityId: sampleId, action: 'TRANSITION', field: 'disposition', newValue: input.disposition, reason: input.reason ?? undefined }, userId);
   return prisma.sample.findUnique({ where: { id: sampleId } }).then((s) => ({ id: s!.id, sample_number: s!.sampleNumber, status: s!.status, disposition: s!.disposition }));
 };

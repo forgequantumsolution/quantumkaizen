@@ -7,9 +7,10 @@
  * snapshot and writes an audit-trail entry. That chain is what an inspector
  * follows from "why is this risk green?" back to the anchored scale definition.
  */
+import { assertDeletable, assertNotClosed } from '../../lib/record-guard';
 import { Prisma, RiskStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
-import { BadRequest, Conflict, NotFound } from '../../lib/httpError';
+import { BadRequest, Conflict, NotFound, HttpError } from '../../lib/httpError';
 import { writeTrail } from '../audit/compliance.service';
 import { computeScore, nextReviewDateFor } from './risk-scoring.service';
 import { loadScoringFramework } from './risk-framework.service';
@@ -658,17 +659,17 @@ export const updateRiskStatus = async (id: string, body: UpdateRiskStatus, userI
     );
   }
 
-  // Accepting a risk asserts the residual level is tolerable — there must be a
-  // residual score to have formed that judgement against.
-  if (body.status === 'ACCEPTED' && existing.residualScore === null) {
-    throw BadRequest('A residual score is required before a risk can be accepted');
+  // Acceptance of residual risk is a signed decision with its own checks
+  // (approval, appetite, benefit-risk rationale): POST /risks/:id/accept.
+  // A plain status change used to reach ACCEPTED with none of them.
+  if (body.status === 'ACCEPTED') {
+    throw new HttpError(409, 'A risk is accepted with the signed acceptance step (Acceptance section of the risk), not by a status change.', { code: 'SIGNED_ACCEPTANCE_REQUIRED' });
   }
 
   const updated = await prisma.risk.update({
     where: { id },
     data: {
       status: body.status,
-      acceptedAt: body.status === 'ACCEPTED' ? new Date() : existing.acceptedAt,
       closedAt: body.status === 'CLOSED' ? new Date() : body.status === 'REOPENED' ? null : existing.closedAt,
     },
   });
@@ -694,6 +695,8 @@ export const updateRiskStatus = async (id: string, body: UpdateRiskStatus, userI
 export const deleteRisk = async (id: string, userId?: string) => {
   const existing = await prisma.risk.findUnique({ where: { id } });
   if (!existing) throw NotFound('Risk not found');
+  // Only a risk nothing has been done with yet can be removed; afterwards it is closed, not deleted.
+  assertDeletable(existing.status, ['IDENTIFIED'], 'risk');
 
   // Read the links before the delete cascades them away — afterwards there is
   // nothing left to tell us which entities' profiles just went stale.

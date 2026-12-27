@@ -20,6 +20,7 @@ import type {
   UpdateCurriculumInput,
   UpdateMatrixRuleInput,
 } from './lms.schema';
+import { moduleActive } from '../../lib/modules/state';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -386,6 +387,8 @@ export const syncMatrix = async (userId?: string) => {
  * the job runner in src/jobs/ rather than leaving it on the write path.
  */
 export const syncMatrixForUser = async (targetUserId: string, actorId?: string) => {
+  // Called from user administration: with Training unavailable there is nothing to assign.
+  if (!(await moduleActive('lms'))) return { rules: 0, created: 0 };
   const user = await prisma.user.findUnique({
     where: { id: targetUserId },
     select: { id: true, isActive: true, roleId: true, departmentId: true, siteId: true, designation: true },

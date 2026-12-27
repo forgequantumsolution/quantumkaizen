@@ -26,6 +26,7 @@
 import { prisma } from '../../lib/prisma';
 import { Conflict } from '../../lib/httpError';
 import { writeTrail } from '../audit/compliance.service';
+import { moduleState } from '../../lib/modules/state';
 
 export interface Blocker {
   riskNumber: string;
@@ -108,6 +109,8 @@ export const assertReleasable = async (
   subject: { label: string; entityType: string; entityId: string },
   opts: { overridden?: boolean; overrideReason?: string | null; userId?: string } = {},
 ): Promise<void> => {
+  // The release gate belongs to Risk management: without the module there are no risks to block on.
+  if ((await moduleState('risk')) === 'off') return;
   const blockers = await blockingRisksFor(targets);
   if (blockers.length === 0) return;
 

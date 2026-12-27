@@ -23,10 +23,11 @@ import SitesTab from "@/features/admin/sites/SitesTab";
 import SeveritiesTab from "@/features/admin/severities/SeveritiesTab";
 import EscalationMatrixTab from "@/features/admin/escalation/EscalationMatrixTab";
 import NavGroupsTab from "@/features/admin/nav-groups/NavGroupsTab";
+import ModulesTab from "@/features/admin/modules/ModulesTab";
 import WorkflowsPage from "@/features/workflows/WorkflowsPage";
 import FormListPage from "@/features/forms/FormListPage";
 
-type Section = "master-data" | "workflows" | "forms" | "nav-groups";
+type Section = "master-data" | "workflows" | "forms" | "nav-groups" | "modules";
 
 // Tabs that appear *inside* the Master Data section. `permission` gates each tab
 // (see lib/navAccess.ts + Access Control → Menu Access); undefined = always shown.
@@ -54,6 +55,7 @@ const SECTION_TITLES: Record<Section, string> = {
   workflows: "Workflows",
   forms: "Forms",
   "nav-groups": "Navigation Groups",
+  modules: "Modules and licence",
 };
 
 const SECTION_DESCRIPTIONS: Record<Section, string> = {
@@ -63,6 +65,8 @@ const SECTION_DESCRIPTIONS: Record<Section, string> = {
   forms: "Browse and configure forms.",
   "nav-groups":
     "Organize the sidebar into collapsible groups and choose which modules sit in each. Layout only — a module still appears only for users who have access to it.",
+  modules:
+    "See which modules this installation is licensed for, switch a licensed module on or off, and install a licence.",
 };
 
 // Master Data tabs whose content has its own toolbar — hide the global Save.
@@ -79,7 +83,8 @@ export default function SettingsPage() {
   const section: Section =
     sectionParam === "workflows" ||
     sectionParam === "forms" ||
-    sectionParam === "nav-groups"
+    sectionParam === "nav-groups" ||
+    sectionParam === "modules"
       ? sectionParam
       : "master-data";
   const activeTab: MdTab = VALID_MD_TABS.has(tabParam as MdTab)
@@ -175,6 +180,9 @@ export default function SettingsPage() {
           sidebar itself, not organizational master data. Carries its own Save,
           so no global header action. */}
       {section === "nav-groups" && <NavGroupsTab />}
+
+      {/* ── MODULES AND LICENCE section ─────────────────── */}
+      {section === "modules" && <ModulesTab />}
 
       {/* ── MASTER DATA section — internal tab strip ───── */}
       {section === "master-data" && (

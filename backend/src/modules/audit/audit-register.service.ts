@@ -1,3 +1,4 @@
+import { assertDeletable, assertNotClosed } from '../../lib/record-guard';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, NotFound, Conflict, Forbidden } from '../../lib/httpError';
@@ -555,9 +556,8 @@ export const rejectAuditRegister = async (
 export const deleteAuditRegister = async (id: string) => {
   const r = await prisma.auditRegister.findUnique({ where: { id } });
   if (!r) throw NotFound('Audit register not found');
-  if (r.status !== 'DRAFT' && r.status !== 'CANCELLED' && r.status !== 'REJECTED') {
-    throw BadRequest('Only DRAFT, REJECTED or CANCELLED registers can be deleted');
-  }
+  // A rejected or cancelled register has been through a decision and is kept; only a draft can be removed.
+  assertDeletable(r.status, ['DRAFT'], 'audit register');
   await prisma.auditRegister.delete({ where: { id } });
 };
 
@@ -789,6 +789,7 @@ export const updateFinding = async (id: string, input: FindingUpsertInput) => {
 export const deleteFinding = async (id: string) => {
   const f = await prisma.auditFinding.findUnique({ where: { id } });
   if (!f) throw NotFound('Finding not found');
+  assertDeletable(f.status, ['OPEN'], 'finding');
   await prisma.auditFinding.delete({ where: { id } });
 };
 

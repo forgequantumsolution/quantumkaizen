@@ -20,6 +20,7 @@ import {
   IdParamSchema,
   LessonProgressSchema,
   ListCoursesQuerySchema,
+  OverviewQuerySchema,
   PublishCourseSchema,
   ReportFilterSchema,
   SubmitAttemptSchema,
@@ -36,9 +37,13 @@ import { validate } from '../../middleware/validate';
 import { requireAuth } from '../../middleware/auth';
 import { requirePermission } from '../../middleware/permissions';
 import { asyncHandler } from '../../lib/asyncHandler';
+import ojtRoutes from './ojt.routes';
 
 const router = Router();
 router.use(requireAuth);
+
+// ── On-the-job training / task qualification (own routes, own permissions) ──
+router.use('/ojt', ojtRoutes);
 
 // ── Learner (Phase 3) — declared before /courses/:id to avoid param capture ──
 router.get('/my', requirePermission('lms_my.read'), asyncHandler(ctrl.myLearning));
@@ -116,6 +121,7 @@ router.post('/matrix/sync', requirePermission('lms_matrix.write'), asyncHandler(
 
 // ── Reporting (Phase 6) ──
 router.get('/reports/compliance', requirePermission('lms_report.read'), validate(ReportFilterSchema, 'query'), asyncHandler(ctrl.complianceReport));
+router.get('/reports/overview', requirePermission('lms_report.read'), validate(OverviewQuerySchema, 'query'), asyncHandler(ctrl.reportOverview));
 router.get('/reports/enrollments.csv', requirePermission('lms_report.read'), validate(ReportFilterSchema, 'query'), asyncHandler(ctrl.enrollmentsCsv));
 router.get('/reports/transcript/:userId', requirePermission('lms_report.read'), validate(UserIdParamSchema, 'params'), asyncHandler(ctrl.transcript));
 

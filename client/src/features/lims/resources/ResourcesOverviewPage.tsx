@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { cn } from '@/lib/utils';
 import { useLabOverview, type LabOverview } from '@/lib/api/labInventory';
 import { extractErr } from './shared';
+import ColumnTiles from '../columns/ColumnTiles';
 
 type Tone = 'neutral' | 'red' | 'amber';
 interface Stat {
@@ -91,6 +92,7 @@ export default function ResourcesOverviewPage() {
         <p className="text-xs text-gray-500 mt-0.5">What is expired, about to expire or waiting on someone, across everything a test depends on.</p>
       </div>
       {body}
+      <ColumnTiles />
     </PageContainer>
   );
 }

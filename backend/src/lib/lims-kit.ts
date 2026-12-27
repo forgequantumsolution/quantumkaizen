@@ -8,9 +8,12 @@
  *  - `assertOtherPerson` segregation of duties
  *  - `isExpired` / `actorName`
  */
+import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
-import { HttpError, NotFound, Unauthorized } from './httpError';
-import { verifyPassword } from './password';
+import { getAuditContext } from './audit-context';
+import { hashRecordNow } from './signature-hash';
+import { HttpError, Unauthorized } from './httpError';
+import { checkSigningCredential } from './esign';
 import { recordAudit } from './audit';
 import { criticalityFor, moduleFor } from './audit-scope';
 
@@ -114,7 +117,7 @@ export const SIGN_REASON_MIN = 10;
  * signature behind and a wrong password never leaves a half-done step.
  */
 export const verifySigner = async (
-  input: Pick<SignStepInput, 'credential' | 'reason'>,
+  input: Pick<SignStepInput, 'credential' | 'reason'> & Partial<Pick<SignStepInput, 'entityType' | 'entityId' | 'meaning'>>,
   userId?: string,
 ): Promise<{ userId: string; userName: string }> => {
   if (!userId) throw Unauthorized('Authentication required to sign');
@@ -123,26 +126,37 @@ export const verifySigner = async (
   if (reason.length < SIGN_REASON_MIN) {
     throw refuse('SIGNATURE_REASON_TOO_SHORT', `Give a reason of at least ${SIGN_REASON_MIN} characters.`);
   }
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { name: true, isActive: true, passwordHash: true, signaturePinHash: true },
+  // The credential itself is checked in one place for the whole application:
+  // a wrong one is audited (SIGN_FAILED), counts toward the account lockout,
+  // and a locked account is refused (lib/esign.ts).
+  return checkSigningCredential(userId, input.credential, {
+    entityType: input.entityType, entityId: input.entityId, meaning: input.meaning,
   });
-  if (!user || !user.isActive) throw NotFound('User not found');
-  const hash = user.signaturePinHash ?? user.passwordHash;
-  if (!hash || !(await verifyPassword(input.credential, hash))) {
-    throw refuse('SIGNATURE_INVALID_CREDENTIALS', 'Signature credential is incorrect.', 401);
-  }
-  return { userId, userName: user.name };
 };
+
+export interface CommitOptions {
+  /**
+   * The transaction the signed change runs in. With it the signature, its
+   * audit entry and the change commit or roll back together, and the content
+   * hash is taken of the record as that transaction leaves it.
+   */
+  tx?: Prisma.TransactionClient;
+  /** Controlled vocabulary code; derived from the meaning when not given. */
+  meaningCode?: string;
+}
 
 /**
  * Write the signature of an already-verified signer: the ESignature row and a
- * SIGN audit entry that carries the reason, linked to each other.
+ * SIGN audit entry that carries the reason, linked to each other. The
+ * signature stores a SHA-256 of the signed record as it is at this moment
+ * (lib/signature-hash.ts), so call it after the change, inside its transaction.
  */
 export const commitSignature = async (
   input: Omit<SignStepInput, 'credential'>,
   signer: { userId: string; userName: string },
+  opts: CommitOptions = {},
 ): Promise<string> => {
+  const db = opts.tx ?? prisma;
   const auditEntryId = await recordAudit(
     {
       entityType: input.entityType,
@@ -153,21 +167,42 @@ export const commitSignature = async (
       module: moduleFor(input.entityType),
       criticality: criticalityFor(input.entityType),
     },
-    { userId: signer.userId },
+    { userId: signer.userId, ...(opts.tx ? { tx: opts.tx } : {}) },
   );
-  const sig = await prisma.eSignature.create({
+  const ctx = getAuditContext();
+  const sig = await db.eSignature.create({
     data: {
       entityType: input.entityType,
       entityId: input.entityId,
       meaning: input.meaning,
-      meaningCode: input.meaning.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, ''),
+      meaningCode: opts.meaningCode ?? input.meaning.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, ''),
       userId: signer.userId,
       userName: signer.userName,
       auditEntryId,
+      recordHash: await hashRecordNow(db, input.entityType, input.entityId, input.meaning),
+      sessionId: ctx?.sessionId ?? null,
+      ipAddress: ctx?.ipAddress ?? null,
     },
   });
   return sig.id;
 };
+
+/**
+ * A signed change in one transaction: `change` runs first, then the signature
+ * is written on the record as `change` left it. Either both are saved or
+ * neither is.
+ */
+export const signedChange = async <T>(
+  input: Omit<SignStepInput, 'credential'>,
+  signer: { userId: string; userName: string },
+  change: (tx: Prisma.TransactionClient) => Promise<T>,
+  opts: Omit<CommitOptions, 'tx'> = {},
+): Promise<{ result: T; signatureId: string }> =>
+  prisma.$transaction(async (tx) => {
+    const result = await change(tx);
+    const signatureId = await commitSignature(input, signer, { ...opts, tx });
+    return { result, signatureId };
+  }, { timeout: 20_000 });
 
 /** Verify and record in one call, for steps with nothing to do in between. */
 export const signStep = async (input: SignStepInput, userId?: string): Promise<string> =>

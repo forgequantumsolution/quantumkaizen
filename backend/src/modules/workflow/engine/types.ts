@@ -77,6 +77,13 @@ export interface PerformActionPayloadWithApproval extends PerformActionPayload {
   approvalDecision?: 'APPROVED' | 'REJECTED';
   approvalComment?: string;
   /**
+   * Electronic signature for approval-type actions (esign.policy.ts): the
+   * actor's password or signature PIN, and the reason. When `reason` is left
+   * out the approval comment or the remarks stand in for it.
+   */
+  credential?: string;
+  reason?: string;
+  /**
    * Bypass a risk stage-gate that permits overriding (ActionCriteria.config
    * `allowOverride`). The caller must have verified `risk.override_gate` and
    * captured an e-signature first — the engine only honours the flag, it does

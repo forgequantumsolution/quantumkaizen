@@ -1,6 +1,7 @@
 import { prisma } from '../../lib/prisma';
-import { BadRequest, NotFound, Unauthorized } from '../../lib/httpError';
-import { verifyPassword } from '../../lib/password';
+import { Unauthorized } from '../../lib/httpError';
+import { checkSigningCredential } from '../../lib/esign';
+import { hashRecordNow, verifyRecordSignatures } from '../../lib/signature-hash';
 import { recordAudit } from '../../lib/audit';
 import { criticalityFor, moduleFor } from '../../lib/audit-scope';
 
@@ -95,16 +96,11 @@ export interface SignInput {
  */
 export const recordSignature = async (input: SignInput, userId?: string) => {
   if (!userId) throw Unauthorized('Authentication required to sign');
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { name: true, passwordHash: true, signaturePinHash: true },
-  });
-  if (!user) throw NotFound('User not found');
-
-  const hash = user.signaturePinHash ?? user.passwordHash;
-  if (!hash) throw BadRequest('No signature credential is configured for this account');
-  const ok = await verifyPassword(input.credential, hash);
-  if (!ok) throw Unauthorized('Signature credential is incorrect');
+  // One credential check for the whole application (lib/esign.ts): a wrong
+  // credential is audited as SIGN_FAILED and counts toward the account lockout.
+  const user = { name: (await checkSigningCredential(userId, input.credential, {
+    entityType: input.entity_type, entityId: input.entity_id, meaning: input.meaning,
+  })).userName };
 
   const sig = await prisma.eSignature.create({
     data: {
@@ -113,6 +109,8 @@ export const recordSignature = async (input: SignInput, userId?: string) => {
       meaning: input.meaning,
       userId,
       userName: user.name,
+      // SHA-256 of the record as it is when signed (lib/signature-hash.ts).
+      recordHash: await hashRecordNow(prisma, input.entity_type, input.entity_id, input.meaning),
     },
   });
   await writeTrail(
@@ -126,3 +124,8 @@ export const recordSignature = async (input: SignInput, userId?: string) => {
   );
   return { id: sig.id, meaning: sig.meaning, user_name: user.name, signed_at: sig.signedAt };
 };
+
+/** For each signature of a record: is the record still as it was when signed? */
+export const verifySignatures = async (entityType: string, entityId: string) => ({
+  data: await verifyRecordSignatures(entityType, entityId),
+});

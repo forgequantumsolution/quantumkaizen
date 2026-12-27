@@ -343,7 +343,12 @@ export const AddStandardSchema = z.object({
 
 /** Electronic signature envelope — meaning is fixed by the endpoint, not the caller. */
 export const SignatureSchema = z.object({
-  signature_pin: z.string().min(1).max(64).optional(),
+  /** Password or signature PIN of the signer. Checked by the server (lib/esign.ts). */
+  credential: z.string().min(1).max(200).optional(),
+  /** Earlier name of `credential`; still accepted, and now checked too. */
+  signature_pin: z.string().min(1).max(200).optional(),
+  /** Why. At least 10 characters on every signed step. */
+  reason: optStr(1000),
   comments: optStr(1000),
 });
 
@@ -490,6 +495,14 @@ export const AnalyticsQuerySchema = z.object({
   days: z.coerce.number().int().min(7).max(730).default(90),
 });
 
+/** The module dashboard: a rolling period or a calendar year, plus site and instrument kind. */
+export const BoardQuerySchema = z.object({
+  days: z.coerce.number().int().refine((n) => [30, 90, 180, 365].includes(n), 'days must be 30, 90, 180 or 365').optional(),
+  year: z.coerce.number().int().min(2000).refine((y) => y <= new Date().getUTCFullYear(), 'year cannot be in the future').optional(),
+  site_id: z.string().uuid().optional(),
+  kind: InstrumentKindEnum.optional(),
+});
+
 // ─────────────────────────── Inferred types ───────────────────────────
 
 export type UpdateConfigInput = z.infer<typeof UpdateConfigSchema>;
@@ -523,3 +536,4 @@ export type SaveMsaTrialsInput = z.infer<typeof SaveMsaTrialsSchema>;
 export type ListProvidersQuery = z.infer<typeof ListProvidersQuerySchema>;
 export type ProviderUpsertInput = z.infer<typeof ProviderUpsertSchema>;
 export type AnalyticsQuery = z.infer<typeof AnalyticsQuerySchema>;
+export type BoardQuery = z.infer<typeof BoardQuerySchema>;

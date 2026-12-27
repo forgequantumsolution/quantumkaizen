@@ -19,6 +19,7 @@ import type {
   LessonProgressInput,
   ListCoursesQuery,
   PublishCourseInput,
+  OverviewQuery,
   ReportFilter,
   SubmitAttemptInput,
   UpdateAssessmentInput,
@@ -254,6 +255,10 @@ export const verifyCertificate = async (req: Request, res: Response) => {
 };
 export const complianceReport = async (req: Request, res: Response) => {
   res.json(await report.complianceReport(req.query as unknown as ReportFilter));
+};
+export const reportOverview = async (req: Request, res: Response) => {
+  const q = req.query as unknown as OverviewQuery;
+  res.json(await report.overview({ days: q.days ?? 90, year: q.year, departmentId: q.department_id }));
 };
 export const enrollmentsCsv = async (req: Request, res: Response) => {
   const csv = await report.enrollmentsCsv(req.query as unknown as ReportFilter);

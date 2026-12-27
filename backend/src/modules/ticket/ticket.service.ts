@@ -1,3 +1,4 @@
+import { assertDeletable, assertNotClosed } from '../../lib/record-guard';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, Forbidden, NotFound } from '../../lib/httpError';
@@ -218,10 +219,12 @@ export const raiseTicket = async (input: RaiseTicketInput, userId: string) => {
 export const update = async (id: string, input: UpdateTicketInput) => {
   const ticket = await prisma.ticket.findUnique({
     where: { id },
-    select: { isDeleted: true },
+    select: { isDeleted: true, flows: { select: { isCompleted: true } } },
   });
   if (!ticket) throw NotFound('Ticket not found');
   if (ticket.isDeleted) throw BadRequest('Ticket is deleted');
+  // A completed or rejected record is closed: its fields are no longer editable.
+  assertNotClosed(ticket.flows.length > 0 && ticket.flows.every((f) => f.isCompleted), 'record');
 
   const data: Prisma.TicketUpdateInput = {};
   if (input.title !== undefined) data.title = input.title;

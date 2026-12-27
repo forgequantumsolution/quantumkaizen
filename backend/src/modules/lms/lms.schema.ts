@@ -16,6 +16,15 @@ export const ReportFilterSchema = z.object({
 });
 export type ReportFilter = z.infer<typeof ReportFilterSchema>;
 
+// Training overview board: a rolling period or a calendar year, optionally one
+// department ("none" = learners without a department).
+export const OverviewQuerySchema = z.object({
+  days: z.coerce.number().int().refine((n) => [30, 90, 180, 365].includes(n), 'days must be 30, 90, 180 or 365').optional(),
+  year: z.coerce.number().int().min(2000).refine((y) => y <= new Date().getUTCFullYear(), 'year cannot be in the future').optional(),
+  department_id: z.union([z.string().uuid(), z.literal('none')]).optional(),
+});
+export type OverviewQuery = z.infer<typeof OverviewQuerySchema>;
+
 // ─────────────────────────── Courses ───────────────────────────
 export const ListCoursesQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),

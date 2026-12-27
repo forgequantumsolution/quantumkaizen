@@ -70,12 +70,14 @@ export const NAV_ACCESS: NavModuleAccess[] = [
     label: 'LIMS — Operations',
     description: 'Day-to-day lab operations — samples, testing, QC, stability, CoA.',
     tabs: [
-      { key: 'lims.dashboard', label: 'LIMS Dashboard', permission: 'lims_dashboard.read', entity: 'lims_dashboard' },
+      { key: 'lims.dashboard', label: 'Overview — Dashboard and Reports', permission: 'lims_dashboard.read', entity: 'lims_dashboard' },
       { key: 'lims.samples', label: 'Samples', permission: 'sample.read', entity: 'sample' },
       { key: 'lims.batches', label: 'Batches', permission: 'batch.read', entity: 'batch' },
       // Batch Release shares the batch entity: it is gated on batch.read, like the Batches tab.
       { key: 'lims.retained', label: 'Retained Samples', permission: 'retained.read', entity: 'retained' },
       { key: 'lims.worklists', label: 'Worklists', permission: 'worklist.read', entity: 'worklist' },
+      // Import Results: view opens the screen and the check; create is the signed import (which also needs result.enter).
+      { key: 'lims.importResults', label: 'Import Results (instrument files)', permission: 'instrument_import.read', entity: 'instrument_import' },
       { key: 'lims.qc', label: 'Quality Control', permission: 'qc.read', entity: 'qc' },
       { key: 'lims.stability', label: 'Stability', permission: 'stability.read', entity: 'stability' },
       { key: 'lims.oos', label: 'OOS Investigations', permission: 'oos.read', entity: 'oos' },
@@ -189,6 +191,43 @@ export const NAV_ACCESS: NavModuleAccess[] = [
     ],
   },
   {
+    key: 'supplier-quality',
+    label: 'Supplier Qualification',
+    description:
+      'Supplier qualification, the approved supplier list, certificates, quality agreements, ' +
+      'corrective action requests and scorecards. Separate from the LIMS supplier master screen.',
+    tabs: [
+      { key: 'supplier-quality.main', label: 'Supplier qualification', permission: 'supplier_quality.read', entity: 'supplier_quality' },
+    ],
+  },
+  {
+    key: 'complaints',
+    label: 'Market Complaints',
+    description: 'Complaint intake, classification, investigation, authority reporting, response and closure.',
+    tabs: [
+      { key: 'complaints.overview', label: 'Overview', permission: 'complaint_analytics.read', entity: 'complaint_analytics' },
+      { key: 'complaints.records', label: 'Complaints', permission: 'complaint.read', entity: 'complaint' },
+    ],
+  },
+  {
+    key: 'recalls',
+    label: 'Product Recall',
+    description: 'Recalls and mock recalls: batches, distribution, notifications, returns, reconciliation and closure.',
+    tabs: [
+      { key: 'recalls.overview', label: 'Overview', permission: 'recall_analytics.read', entity: 'recall_analytics' },
+      { key: 'recalls.records', label: 'Recalls', permission: 'recall.read', entity: 'recall' },
+    ],
+  },
+  {
+    key: 'inspections',
+    label: 'Inspection Management',
+    description: 'Regulatory and customer inspections: request log, observations, response, commitments and readiness.',
+    tabs: [
+      { key: 'inspections.overview', label: 'Overview', permission: 'reg_inspection_analytics.read', entity: 'reg_inspection_analytics' },
+      { key: 'inspections.records', label: 'Inspections', permission: 'reg_inspection.read', entity: 'reg_inspection' },
+    ],
+  },
+  {
     key: 'risk-config',
     label: 'Risk Configuration',
     description: 'Risk framework, category and library master data.',
@@ -213,6 +252,8 @@ export const NAV_ACCESS: NavModuleAccess[] = [
       // Sidebar accordion grouping. Layout only — it grants no module access;
       // what a role can see is decided by the other rows in this registry.
       { key: 'config.navGroups',     label: 'Navigation Groups', permission: 'nav.groups.read', entity: 'nav.groups' },
+      // Integrations → Webhooks: endpoints that receive events, and their delivery log.
+      { key: 'config.webhooks',      label: 'Webhooks',          permission: 'webhook.read',    entity: 'webhook' },
     ],
   },
   // The global `ticket.*` "All Workflow Types" master was retired — ticket

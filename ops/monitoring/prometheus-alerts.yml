@@ -1,0 +1,271 @@
+# Prometheus alerting rules for the Quantum Kaizen API and job worker.
+#
+# Load with `rule_files:` in prometheus.yml (see prometheus-scrape.yml).
+# Every alert is explained, with first response steps, in
+# docs/operations/monitoring-and-alerting.md.
+#
+# Assumptions to check before use:
+#   - the scrape jobs are named `quantum-kaizen-api` and `quantum-kaizen-worker`
+#     (change the `job=` matchers below if yours differ);
+#   - thresholds are starting points chosen without production traffic data.
+#     Review them after two weeks of real numbers.
+#
+# Status: the file parses as YAML and has the rule-file structure. It has NOT
+# been checked with `promtool check rules` (promtool was not available where it
+# was written) and has not been run against a live Prometheus. Run
+#   promtool check rules prometheus-alerts.yml
+# before loading it.
+
+groups:
+  - name: quantum-kaizen-availability
+    rules:
+      - alert: QmsApiDown
+        expr: up{job="quantum-kaizen-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The QMS API cannot be scraped ({{ $labels.instance }})"
+          description: "Prometheus has not been able to read /metrics for 2 minutes. The process is down, unreachable, or METRICS_TOKEN does not match."
+
+      - alert: QmsApiNotScraped
+        expr: absent(up{job="quantum-kaizen-api"})
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No scrape target for the QMS API"
+          description: "There is no `up` series for job quantum-kaizen-api: the scrape job is missing or has no targets."
+
+      - alert: QmsDatabaseUnreachable
+        expr: db_up{job="quantum-kaizen-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The QMS API cannot reach its database ({{ $labels.instance }})"
+          description: "SELECT 1 has failed or timed out at every scrape for 2 minutes. /health/ready is answering 503 and users cannot work."
+
+      - alert: QmsDatabaseSlow
+        expr: db_ping_duration_seconds{job="quantum-kaizen-api"} > 1 and db_up{job="quantum-kaizen-api"} == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The database answers slowly ({{ $labels.instance }})"
+          description: "SELECT 1 has taken more than 1 second for 10 minutes (now {{ $value | humanizeDuration }})."
+
+      - alert: QmsApiRestarting
+        expr: changes(process_start_time_seconds{job="quantum-kaizen-api"}[30m]) > 2
+        labels:
+          severity: warning
+        annotations:
+          summary: "The QMS API has restarted more than twice in 30 minutes ({{ $labels.instance }})"
+          description: "A crash loop, an out-of-memory kill or repeated deploys. Check for uncaughtException entries in the log."
+
+      # Needs blackbox_exporter probing /health/ready, with a scrape job named
+      # `quantum-kaizen-ready`. Without it this rule never fires (and
+      # QmsDatabaseUnreachable covers the same failure from inside the process).
+      - alert: QmsReadinessProbeFailing
+        expr: probe_success{job="quantum-kaizen-ready"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          depends_on: blackbox_exporter
+        annotations:
+          summary: "/health/ready is failing from outside ({{ $labels.instance }})"
+          description: "The readiness endpoint has not answered 200 for 2 minutes when probed over the network."
+
+  - name: quantum-kaizen-errors
+    rules:
+      - alert: QmsHigh5xxRate
+        expr: |
+          (
+            sum(rate(http_request_duration_seconds_count{job="quantum-kaizen-api",status_code=~"5.."}[5m]))
+            /
+            sum(rate(http_request_duration_seconds_count{job="quantum-kaizen-api"}[5m]))
+          ) > 0.05
+          and
+          sum(rate(http_request_duration_seconds_count{job="quantum-kaizen-api",status_code=~"5.."}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5% of API requests are failing with a server error"
+          description: "5xx share over 5 minutes: {{ $value | humanizePercentage }}."
+
+      - alert: QmsServerErrors
+        expr: sum by (route) (increase(http_request_duration_seconds_count{job="quantum-kaizen-api",status_code=~"5.."}[15m])) > 5
+        labels:
+          severity: warning
+        annotations:
+          summary: "Server errors on {{ $labels.route }}"
+          description: "{{ $value | printf \"%.0f\" }} responses with a 5xx status on this route in 15 minutes."
+
+      - alert: QmsErrorSpike
+        expr: sum(increase(app_errors_total{job="quantum-kaizen-api",kind!="client"}[10m])) > 20
+        labels:
+          severity: warning
+        annotations:
+          summary: "The API has reported more than 20 errors in 10 minutes"
+          description: "{{ $value | printf \"%.0f\" }} errors went through the error reporter (app_errors_total, all kinds except client)."
+
+      - alert: QmsUnhandledError
+        expr: sum by (kind) (increase(app_errors_total{kind=~"unhandledRejection|uncaughtException"}[15m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "An {{ $labels.kind }} occurred"
+          description: "Code failed outside any request handler. After an uncaughtException the process exits and must be restarted by its supervisor."
+
+      - alert: QmsDatabaseErrors
+        expr: sum by (code) (increase(db_errors_total{job="quantum-kaizen-api"}[10m])) > 5
+        labels:
+          severity: warning
+        annotations:
+          summary: "Database errors with code {{ $labels.code }}"
+          description: "{{ $value | printf \"%.0f\" }} database errors surfaced as application errors in 10 minutes. P1001/P1002 = unreachable, P2024 = connection pool exhausted."
+
+      - alert: QmsClientErrorSpike
+        expr: sum(increase(app_errors_total{job="quantum-kaizen-api",kind="client"}[15m])) > 30
+        labels:
+          severity: warning
+        annotations:
+          summary: "The web application is reporting many errors"
+          description: "{{ $value | printf \"%.0f\" }} browser error reports in 15 minutes. Often a bad release, or browsers holding an old build after a deploy."
+
+      - alert: QmsErrorAlertsNotDelivered
+        expr: sum(increase(error_alerts_total{outcome="failed"}[15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Error alerts are not reaching the webhook"
+          description: "The POST to ERROR_WEBHOOK_URL failed or timed out. The errors are still in the log and in app_errors_total."
+
+  - name: quantum-kaizen-latency
+    rules:
+      - alert: QmsSlowRequestsP95
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="quantum-kaizen-api"}[5m]))) > 2
+          and
+          sum(rate(http_request_duration_seconds_count{job="quantum-kaizen-api"}[5m])) > 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "95% of API requests take longer than 2 seconds"
+          description: "p95 over 5 minutes: {{ $value | humanizeDuration }}."
+
+      - alert: QmsEventLoopLag
+        expr: nodejs_eventloop_lag_p99_seconds{job="quantum-kaizen-api"} > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The API process is busy: event loop lag above 0.5 s ({{ $labels.instance }})"
+          description: "Something is blocking the Node.js event loop (a large export, report rendering, heavy JSON). Every request waits behind it."
+
+      - alert: QmsProcessMemoryHigh
+        # 1.5 GB is a placeholder. Set it to about 80% of the memory the process is allowed.
+        expr: process_resident_memory_bytes{job=~"quantum-kaizen-api|quantum-kaizen-worker"} > 1.5e9
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory use in {{ $labels.job }} ({{ $labels.instance }})"
+          description: "Resident memory is {{ $value | humanize1024 }}B and has been above the threshold for 15 minutes."
+
+  - name: quantum-kaizen-jobs
+    rules:
+      # job_failures_total{job_name="audit-seal"} is counted in the API process.
+      # The other jobs run in the worker and are visible only when the worker
+      # exposes metrics (WORKER_METRICS_PORT) and is scraped.
+      - alert: QmsJobFailing
+        expr: sum by (job_name) (increase(job_failures_total[30m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Background job {{ $labels.job_name }} is failing"
+          description: "{{ $value | printf \"%.0f\" }} failed run(s) in 30 minutes. audit-seal = the audit trail hash chain is not being sealed; sla-sweep and approval-deadline = overdue work is not being escalated."
+
+      - alert: QmsAuditSealFailing
+        expr: increase(job_failures_total{job_name="audit-seal"}[15m]) > 5
+        labels:
+          severity: critical
+        annotations:
+          summary: "The audit trail hash chain is not being sealed"
+          description: "Sealing has failed repeatedly for 15 minutes. New audit entries are written but not yet chained: the unsealed window is growing."
+
+      - alert: QmsWorkerDown
+        expr: up{job="quantum-kaizen-worker"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The job worker cannot be scraped ({{ $labels.instance }})"
+          description: "SLA sweeps, approval deadlines and the daily schedule run in this process. Fires only where the worker is scraped."
+
+  - name: quantum-kaizen-security
+    rules:
+      - alert: QmsSigninFailureSpike
+        expr: sum(increase(auth_signin_failures_total{job="quantum-kaizen-api"}[10m])) > 30
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 30 refused sign-ins in 10 minutes"
+          description: "{{ $value | printf \"%.0f\" }} refused sign-in requests. Password guessing, or an identity or password-policy change that locked users out."
+
+      - alert: QmsSigninRateLimited
+        expr: sum(increase(auth_signin_failures_total{job="quantum-kaizen-api",status_code="429"}[10m])) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sign-in requests are being rate limited"
+          description: "One or more addresses have reached the sign-in rate limit. Sustained, this is an automated attack; a single burst can be an office behind one address."
+
+  - name: quantum-kaizen-licence
+    rules:
+      # Modules with a perpetual licence, and deployments in evaluation mode, have no sample: no alert.
+      - alert: QmsLicenceExpiringSoon
+        expr: license_days_to_expiry{job="quantum-kaizen-api"} < 14 and license_days_to_expiry{job="quantum-kaizen-api"} >= 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "The licence for module {{ $labels.module }} expires in {{ $value }} day(s)"
+          description: "After expiry and the grace period the module becomes read-only."
+
+      - alert: QmsLicenceExpired
+        expr: license_days_to_expiry{job="quantum-kaizen-api"} < 0
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "The licence for module {{ $labels.module }} has expired"
+          description: "Expired {{ $value }} day(s) ago (negative = days since expiry). The module is in its grace period or already read-only."
+
+  # Host metrics. These need node_exporter on the server and a scrape job for
+  # it. The application does not emit them: without node_exporter the rules
+  # below never fire.
+  - name: quantum-kaizen-host
+    rules:
+      - alert: QmsHostDiskAlmostFull
+        expr: |
+          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|devtmpfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|devtmpfs"}) < 0.15
+        for: 15m
+        labels:
+          severity: warning
+          depends_on: node_exporter
+        annotations:
+          summary: "Less than 15% disk space free on {{ $labels.instance }} ({{ $labels.mountpoint }})"
+          description: "{{ $value | humanizePercentage }} free. A full disk stops the database and the log."
+
+      - alert: QmsHostMemoryLow
+        expr: (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) < 0.10
+        for: 15m
+        labels:
+          severity: warning
+          depends_on: node_exporter
+        annotations:
+          summary: "Less than 10% memory available on {{ $labels.instance }}"
+          description: "{{ $value | humanizePercentage }} available. The kernel may start killing processes."
