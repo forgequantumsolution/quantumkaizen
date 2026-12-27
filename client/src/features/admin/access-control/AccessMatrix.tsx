@@ -13,6 +13,15 @@ import {
 } from '@/lib/accessActions';
 import { Input } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { usePermissionsGrouped } from '../roles/hooks';
+
+/** Shown beside a row whose permissions have no effect right now. Grants can still be set up in advance. */
+const UNAVAILABLE: Record<string, { label: string; tip: string }> = {
+  not_licensed: { label: 'Not licensed', tip: 'This module is not in your licence. You can set access up now; it takes effect when the module is licensed.' },
+  disabled: { label: 'Switched off', tip: 'This module is switched off. You can set access up now; it takes effect when the module is switched on.' },
+  read_only: { label: 'Read-only', tip: 'This module is read-only because its licence has expired. Only view access has an effect.' },
+};
+const RANK = ['read_only', 'disabled', 'not_licensed'];
 
 export type TriState = 'none' | 'grant' | 'deny';
 
@@ -546,6 +555,31 @@ function ModuleGroup(p: ModuleGroupProps) {
     autoViewGrant,
   } = p;
 
+  // Module availability: a row is marked when its permissions have no effect now.
+  const { data: catalogGroups } = usePermissionsGrouped();
+  const unavailableByKey = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const g of catalogGroups ?? []) for (const perm of g.permissions) if (perm.unavailable) m.set(perm.key, perm.unavailable);
+    return m;
+  }, [catalogGroups]);
+  const rowUnavailable = (row: MatrixRow): string | null => {
+    const keys = rowKeys(row);
+    if (!keys.length) return null;
+    const states = keys.map((k) => unavailableByKey.get(k) ?? null);
+    // Read-only leaves view access working, so a row counts only if something in it is blocked.
+    const worst = states.filter(Boolean).sort((a, b) => RANK.indexOf(b!) - RANK.indexOf(a!))[0];
+    return worst ?? null;
+  };
+  const badge = (state: string | null) => state && (
+    <Tooltip title={UNAVAILABLE[state]!.tip}>
+      <span className={cn('ml-2 rounded px-1.5 py-0.5 text-[10px] font-medium align-middle', state === 'read_only' ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-gray-600')}>
+        {UNAVAILABLE[state]!.label}
+      </span>
+    </Tooltip>
+  );
+  const rowStates = group.rows.map(rowUnavailable);
+  const groupState = rowStates.length > 0 && rowStates.every((x) => x && x === rowStates[0]) ? rowStates[0]! : null;
+
   const cell = (state: 'all' | 'some' | 'none', onToggle: (on: boolean) => void) => (
     <AntCheckbox
       checked={state === 'all'}
@@ -569,6 +603,7 @@ function ModuleGroup(p: ModuleGroupProps) {
               {isCollapsed ? <Plus size={11} /> : <Minus size={11} />}
             </span>
             <span className="text-[13px] font-semibold text-gray-900">{group.module.label}</span>
+            {badge(groupState)}
             <span className="text-[11px] text-gray-400">({group.rows.length})</span>
           </button>
         </td>
@@ -588,7 +623,7 @@ function ModuleGroup(p: ModuleGroupProps) {
         group.rows.map((row) => (
           <tr key={row.tab.key} className="border-b border-gray-50 hover:bg-gray-50/60">
             <td className="px-4 py-2 pl-10">
-              <div className="text-[13px] text-gray-800">{row.tab.label}</div>
+              <div className="text-[13px] text-gray-800">{row.tab.label}{!groupState && badge(rowUnavailable(row))}</div>
               <div className="font-mono text-[10px] text-gray-400">{row.tab.entity}</div>
             </td>
             {showAll && (

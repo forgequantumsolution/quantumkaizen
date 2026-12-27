@@ -1,109 +1,33 @@
-/**
- * Change Control analytics panel (spec §6.3.2).
- *
- * Read-only projection of the module's own Change Control tickets — every
- * KPI/chart is derived client-side from the passed `tickets`; nothing is fetched
- * or hardcoded and sparse data falls back to honest empty states (spec §9/§11).
- *
- * Matches ModuleDashboard: an antd filter bar (options derived from these
- * records), a KpiCard strip, and a two-column ChartCard grid.
- */
-import { useMemo } from 'react';
-import {
-  Activity as ActivityIcon,
-  AlertTriangle,
-  CheckCircle2,
-  PauseCircle,
-  Timer,
-} from 'lucide-react';
-import {
-  ChartCard,
-  TrendLineChart,
-  DonutChart,
-  HBarSplit,
-  AgingBucketChart,
-  FunnelChart,
-  ComplianceGauge,
-  // metrics
-  isClosed,
-  isOverdue,
-  countBy,
-  openClosedTrend,
-  stageCounts,
-  closureRate,
-  avgCycleDays,
-  dueDatePosture,
-} from '@/components/analytics';
-import { KpiCard } from '@/components/ui';
+// Change Control board: the shared ticket board plus where open changes sit in
+// the approval and implementation stages (read from the current workflow stage).
+import { ClipboardCheck, Wrench } from 'lucide-react';
+import { TicketBoard, type BoardConfig } from './ticketBoard';
 import type { ModuleAnalyticsProps } from './types';
+import QualityToolsWidgets from '@/features/quality-tools/QualityToolsWidgets';
 
-export default function ChangeControlAnalytics({ tickets, onDrill }: ModuleAnalyticsProps) {
-  // No panel-level Filter: the module header owns the one Filter button and
-  // hands this panel an already-scoped list.
-  const filtered = tickets;
+const APPROVAL = /approv|review|assess|evaluat/i;
+const IMPLEMENTATION = /implement|execut/i;
 
-  // ─── Derived metrics ──────────────────────────────────────────────────────
-  const m = useMemo(() => {
-    const open = filtered.filter((t) => !isClosed(t));
-    const onHold = open.filter((t) => t.isOnHold).length;
+const config: BoardConfig = {
+  one: 'change', many: 'changes', ageLimit: 30, worklistType: 'priority',
+  kpis: (f) => {
+    const approval = f.atStage(APPROVAL).length;
+    const implementation = f.atStage(IMPLEMENTATION).length;
+    return [
+      { icon: ClipboardCheck, tone: approval ? 'amber' : 'green', label: 'Awaiting approval', value: approval, note: 'Review or approval', drill: 'open' },
+      { icon: Wrench, tone: 'slate', label: 'Implementation pending', value: implementation, note: 'Implementation stage', drill: 'open' },
+    ];
+  },
+  alerts: (f) => [
+    { severity: 'warning', rows: f.atStage(APPROVAL), text: (n) => `${n} ${n === 1 ? 'change' : 'changes'} awaiting approval` },
+  ],
+  snapshot: (f) => [
+    { label: 'Awaiting review or approval', value: f.atStage(APPROVAL).length, state: f.atStage(APPROVAL).length ? 'warn' : 'ok' },
+    { label: 'Implementation pending', value: f.atStage(IMPLEMENTATION).length, state: 'info' },
+  ],
+};
 
-    return {
-      active: open.length,
-      overdue: filtered.filter(isOverdue).length,
-      closure: closureRate(filtered),
-      onHold,
-      avgCycle: avgCycleDays(filtered),
-      trend: openClosedTrend(filtered),
-      openAging: dueDatePosture(open),
-      typeSplit: countBy(filtered, (t) => t.priority?.name),
-      categorySplit: countBy(filtered, (t) => t.classification),
-      approvalStages: stageCounts(open),
-    };
-  }, [filtered]);
-
-  return (
-    <div className="space-y-4">
-      {/* KPI strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <KpiCard accent="blue" icon={ActivityIcon} label="Active" value={m.active} onClick={onDrill && (() => onDrill('open'))} />
-        <KpiCard accent="red" icon={AlertTriangle} label="Overdue" value={m.overdue} onClick={onDrill && (() => onDrill('overdue'))} />
-        <KpiCard accent="emerald" icon={CheckCircle2} label="Closure %" value={`${m.closure}%`} onClick={onDrill && (() => onDrill('completed'))} />
-        <KpiCard accent="amber" icon={PauseCircle} label="On Hold" value={m.onHold} onClick={onDrill && (() => onDrill('onhold'))} />
-        <KpiCard accent="purple" icon={Timer} label="Avg Cycle" value={`${m.avgCycle}d`} onClick={onDrill && (() => onDrill('all'))} />
-      </div>
-
-      {/* Chart grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <ChartCard title="Open vs Closed Trend" subtitle="Created vs completed — last 6 months">
-          <TrendLineChart
-            data={m.trend as unknown as Array<Record<string, string | number>>}
-            series={[
-              { key: 'created', name: 'Created' },
-              { key: 'completed', name: 'Completed' },
-            ]}
-          />
-        </ChartCard>
-
-        <ChartCard title="SLA Posture — Open Changes" subtitle="On-time vs. due-soon vs. overdue against each change's due date">
-          <AgingBucketChart data={m.openAging} emptyLabel="No open changes" />
-        </ChartCard>
-
-        <ChartCard title="Type Split" subtitle="Change type proxied by priority (Major / Minor / Like-for-like)">
-          <DonutChart data={m.typeSplit} emptyLabel="No priority recorded" />
-        </ChartCard>
-
-        <ChartCard title="Category Split" subtitle="By classification">
-          <HBarSplit data={m.categorySplit} emptyLabel="No classification recorded" />
-        </ChartCard>
-
-        <ChartCard title="Pending by Approval Stage" subtitle="Open changes parked at each workflow stage">
-          <FunnelChart stages={m.approvalStages} emptyLabel="No changes in workflow" />
-        </ChartCard>
-
-        <ChartCard title="Effectiveness Review Completion" subtitle="Share of changes completed vs 90% target">
-          <ComplianceGauge value={m.closure} target={90} label="Effectiveness reviews" caption={`${m.active} still open`} />
-        </ChartCard>
-      </div>
-    </div>
-  );
+export default function ChangeControlAnalytics(props: ModuleAnalyticsProps) {
+  // Below the shared board: figures from the built-in quality tools on these records.
+  return <><TicketBoard {...props} config={config} /><QualityToolsWidgets kind="change" /></>;
 }

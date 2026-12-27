@@ -11,7 +11,10 @@ export interface Permission {
 
 export interface PermissionGroup {
   module: string;
-  permissions: Pick<Permission, 'id' | 'key' | 'action' | 'description'>[];
+  permissions: (Pick<Permission, 'id' | 'key' | 'action' | 'description'> & {
+    /** Why a grant has no effect right now (module not licensed, switched off or read-only). */
+    unavailable?: 'not_licensed' | 'disabled' | 'read_only' | null;
+  })[];
 }
 
 export interface Role {

@@ -22,7 +22,8 @@
  * single rejection ends the approval regardless of mode.
  */
 import { Prisma } from '@prisma/client';
-import { BadRequest, Forbidden, NotFound } from '../../../lib/httpError';
+import { BadRequest, Forbidden, NotFound, HttpError } from '../../../lib/httpError';
+import { secondPersonEnforced } from '../../../lib/second-person';
 import { emitAuditEvent } from './audit.emitter';
 import type { ActorContext } from './types';
 
@@ -154,9 +155,12 @@ export const recordDecision = async (tx: Tx, params: RecordDecisionParams) => {
   //   - policy.allowSelfApproval is on, OR
   //   - caller is SUPER_ADMIN, OR
   //   - caller was named directly in approverUsers (explicit grant overrides).
+  // SUPER_ADMIN is exempt only when the second-person rule is switched off
+  // (ENFORCE_SECOND_PERSON=false): an administrator approving their own record
+  // is the case the rule exists for.
   if (
     !instance.policy.allowSelfApproval &&
-    !isSuperAdmin &&
+    !(isSuperAdmin && !secondPersonEnforced()) &&
     !isApproverUser
   ) {
     const ticket = await tx.ticket.findUnique({
@@ -164,7 +168,7 @@ export const recordDecision = async (tx: Tx, params: RecordDecisionParams) => {
       select: { createdById: true },
     });
     if (ticket?.createdById && ticket.createdById === params.userId) {
-      throw Forbidden('You cannot approve your own ticket');
+      throw new HttpError(403, 'You cannot approve your own record. A second person has to do this.', { code: 'SECOND_PERSON_REQUIRED' });
     }
   }
 

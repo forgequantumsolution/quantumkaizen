@@ -11,10 +11,12 @@ import * as check from './check.service';
 import * as msa from './msa.service';
 import * as provider from './provider.service';
 import * as analytics from './analytics.service';
+import { getEffectivePermissionKeys } from '../../middleware/permissions';
 import type {
   AddStandardInput,
   ApplyPackInput,
   AnalyticsQuery,
+  BoardQuery,
   CategoryUpsertInput,
   CreateCheckInput,
   CreateEventInput,
@@ -251,7 +253,7 @@ export const submitOot = async (req: Request, res: Response) => {
   res.json(await oot.submitOotForApproval(id(req), uid(req)));
 };
 export const approveOot = async (req: Request, res: Response) => {
-  res.json(await oot.approveOot(id(req), (req.body as SignatureInput).comments, uid(req)));
+  res.json(await oot.approveOot(id(req), req.body as SignatureInput, uid(req)));
 };
 export const spawnFromOot = async (req: Request, res: Response) => {
   res.status(201).json(await oot.spawnFromOot(id(req), body<SpawnFromOotInput>(req), uid(req)));
@@ -341,6 +343,10 @@ export const ootTrend = async (req: Request, res: Response) => {
 };
 export const overview = async (req: Request, res: Response) => {
   res.json(await analytics.getOverview(q<AnalyticsQuery>(req)));
+};
+export const board = async (req: Request, res: Response) => {
+  const f = q<BoardQuery>(req);
+  res.json(await analytics.getBoard(await getEffectivePermissionKeys(req.user!.userId), { days: f.days ?? 90, year: f.year, siteId: f.site_id, kind: f.kind }));
 };
 export const capabilities = async (req: Request, res: Response) => {
   res.json(await analytics.getCapabilities((req.query.site_id as string) ?? null));

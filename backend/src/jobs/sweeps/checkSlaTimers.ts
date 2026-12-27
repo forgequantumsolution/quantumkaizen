@@ -22,6 +22,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { computeElapsedSec, computePercentageConsumed } from './computeElapsed';
 import { applyEscalations } from './applyEscalations';
+import { emitEvent } from '../../modules/integration/webhook.dispatch';
 
 export interface SweepResult {
   timersInspected: number;
@@ -293,6 +294,7 @@ export const checkBreaches = async (): Promise<{ found: number; errors: SweepRes
   let found = 0;
   for (const c of candidates) {
     try {
+      const before = found;
       await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "SlaTimer" WHERE id = ${c.id} FOR UPDATE`;
         const t = await tx.slaTimer.findUnique({
@@ -323,6 +325,17 @@ export const checkBreaches = async (): Promise<{ found: number; errors: SweepRes
         });
         found += 1;
       });
+      // After the commit: tell subscribed webhook endpoints. Queued here (the sweep may
+      // be a one-off process); emitEvent never throws and does not wait for the delivery.
+      if (found > before) {
+        await emitEvent('ticket.overdue', async () => {
+          const timer = await prisma.slaTimer.findUnique({
+            where: { id: c.id },
+            select: { deadline: true, ticket: { select: { id: true, uniqueId: true, title: true } }, stage: { select: { name: true } } },
+          });
+          return { ticket_id: timer?.ticket.id ?? null, number: timer?.ticket.uniqueId ?? null, title: timer?.ticket.title ?? null, stage: timer?.stage.name ?? null, deadline: timer?.deadline ?? null, sla_timer_id: c.id };
+        });
+      }
     } catch (err) {
       errors.push({
         timerId: c.id,

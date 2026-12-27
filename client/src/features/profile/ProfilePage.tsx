@@ -13,6 +13,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useLocaleStore } from '@/stores/localeStore';
 import { SUPPORTED_LOCALES } from '@/i18n';
 import { useAvailability } from '@/lib/api/availability';
+import MfaCard from './MfaCard';
 
 /**
  * The authenticated user's own profile. Read-only by design: editing identity
@@ -305,6 +306,9 @@ export default function ProfilePage() {
           </Button>
         </div>
       </Card>
+
+      {/* ── Sign-in security (MFA) ── */}
+      <MfaCard />
 
       {/* ── Access ── */}
       <Card noPadding className="overflow-hidden">

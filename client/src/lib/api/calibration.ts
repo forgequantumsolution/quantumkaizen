@@ -1376,6 +1376,100 @@ export const useCalibrationOverview = (days = 90) =>
     queryFn: () => get('/calibration/analytics/overview', { days }),
   });
 
+/**
+ * The module dashboard. One request returns a block per surface; the server
+ * leaves out the blocks the signed-in user may not read and the ones the site's
+ * industry pack does not have, so a widget is drawn only when its data arrived.
+ */
+export interface BoardBucket { /** Week start (YYYY-MM-DD) or month (YYYY-MM), per `granularity`. */ key: string }
+export type BoardGranularity = 'week' | 'month';
+export interface CalibrationBoard {
+  generated_at: string;
+  period_days: number | null;
+  year: number | null;
+  years: number[];
+  site_id: string | null;
+  kind: InstrumentKind | null;
+  sites: { id: string; name: string }[];
+  config: { industry_pack: string; due_soon_window_days: number };
+  instruments?: {
+    total: number;
+    in_service: number;
+    by_status: { status: CalibrationStatus; count: number }[];
+    compliance_rate: number | null;
+    in_date: number;
+    overdue: number;
+    overdue_critical: number;
+    due_7: number;
+    due_30: number;
+    without_plan: number;
+    blocked_for_use: number;
+    overdue_ageing: { bucket: string; count: number }[];
+    forecast: { month: string; count: number }[];
+    by_category: { label: string; count: number }[];
+    by_location: { label: string; count: number }[];
+    by_department: { label: string; count: number }[];
+    by_kind: { label: InstrumentKind; count: number }[];
+    by_criticality: { criticality: Criticality; count: number }[];
+    attention: { id: string; code: string; name: string; criticality: Criticality; status: CalibrationStatus; due_at: string }[];
+  };
+  standards?: { total: number; lapsed: number; expiring_60: number };
+  events?: {
+    scheduled: number;
+    in_progress: number;
+    pending_review: number;
+    pending_approval: number;
+    rejected: number;
+    open_workload: number;
+    unassigned: number;
+    past_schedule: number;
+    completed: number;
+    on_time: { on_time: number; with_schedule: number; pct: number | null };
+    first_pass: { pass: number; judged: number; pct: number | null };
+    by_provider_type: { type: ProviderType; count: number }[];
+    granularity: BoardGranularity;
+    trend: (BoardBucket & { scheduled: number; completed: number; as_found_pass: number; as_found_fail: number })[];
+    open: { id: string; event_no: string; status: EventStatus; scheduled_for: string | null; instrument_code: string | null; instrument_name: string | null }[];
+  };
+  oot?: {
+    open: number;
+    open_unassessed: number;
+    open_over_30_days: number;
+    by_status: { status: OotStatus; count: number }[];
+    opened: number;
+    closed: number;
+    impact_confirmed: number;
+    affected_records: number;
+    awaiting_customer_notification: number;
+    awaiting_product_hold: number;
+    granularity: BoardGranularity;
+    trend: (BoardBucket & { opened: number; closed: number })[];
+    oldest_open: { id: string; status: OotStatus; age_days: number; event_no: string | null; instrument_code: string | null; instrument_name: string | null }[];
+  };
+  checks?: {
+    monitored_instruments: number;
+    due_now: number;
+    performed: number;
+    failed: number;
+    holds_unreferenced: number;
+    granularity: BoardGranularity;
+    trend: (BoardBucket & { pass: number; not_pass: number })[];
+  };
+  providers?: { active: number; accreditation_lapsed: number; accreditation_expiring_60: number };
+  msa?: { total: number; unacceptable: number; awaiting_approval: number };
+}
+
+export interface CalibrationBoardFilter { days: number; /** A calendar year; replaces `days`. */ year?: number; siteId?: string; kind?: InstrumentKind }
+
+export const useCalibrationBoard = (f: CalibrationBoardFilter, enabled = true) =>
+  useQuery<CalibrationBoard>({
+    queryKey: K.analytics('board', [f.year ?? f.days, f.siteId ?? null, f.kind ?? null]),
+    queryFn: () => get('/calibration/analytics/board', { ...(f.year ? { year: f.year } : { days: f.days }), site_id: f.siteId, kind: f.kind }),
+    enabled,
+    refetchInterval: 5 * 60_000,
+    placeholderData: (prev) => prev, // keep the page steady while a filter change loads
+  });
+
 export const useCapabilities = () =>
   useQuery<Capabilities>({ queryKey: K.analytics('capabilities'), queryFn: () => get('/calibration/analytics/capabilities') });
 

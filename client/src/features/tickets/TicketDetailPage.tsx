@@ -25,6 +25,7 @@ import TicketActivityModal from './detail/TicketActivityModal';
 import TicketDetailsModal from './detail/TicketDetailsModal';
 import TicketSidebar from './detail/TicketSidebar';
 import TicketDetailsTab from './detail/TicketDetailsTab';
+import { QualityToolsBanner, QualityToolsPanel, useQualityToolTabs } from '@/features/quality-tools/QualityTools';
 
 const TABS = [
   { id: 'details', label: 'Details' },
@@ -136,9 +137,12 @@ export default function TicketDetailPage() {
   const canReadFindings = !!typeId && hasPermission(findingTypeReadKey(typeId));
   const canManageFindings = !!typeId && hasPermission(findingTypeCreateKey(typeId));
   const showFindings = supportsFindings && canReadFindings;
+  // Built-in investigation / impact / effectiveness tools: extra tabs on
+  // deviation, CAPA and change control records only (none for other types).
+  const qualityTools = useQualityToolTabs(ticket?.id);
   const tabs = useMemo(
-    () => [...TABS, ...(showFindings ? [{ id: 'findings', label: 'Findings' }] : [])],
-    [showFindings],
+    () => [...TABS, ...(showFindings ? [{ id: 'findings', label: 'Findings' }] : []), ...qualityTools.tabs],
+    [showFindings, qualityTools.tabs],
   );
 
   const handleDelete = () => {
@@ -238,6 +242,8 @@ export default function TicketDetailPage() {
           />
         )}
 
+        {qualityTools.has && <QualityToolsBanner ticketId={ticket.id} onOpenTab={setTab} />}
+
         {/* Body: tabbed content + persistent metadata sidebar (CAPA-style). */}
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 items-start">
           <div className="min-w-0">
@@ -246,6 +252,10 @@ export default function TicketDetailPage() {
             </div>
 
             {tab === 'details' && <TicketDetailsTab ticket={ticket} canEdit={canUpdate} />}
+
+            {qualityTools.isToolTab(tab) && (
+              <QualityToolsPanel ticketId={ticket.id} tab={tab} ticketTitle={ticket.title} />
+            )}
 
             {tab === 'findings' && (
               <FindingsTab ticketId={ticket.id} canCreate={canManageFindings} />

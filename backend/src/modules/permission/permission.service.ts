@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import type { ListQuery } from './permission.schema';
+import { moduleSnapshot, permissionAvailability } from '../../lib/modules/state';
 
 export interface PermissionGroup {
   module: string;
@@ -9,6 +10,12 @@ export interface PermissionGroup {
     key: string;
     action: string;
     description: string;
+    /**
+     * Why a grant of this permission has no effect right now, or null when it
+     * works: its module is not licensed, switched off, or read-only (and this
+     * is not a read permission). Grants can still be set up in advance.
+     */
+    unavailable: 'not_licensed' | 'disabled' | 'read_only' | null;
   }[];
 }
 
@@ -39,6 +46,8 @@ export const grouped = async (): Promise<PermissionGroup[]> => {
   const all = await prisma.permission.findMany({
     orderBy: [{ module: 'asc' }, { action: 'asc' }],
   });
+  const snap = await moduleSnapshot();
+  const unavailable = (key: string) => permissionAvailability(key, snap);
   const map = new Map<string, PermissionGroup>();
   for (const p of all) {
     if (!map.has(p.module)) map.set(p.module, { module: p.module, permissions: [] });
@@ -47,6 +56,7 @@ export const grouped = async (): Promise<PermissionGroup[]> => {
       key: p.key,
       action: p.action,
       description: p.description,
+      unavailable: unavailable(p.key),
     });
   }
   return [...map.values()];

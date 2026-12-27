@@ -1,3 +1,4 @@
+import { assertDeletable, assertNotClosed } from '../../lib/record-guard';
 import { Prisma, type CapaStatus, type NonConformanceStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, NotFound, Conflict } from '../../lib/httpError';
@@ -644,9 +645,8 @@ export const updateCapaStatus = async (
 export const deleteCapa = async (id: string) => {
   const c = await prisma.capa.findUnique({ where: { id } });
   if (!c) throw NotFound('CAPA not found');
-  if (c.status !== 'OPEN' && c.status !== 'CANCELLED') {
-    throw BadRequest('Only OPEN or CANCELLED CAPAs can be deleted');
-  }
+  // A cancelled CAPA is a record of a decision and is kept; only one still open (nothing done) can be removed.
+  assertDeletable(c.status, ['OPEN'], 'CAPA');
   await prisma.capa.delete({ where: { id } });
 };
 
@@ -773,5 +773,6 @@ export const updateActionItemStatus = async (id: string, input: UpdateActionItem
 export const deleteActionItem = async (id: string) => {
   const a = await prisma.actionItem.findUnique({ where: { id } });
   if (!a) throw NotFound('Action item not found');
+  assertDeletable(a.status, ['OPEN'], 'action item');
   await prisma.actionItem.delete({ where: { id } });
 };

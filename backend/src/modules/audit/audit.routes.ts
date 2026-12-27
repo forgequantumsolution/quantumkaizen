@@ -170,6 +170,10 @@ router.get(
 // ── Compliance: audit trail + e-signatures ──
 router.get('/audit/trail/:entityType/:entityId', requirePermission('audit_register.read'), validate(TrailParamSchema, 'params'), asyncHandler(complianceCtrl.getTrail));
 router.get('/audit/signatures/:entityType/:entityId', requirePermission('audit_register.read'), validate(TrailParamSchema, 'params'), asyncHandler(complianceCtrl.getSignatures));
-router.post('/audit/signatures', validate(SignSchema), asyncHandler(complianceCtrl.sign));
+// Content binding: has the record changed since each of its signatures? (lib/signature-hash.ts)
+router.get('/audit-trail/signatures/:entityType/:entityId/verify', requirePermission('audit_trail.read'), validate(TrailParamSchema, 'params'), asyncHandler(complianceCtrl.verifySignatures));
+// Signing needs an audit-module write permission, and the schema limits it to
+// this module's own records: it is not a way to sign any record in the system.
+router.post('/audit/signatures', requirePermission('audit_register.update'), validate(SignSchema), asyncHandler(complianceCtrl.sign));
 
 export default router;

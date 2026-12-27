@@ -128,6 +128,8 @@ export type UpdateApprovalPolicyBody = Partial<
 export interface DecideApprovalBody {
   decision: ApprovalDecision;
   comment?: string;
+  /** Electronic signature: password or signature PIN. The comment is then the reason (10+ characters). */
+  credential?: string;
 }
 
 // ─── Query keys ───────────────────────────────────────────────────────────────

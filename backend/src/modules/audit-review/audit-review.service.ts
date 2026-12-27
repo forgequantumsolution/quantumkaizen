@@ -68,7 +68,11 @@ export const create = async (input: z.infer<typeof CreateSchema>, userId?: strin
   if (overlap) throw refuse('PERIOD_ALREADY_REVIEWED', `Part of this period was already reviewed (up to ${overlap.periodEnd.toISOString().slice(0, 10)}).`, 409);
   const signer = await verifySigner(input, userId);
   const eventCount = await prisma.auditTrailEntry.count({ where: { module: input.scope, createdAt: { gte: start, lt: end } } });
-  const r = await prisma.auditTrailReview.create({ data: { scope: input.scope, periodStart: start, periodEnd: end, eventCount, findings: findings || null, outcome: input.outcome, reviewerId: signer.userId, reviewerName: signer.userName } });
-  await commitSignature({ entityType: 'AuditTrailReview', entityId: r.id, meaning: input.outcome === 'NO_ISSUES' ? 'Audit trail reviewed: no issues' : 'Audit trail reviewed: issues raised', reason: input.reason ?? '' }, signer);
+  // The review and its signature are saved together.
+  const r = await prisma.$transaction(async (tx) => {
+    const row = await tx.auditTrailReview.create({ data: { scope: input.scope, periodStart: start, periodEnd: end, eventCount, findings: findings || null, outcome: input.outcome, reviewerId: signer.userId, reviewerName: signer.userName } });
+    await commitSignature({ entityType: 'AuditTrailReview', entityId: row.id, meaning: input.outcome === 'NO_ISSUES' ? 'Audit trail reviewed: no issues' : 'Audit trail reviewed: issues raised', reason: input.reason ?? '' }, signer, { tx });
+    return row;
+  }, { timeout: 20_000 });
   return serialize(r);
 };

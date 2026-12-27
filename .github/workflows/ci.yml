@@ -62,8 +62,13 @@ jobs:
       - name: Install workspaces
         run: npm ci
 
-      - name: Audit (HIGH+; non-blocking)
-        run: npm audit --audit-level=high || true
+      # Critical findings in shipped dependencies fail the build. High findings
+      # are listed but do not fail it yet: the remaining ones need major upgrades
+      # (zod 4, react-router 7), tracked in KNOWN-GAPS.md.
+      - name: Audit shipped dependencies (critical blocks)
+        run: npm audit --omit=dev --audit-level=critical
+      - name: Audit (high, report only)
+        run: npm audit --omit=dev --audit-level=high || true
 
   # ── STAGE 4: SAST ───────────────────────────────────────────────────
   sast:
@@ -113,6 +118,9 @@ jobs:
           --health-interval 10s --health-timeout 5s --health-retries 5
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/quantum_kaizen_test
+      # The integration tests only ever use this variable, and only for a local,
+      # throwaway database (backend/tests/integration/support/db-guard.ts).
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/quantum_kaizen_test
       REDIS_URL: redis://localhost:6379
       JWT_SECRET: ci-test-jwt-secret-32-chars-minimum-length
       JWT_REFRESH_SECRET: ci-refresh-secret-32-chars-minimum-length
@@ -129,9 +137,18 @@ jobs:
       - name: Prisma generate & migrate
         working-directory: backend
         run: npx prisma generate && npx prisma migrate deploy
-      - name: Run server tests
+      - name: Typecheck server
+        working-directory: backend
+        run: npx tsc --noEmit
+      - name: Run server unit tests
         working-directory: backend
         run: npm run test:unit
+      # Real HTTP requests against the app on the Postgres service above
+      # (migrated in the step before). Fails, rather than skips, when
+      # TEST_DATABASE_URL is missing.
+      - name: Run server integration tests
+        working-directory: backend
+        run: npm run test:integration
 
   test-client:
     name: Test Client
@@ -146,9 +163,15 @@ jobs:
           cache-dependency-path: package-lock.json
       - name: Install workspaces
         run: npm ci
+      - name: Typecheck client
+        working-directory: client
+        run: npx tsc --noEmit -p .
+      - name: Lint client
+        working-directory: client
+        run: npm run lint
       - name: Run client tests
         working-directory: client
-        run: npx vitest run --passWithNoTests 2>/dev/null || echo "No tests yet"
+        run: npm test
 
   # ── STAGE 6: BUILD ───────────────────────────────────────────────────
   build:
@@ -170,10 +193,7 @@ jobs:
         working-directory: backend
         run: |
           npx prisma generate
-          # tsc emits dist/ even on type errors (noEmitOnError defaults to false).
-          # Tolerate non-zero exit until the pre-existing type backlog is fixed,
-          # then verify dist/ was actually produced.
-          npm run build || echo "tsc reported type errors (non-blocking)"
+          npm run build
           test -f dist/index.js || (echo "dist/index.js missing — build truly failed" && exit 1)
 
       - name: Build client

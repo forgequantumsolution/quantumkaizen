@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Select, Table, Button } from 'antd';
 import {
@@ -7,6 +7,9 @@ import {
   LayoutDashboard,
   List as ListIcon,
   ClipboardCheck,
+  GitPullRequestArrow,
+  Copy,
+  Settings2,
 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import FilterBar, { FilterField } from '@/components/shared/FilterBar';
@@ -23,11 +26,10 @@ import {
   type DocumentType,
 } from '@/lib/api/dms';
 import DocStatusBadge from './DocStatusBadge';
-import DmsDashboard, {
-  DOC_STATUS_LABELS,
-  type DmsDashboardFilters,
-  type DmsDashboardOptions,
-} from './DmsDashboard';
+import DmsDashboard from './DmsDashboard';
+import ChangeRequestsPanel from './components/ChangeRequestsPanel';
+import ControlledCopiesPanel from './components/ControlledCopiesPanel';
+import DocumentTypesPanel from './components/DocumentTypesPanel';
 
 type Tab = DocumentStatus | 'ALL' | 'REVIEW_DUE';
 const STATUS_TABS: { key: Tab; label: string }[] = [
@@ -43,7 +45,11 @@ const STATUS_TABS: { key: Tab; label: string }[] = [
  *  workflow had its own nav entry. */
 const isDocReview = (name: string) => /^document\s*review$/i.test(name.trim());
 
-type View = 'dashboard' | 'list' | 'approval';
+type View = 'dashboard' | 'list' | 'approval' | 'changes' | 'copies' | 'types';
+const VIEWS: View[] = ['dashboard', 'list', 'approval', 'changes', 'copies', 'types'];
+const TAB_CLASS = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] font-semibold rounded-lg whitespace-nowrap transition-all duration-150';
+const tabClass = (active: boolean) =>
+  cn(TAB_CLASS, active ? 'bg-white text-gold-700 shadow-sm ring-1 ring-gray-200/80' : 'text-gray-500 hover:text-gray-900 hover:bg-white/70');
 
 export default function DocumentListPage() {
   const nav = useNavigate();
@@ -54,16 +60,17 @@ export default function DocumentListPage() {
   // predate this merge should still land somewhere sensible.
   const [params, setParams] = useSearchParams();
   const urlView = params.get('view');
-  const view: View =
-    urlView === 'list' || urlView === 'approval' || urlView === 'dashboard'
-      ? urlView
-      : 'dashboard';
+  const view: View = VIEWS.includes(urlView as View) ? (urlView as View) : 'dashboard';
   const setView = (v: View) => {
     const next = new URLSearchParams(params);
     if (v === 'dashboard') next.delete('view');
     else next.set('view', v);
+    // "show" belongs to the view it was set for (the dashboard's link to overdue copies).
+    next.delete('show');
     setParams(next, { replace: true });
   };
+  // Document types are master data: the tab is for the people who maintain them.
+  const canManageTypes = useHasPermission('document.type.manage');
 
   // Document Approval is the "Document Review" ticket workspace, embedded as a
   // tab rather than living at its own /modules/:id sidebar entry.
@@ -87,21 +94,11 @@ export default function DocumentListPage() {
   // off it counts towards the badge. Search shows in the bar itself.
   const activeFilterCount = (status !== 'ALL' ? 1 : 0) + (type ? 1 : 0);
 
-  // Dashboard filters are owned here so their controls can sit in the header
-  // alongside every other module's, instead of on a row inside the panel.
-  const [dashFilters, setDashFilters] = useState<DmsDashboardFilters>({});
-  const [dashOptions, setDashOptions] = useState<DmsDashboardOptions>({
-    statuses: [],
-    types: [],
-    departments: [],
-  });
-  const dashActiveCount = Object.values(dashFilters).filter(Boolean).length;
-  // Stable identity — DmsDashboard fires this from an effect, so a new function
-  // each render would loop.
-  const handleDashOptions = useCallback(
-    (o: DmsDashboardOptions) => setDashOptions(o),
-    [],
-  );
+  // Dashboard links open the list on one status: /dms?view=list&status=IN_REVIEW.
+  const urlStatus = params.get('status');
+  useEffect(() => {
+    if (STATUS_TABS.some((t) => t.key === urlStatus)) setStatus(urlStatus as Tab);
+  }, [urlStatus]);
 
   const { data, isLoading } = useDocuments({
     status: status === 'ALL' || status === 'REVIEW_DUE' ? undefined : status,
@@ -116,13 +113,13 @@ export default function DocumentListPage() {
     <PageContainer>
       <div className="rounded-xl border border-gray-200/80 bg-white shadow-sm overflow-hidden mb-4 border-l-[3px] border-l-gold-500">
         <div className="px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center justify-between gap-3 flex-wrap min-[1400px]:flex-nowrap">
             {/* Identity + tabs share the top row. */}
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-gold-400 to-gold-600 text-white flex items-center justify-center shadow-sm shrink-0">
                 <FileText size={18} />
               </span>
-              <h1 className="text-[15px] font-bold text-gray-900 tracking-tight truncate leading-none">
+              <h1 className="text-[15px] font-bold text-gray-900 tracking-tight shrink-0 leading-none">
                 Documents
               </h1>
               {/* Code badge, same slot the module hero uses for its workflow
@@ -137,7 +134,7 @@ export default function DocumentListPage() {
                     type="button"
                     onClick={() => setView('dashboard')}
                     className={cn(
-                      'inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-semibold rounded-lg whitespace-nowrap transition-all duration-150',
+                      'inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] font-semibold rounded-lg whitespace-nowrap transition-all duration-150',
                       view === 'dashboard'
                         ? 'bg-white text-gold-700 shadow-sm ring-1 ring-gray-200/80'
                         : 'text-gray-500 hover:text-gray-900 hover:bg-white/70',
@@ -149,7 +146,7 @@ export default function DocumentListPage() {
                     type="button"
                     onClick={() => setView('list')}
                     className={cn(
-                      'inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-semibold rounded-lg whitespace-nowrap transition-all duration-150',
+                      'inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] font-semibold rounded-lg whitespace-nowrap transition-all duration-150',
                       view === 'list'
                         ? 'bg-white text-gold-700 shadow-sm ring-1 ring-gray-200/80'
                         : 'text-gray-500 hover:text-gray-900 hover:bg-white/70',
@@ -162,13 +159,24 @@ export default function DocumentListPage() {
                       type="button"
                       onClick={() => setView('approval')}
                       className={cn(
-                        'inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-semibold rounded-lg whitespace-nowrap transition-all duration-150',
+                        'inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] font-semibold rounded-lg whitespace-nowrap transition-all duration-150',
                         view === 'approval'
                           ? 'bg-white text-gold-700 shadow-sm ring-1 ring-gray-200/80'
                           : 'text-gray-500 hover:text-gray-900 hover:bg-white/70',
                       )}
                     >
-                      <ClipboardCheck size={14} /> Document Approval
+                      <ClipboardCheck size={14} /> Approvals
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setView('changes')} className={tabClass(view === 'changes')}>
+                    <GitPullRequestArrow size={14} /> Change requests
+                  </button>
+                  <button type="button" onClick={() => setView('copies')} className={tabClass(view === 'copies')}>
+                    <Copy size={14} /> Controlled copies
+                  </button>
+                  {canManageTypes && (
+                    <button type="button" onClick={() => setView('types')} className={tabClass(view === 'types')}>
+                      <Settings2 size={14} /> Document types
                     </button>
                   )}
                 </nav>
@@ -177,7 +185,7 @@ export default function DocumentListPage() {
 
             {/* Actions — same position and order as the generic module hero
                 (ModulePage): search, Filter, then the create button. */}
-            <div className="flex items-center gap-2 flex-wrap justify-end">
+            <div className="flex items-center gap-2 flex-wrap justify-end min-[1400px]:flex-nowrap min-[1400px]:shrink-0">
               {view === 'list' && (
                 <FilterBar
                   inline
@@ -214,52 +222,10 @@ export default function DocumentListPage() {
                   </FilterField>
                 </FilterBar>
               )}
+              {/* The dashboard places its own filters here through <HeaderActions>,
+                  which looks this element up by the id ModuleHeader uses. */}
               {view === 'dashboard' && (
-                <FilterBar
-                  inline
-                  title="Filter dashboard"
-                  activeCount={dashActiveCount}
-                  onClear={() => setDashFilters({})}
-                >
-                  <FilterField label="Status">
-                    <Select
-                      value={dashFilters.status}
-                      onChange={(v?: DocumentStatus) =>
-                        setDashFilters((f) => ({ ...f, status: v }))
-                      }
-                      allowClear
-                      placeholder="Any status"
-                      style={{ width: '100%' }}
-                      options={dashOptions.statuses.map((s) => ({
-                        value: s,
-                        label: DOC_STATUS_LABELS[s] ?? s,
-                      }))}
-                    />
-                  </FilterField>
-                  <FilterField label="Type">
-                    <Select
-                      value={dashFilters.type}
-                      onChange={(v?: DocumentType) => setDashFilters((f) => ({ ...f, type: v }))}
-                      allowClear
-                      placeholder="Any type"
-                      style={{ width: '100%' }}
-                      options={dashOptions.types.map((t) => ({
-                        value: t,
-                        label: DOC_TYPE_LABELS[t] ?? t,
-                      }))}
-                    />
-                  </FilterField>
-                  <FilterField label="Department">
-                    <Select
-                      value={dashFilters.department}
-                      onChange={(v?: string) => setDashFilters((f) => ({ ...f, department: v }))}
-                      allowClear
-                      placeholder="Any department"
-                      style={{ width: '100%' }}
-                      options={dashOptions.departments.map((d) => ({ value: d, label: d }))}
-                    />
-                  </FilterField>
-                </FilterBar>
+                <div id="module-header-actions" className="flex flex-wrap items-center justify-end gap-2 empty:hidden print:hidden min-[1400px]:flex-nowrap" />
               )}
               {/* Creating a document belongs to the library, not to the
                   read-only dashboard or the approval queue. */}
@@ -274,7 +240,7 @@ export default function DocumentListPage() {
       </div>
 
       {view === 'dashboard' && (
-        <DmsDashboard filters={dashFilters} onOptionsChange={handleDashOptions} />
+        <DmsDashboard />
       )}
 
       {/* `embedded` suppresses ModulePage's own hero header — this page already
@@ -286,6 +252,12 @@ export default function DocumentListPage() {
       {view === 'list' && (
         <DocumentListBody rows={rows} isLoading={isLoading} nav={nav} />
       )}
+
+      {view === 'changes' && <ChangeRequestsPanel />}
+      {view === 'copies' && (
+        <ControlledCopiesPanel key={params.get('show') ?? 'all'} initialView={params.get('show') === 'overdue' ? 'overdue' : undefined} />
+      )}
+      {view === 'types' && canManageTypes && <DocumentTypesPanel />}
     </PageContainer>
   );
 }

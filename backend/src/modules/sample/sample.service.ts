@@ -5,7 +5,7 @@
  */
 import { Prisma, type CustodyAction, type SampleStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
-import { BadRequest, NotFound } from '../../lib/httpError';
+import { BadRequest, HttpError, NotFound } from '../../lib/httpError';
 import { writeTrail } from '../audit/compliance.service';
 import { nextNumber, refuse } from '../../lib/lims-kit';
 import { markBatchUnderTest, resolveBatchForSample } from '../batch/batch.service';
@@ -316,9 +316,18 @@ const ALLOWED: Record<SampleStatus, SampleStatus[]> = {
   CANCELLED: [],
 };
 
+/** States that only the signed disposition may set. */
+export const SIGNED_DISPOSITIONS: SampleStatus[] = ['RELEASED', 'REJECTED'];
+
 export const transitionSample = async (id: string, input: TransitionSampleInput, userId?: string) => {
   const e = await getRow(id);
   if (!ALLOWED[e.status].includes(input.status)) throw BadRequest(`Cannot move from ${e.status} to ${input.status}`);
+  // Release and rejection are the signed disposition (POST /api/testing/samples/:id/dispose):
+  // it checks the tests, the investigations and the signer. This plain status
+  // change used to reach the same states with none of that.
+  if (SIGNED_DISPOSITIONS.includes(input.status)) {
+    throw new HttpError(409, `A sample is ${input.status === 'RELEASED' ? 'released' : 'rejected'} with the signed disposition step on its Tests tab, not by a status change.`, { code: 'SIGNED_DISPOSITION_REQUIRED' });
+  }
   await prisma.sample.update({ where: { id }, data: { status: input.status } });
   await writeTrail({ entityType: 'Sample', entityId: id, action: 'TRANSITION', field: 'status', oldValue: e.status, newValue: input.status, reason: input.remarks ?? undefined }, userId);
   return getSample(id);

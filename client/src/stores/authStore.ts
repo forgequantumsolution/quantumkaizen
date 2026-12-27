@@ -26,12 +26,34 @@ interface AuthUser {
   permissions: string[];
 }
 
+export interface MfaChallenge {
+  mfaRequired: true;
+  challengeToken: string;
+  expiresInSeconds: number;
+}
+
+/** Set at sign-in when the organisation requires MFA and this account has none yet. Read by the login page. */
+export const MFA_SETUP_FLAG = 'qk_mfa_setup_required';
+
 interface AuthState {
   user: AuthUser | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string, tenantCode?: string) => Promise<void>;
+  /**
+   * Signs in. Resolves with nothing when the session is open. For a user who
+   * enrolled MFA it resolves with a challenge instead: no session yet — pass it
+   * with a code to `completeMfaLogin`.
+   */
+  login: (email: string, password: string, tenantCode?: string) => Promise<MfaChallenge | void>;
+  /** Second step of sign-in: the challenge from `login` plus an authenticator or recovery code. */
+  completeMfaLogin: (challengeToken: string, code: string) => Promise<void>;
+  /**
+   * Last step of single sign-on: swaps the one-time code the server put in the
+   * address for a session. Resolves like `login` — with an MFA challenge (plus
+   * the account's e-mail) when the user enrolled the application's own MFA.
+   */
+  completeSsoLogin: (code: string) => Promise<(MfaChallenge & { email?: string }) | void>;
   logout: () => void;
   setUser: (user: AuthUser) => void;
   /** Re-fetch the current user from /auth/me and refresh permissions in place.
@@ -90,8 +112,13 @@ export const useAuthStore = create<AuthState>()(
           const response = await api.post('/auth/login', { email, password, tenantCode });
           // Backend returns the body as { user, token } (see backend/src/modules/auth/auth.controller.ts).
           // role/department arrive as objects — map them to the flat AuthUser shape.
+          if (response.data?.mfaRequired) {
+            set({ isLoading: false });
+            return response.data as MfaChallenge;
+          }
           const { user: backendUser, token } = response.data;
           const user = mapBackendUser(backendUser);
+          if (response.data.mfaEnrollmentRequired) sessionStorage.setItem(MFA_SETUP_FLAG, '1');
 
           localStorage.setItem('qk_token', token);
           localStorage.setItem('qk_user', JSON.stringify(user));
@@ -102,7 +129,51 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
+      completeMfaLogin: async (challengeToken, code) => {
+        set({ isLoading: true });
+        try {
+          const response = await api.post('/auth/mfa/verify', { challengeToken, code });
+          const { user: backendUser, token } = response.data;
+          const user = mapBackendUser(backendUser);
+          localStorage.setItem('qk_token', token);
+          localStorage.setItem('qk_user', JSON.stringify(user));
+          set({ user, token, isAuthenticated: true, isLoading: false });
+        } catch (error) {
+          set({ isLoading: false });
+          throw error;
+        }
+      },
+
+      completeSsoLogin: async (code) => {
+        set({ isLoading: true });
+        try {
+          const response = await api.post('/auth/sso/exchange', { code });
+          if (response.data?.mfaRequired) {
+            set({ isLoading: false });
+            return response.data as MfaChallenge & { email?: string };
+          }
+          const { user: backendUser, token } = response.data;
+          const user = mapBackendUser(backendUser);
+          if (response.data.mfaEnrollmentRequired) sessionStorage.setItem(MFA_SETUP_FLAG, '1');
+          localStorage.setItem('qk_token', token);
+          localStorage.setItem('qk_user', JSON.stringify(user));
+          set({ user, token, isAuthenticated: true, isLoading: false });
+        } catch (error) {
+          set({ isLoading: false });
+          throw error;
+        }
+      },
+
       logout: () => {
+        // Server-side sign-out: the session is ended for every copy of the
+        // token, not just removed from this browser. Best effort — the local
+        // sign-out below happens whatever the server answers.
+        const token = get().token;
+        if (token) {
+          try {
+            void Promise.resolve(api.post('/auth/logout', {}, { headers: { Authorization: `Bearer ${token}` } })).catch(() => undefined);
+          } catch { /* signing out locally is enough */ }
+        }
         localStorage.removeItem('qk_token');
         localStorage.removeItem('qk_user');
         set({ user: null, token: null, isAuthenticated: false });

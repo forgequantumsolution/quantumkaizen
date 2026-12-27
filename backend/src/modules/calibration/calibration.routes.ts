@@ -17,6 +17,7 @@ import {
   AnalyticsQuerySchema,
   AssignEventSchema,
   ApplyPackSchema,
+  BoardQuerySchema,
   CategoryUpsertSchema,
   CreateCheckSchema,
   CreateEventSchema,
@@ -182,6 +183,7 @@ router.delete('/providers/:id', P.providerDelete, idParam, asyncHandler(ctrl.del
 
 // ── Analytics ──
 router.get('/analytics/overview', P.analytics, validate(AnalyticsQuerySchema, 'query'), asyncHandler(ctrl.overview));
+router.get('/analytics/board', P.analytics, validate(BoardQuerySchema, 'query'), asyncHandler(ctrl.board));
 router.get('/analytics/summary', P.analytics, validate(AnalyticsQuerySchema, 'query'), asyncHandler(ctrl.summary));
 router.get('/analytics/schedule', P.analytics, validate(AnalyticsQuerySchema, 'query'), asyncHandler(ctrl.schedule));
 router.get('/analytics/by-category', P.analytics, validate(AnalyticsQuerySchema, 'query'), asyncHandler(ctrl.byCategory));

@@ -1,10 +1,14 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import morgan from 'morgan';
 import { env } from './config/env';
 import { errorHandler, notFoundHandler } from './middleware/error';
 import { auditContext } from './middleware/audit-context';
+import { requestId, requestLogger } from './middleware/request-logger';
+import { apiLimiter } from './middleware/rate-limit';
+import { metricsMiddleware } from './lib/metrics';
+import healthRoutes from './modules/health/health.routes';
+import clientErrorRoutes from './modules/client-error/client-error.routes';
 import authRoutes from './modules/auth/auth.routes';
 import userRoutes from './modules/user/user.routes';
 import departmentRoutes from './modules/department/department.routes';
@@ -46,16 +50,25 @@ import equipmentLogRouter from './modules/equipment-log/equipment-log.routes';
 import auditReviewRouter from './modules/audit-review/audit-review.routes';
 import limsReportRouter from './modules/lims-report/lims-report.routes';
 import erpRouter from './modules/integration/erp.routes';
+import webhookRouter from './modules/integration/webhook.routes';
+import instrumentImportRouter from './modules/integration/instrument-import.routes';
 import limsFileRouter from './modules/lims-file/lims-file.routes';
 import navCountsRoutes from './modules/nav-counts/nav-counts.routes';
 import navGroupRoutes from './modules/nav-group/nav-group.routes';
 import dashboardRoutes from './modules/dashboard/dashboard.routes';
+import { moduleRouter, licenseRouter } from './modules/module-admin/module-admin.routes';
+import { moduleGate } from './middleware/moduleGate';
 import searchRoutes from './modules/search/search.routes';
 import accessRoutes from './modules/access/access.routes';
 import riskRoutes from './modules/risk/risk.routes';
 import riskAnalyticsRoutes from './modules/risk/risk-analytics.routes';
 import riskAssessmentRoutes from './modules/risk/risk-assessment.routes';
 import riskControlRoutes from './modules/risk/risk-control.routes';
+import complaintRoutes from './modules/complaint/complaint.routes';
+import recallRoutes from './modules/recall/recall.routes';
+import supplierQualityRoutes from './modules/supplier-quality/supplier-quality.routes';
+import inspectionRoutes from './modules/inspection/inspection.routes';
+import qualityToolsRoutes from './modules/quality-tools/quality-tools.routes';
 import {
   workflowScopedPolicyRouter as approvalWorkflowScopedRouter,
   policyRouter as approvalPolicyRouter,
@@ -89,7 +102,17 @@ export const buildApp = () => {
   // Required for a truthful client IP in the audit trail when running behind
   // the Render/Netlify/nginx proxies — without it every entry records the
   // proxy's address.
-  app.set('trust proxy', true);
+  // TRUST_PROXY: 'true' (default, every hop trusted), 'false', or the number of
+  // proxies in front of the API. Rate limiting counts by client address, so in
+  // production this should be the real hop count, not 'true'.
+  const trustProxy = env.TRUST_PROXY.trim().toLowerCase();
+  app.set('trust proxy', trustProxy === 'true' ? true : trustProxy === 'false' ? false : /^\d+$/.test(trustProxy) ? Number(trustProxy) : env.TRUST_PROXY);
+
+  // Request id, timing and the request log come first so that every request is
+  // counted and logged, including ones refused further down.
+  app.use(requestId);
+  app.use(metricsMiddleware);
+  app.use(requestLogger());
 
   app.use(helmet());
   // Support a comma-separated list of allowed origins. A bare '*' reflects any
@@ -104,14 +127,25 @@ export const buildApp = () => {
       credentials: true,
     })
   );
+  // Error reports from the web application. Ahead of the general JSON parser:
+  // this route reads its own body, capped at 8 KB, behind its own rate limit.
+  app.use('/api/client-errors', clientErrorRoutes);
   app.use(express.json({ limit: '15mb' })); // raised for DMS inline document uploads
   app.use(express.urlencoded({ extended: true }));
-  if (env.NODE_ENV !== 'test') app.use(morgan('dev'));
 
   // Opens the audit context for every request — mounted before the routers so
   // unauthenticated traffic (failed logins above all) still carries an IP,
   // user agent and correlation id. requireAuth stamps identity on afterwards.
   app.use(auditContext);
+  // Liveness, readiness and metrics: outside /api and outside the rate limiter.
+  app.use(healthRoutes);
+  // General rate limit for the whole API (RATE_LIMIT_* in config/env.ts). The
+  // sign-in endpoints carry a stricter one of their own (auth.routes.ts).
+  app.use('/api', apiLimiter);
+  // Module licensing and toggles: refuses the API of a module that is not
+  // available. Ahead of every module's routes; which paths belong to which
+  // module is in lib/modules/registry.ts.
+  app.use('/api', moduleGate);
 
   app.get(
     '/health',
@@ -125,6 +159,8 @@ export const buildApp = () => {
   app.use('/api/public/lms', lmsPublicRoutes);
   app.use('/api/public/calibration', calibrationPublicRouter); // Calibration — public label QR verify (no auth)
   app.use('/api/integrations/erp', erpRouter); // ERP interface — its own API key, no user session; must precede the '/api' catch-all
+  app.use('/api/integrations/webhooks', webhookRouter); // outbound webhooks — endpoints and delivery log (admin)
+  app.use('/api/integrations/instrument-import', instrumentImportRouter); // LIMS — results from an instrument file
   app.use('/api/auth', authRoutes);
   app.use('/api/users', userRoutes);
   app.use('/api/departments', departmentRoutes);
@@ -172,8 +208,15 @@ export const buildApp = () => {
   app.use('/api/risk', riskAssessmentRoutes); // /assessments
   app.use('/api/risk', riskControlRoutes);    // /controls, /hazard-library, /control-library
   app.use('/api/risk', riskRoutes);           // /frameworks, /categories, /registers, /risks, /heatmap, /summary
+  app.use('/api/complaints', complaintRoutes); // Market complaints: intake, investigation, reportability, closure, trending
+  app.use('/api/recalls', recallRoutes);       // Product recall and mock recall: batches, distribution, reconciliation
+  app.use('/api/supplier-quality', supplierQualityRoutes); // Supplier qualification: ASL, certificates, SCARs, scorecards
+  app.use('/api/inspections', inspectionRoutes); // Regulatory inspections: request log, observations, response, commitments, readiness
+  app.use('/api/quality-tools', qualityToolsRoutes); // Investigation, impact and effectiveness tools on CAPA / change / deviation tickets
   app.use('/api/nav-counts', navCountsRoutes); // sidebar notification badges (FQS-QK-UIUX-003 §4)
   app.use('/api/nav-groups', navGroupRoutes); // sidebar accordion grouping (docs/sidebar-module-grouping-plan.md)
+  app.use('/api/modules', moduleRouter); // module availability and the on/off switches
+  app.use('/api/license', licenseRouter); // product licence
   app.use('/api/dashboard', dashboardRoutes); // Quality Command Center — role-aware, org-scoped overview
   app.use('/api/search', searchRoutes); // global cross-module search (FQS-QK-UIUX-003 §4)
 

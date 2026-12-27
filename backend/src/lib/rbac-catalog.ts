@@ -35,6 +35,8 @@ export const PERMISSIONS: PermissionDef[] = [
   // it to render their own sidebar (same reasoning as /workflow-lookups/types).
   { key: 'nav.groups.read',   module: 'ORG',        action: 'READ',   description: 'View sidebar navigation groups' },
   { key: 'nav.groups.manage', module: 'ORG',        action: 'MANAGE', description: 'Configure sidebar navigation groups' },
+  { key: 'module.manage',     module: 'ORG',        action: 'MANAGE', description: 'Switch licensed modules on or off' },
+  { key: 'license.manage',    module: 'ORG',        action: 'MANAGE', description: 'View and install the product licence' },
   // Site / Facility master data (Configuration → Facilities). CRUD gates the
   // admin management surface; the list stays readable via `org.read` too so
   // operational pickers (ticket site selector, LMS targeting) keep working.
@@ -153,6 +155,15 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'document.issue',  module: 'DMS', action: 'ISSUE',  description: 'Make a document effective / retire it' },
   { key: 'document.approve',module: 'DMS', action: 'APPROVE',description: 'Approve documents for issue (Phase 2)' },
   { key: 'document.delete', module: 'DMS', action: 'DELETE', description: 'Delete DRAFT documents' },
+  // Document control (docs/PHARMA-feature-completion-plan.md, item 1).
+  { key: 'document.print',        module: 'DMS', action: 'PRINT',   description: 'Print or download a stamped copy of a document (each one is recorded)' },
+  { key: 'document.copy.request', module: 'DMS', action: 'CREATE',  description: 'Request a controlled copy of a document' },
+  { key: 'document.copy.approve', module: 'DMS', action: 'APPROVE', description: 'Approve or reject controlled-copy requests' },
+  { key: 'document.copy.issue',   module: 'DMS', action: 'ISSUE',   description: 'Issue, recall, retrieve and record destruction of controlled copies' },
+  { key: 'document.dcr.create',   module: 'DMS', action: 'CREATE',  description: 'Raise, edit, submit and cancel document change requests' },
+  { key: 'document.dcr.approve',  module: 'DMS', action: 'APPROVE', description: 'Approve or reject document change requests (e-signature)' },
+  { key: 'document.distribute',   module: 'DMS', action: 'MANAGE',  description: 'Manage a document\'s distribution list and control settings' },
+  { key: 'document.type.manage',  module: 'DMS', action: 'MANAGE',  description: 'Manage document types (numbering, review period, approvers, templates)' },
   // ── LIMS — Lab Registry ──────────────────────────────
   { key: 'lab.read',   module: 'LIMS', action: 'READ',   description: 'View laboratories' },
   { key: 'lab.create', module: 'LIMS', action: 'CREATE', description: 'Register laboratories' },
@@ -286,6 +297,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'lab_column.read', module: 'LIMS', action: 'READ', description: 'View chromatography columns' },
   { key: 'lab_column.create', module: 'LIMS', action: 'CREATE', description: 'Register columns' },
   { key: 'lab_column.update', module: 'LIMS', action: 'UPDATE', description: 'Quarantine / retire columns (e-sign)' },
+  { key: 'lab_column.use', module: 'LIMS', action: 'WRITE', description: 'Record column runs and the reagents, standards and solutions used in a test run' },
+  { key: 'lab_column.override_dedication', module: 'LIMS', action: 'APPROVE', description: 'Allow a dedicated column to be used for another product, method or test (with justification, when the settings permit it)' },
+  { key: 'lab_column.configure', module: 'LIMS', action: 'MANAGE', description: 'Change column register settings (life limits, dedication rule, trend rule, method limits)' },
   { key: 'analyst_auth.read', module: 'LIMS', action: 'READ', description: 'View analyst authorisations' },
   { key: 'analyst_auth.manage', module: 'LIMS', action: 'APPROVE', description: 'Grant / revoke analyst authorisation per method (e-sign)' },
   // ── Phase 3.5 — Stage form bindings ──────────────────
@@ -394,6 +408,12 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'lms_session.write',     module: 'LMS', action: 'WRITE',   description: 'Schedule sessions and mark attendance' },
   { key: 'lms_report.read',       module: 'LMS', action: 'READ',    description: 'View LMS compliance dashboards & exports' },
   { key: 'lms_my.read',           module: 'LMS', action: 'READ',    description: 'Access "My Learning" (assigned courses, catalog, certificates)' },
+  // On-the-job training / task qualification (modules/lms/ojt.*)
+  { key: 'lms_ojt.read',          module: 'LMS', action: 'READ',    description: 'See own task qualifications, start them and acknowledge observations; view the task catalogue' },
+  { key: 'lms_ojt.write',         module: 'LMS', action: 'WRITE',   description: 'Maintain the on-the-job task catalogue and requirements; assign tasks to people' },
+  { key: 'lms_ojt.train',         module: 'LMS', action: 'UPDATE',  description: 'Record and sign observations as a trainer (must also be eligible for the task)' },
+  { key: 'lms_ojt.assess',        module: 'LMS', action: 'APPROVE', description: 'Assess, grant (e-sign) and withdraw task qualifications' },
+  { key: 'lms_ojt.report',        module: 'LMS', action: 'READ',    description: 'View all qualification records, the on-the-job training matrix and board; export' },
   // ── Calibration & Measuring Equipment (independent module) ─────────────
   { key: 'calibration_instrument.read',   module: 'CALIBRATION', action: 'READ',    description: 'View the instrument registry' },
   { key: 'calibration_instrument.create', module: 'CALIBRATION', action: 'CREATE',  description: 'Register instruments' },
@@ -428,4 +448,55 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'calibration_config.read',       module: 'CALIBRATION', action: 'READ',    description: 'View calibration configuration, categories and industry packs' },
   { key: 'calibration_config.update',     module: 'CALIBRATION', action: 'UPDATE',  description: 'Edit calibration configuration; apply an industry pack' },
   { key: 'calibration_analytics.read',    module: 'CALIBRATION', action: 'READ',    description: 'View the calibration dashboard and reports' },
+  // ── Integrations (docs/integrations/*.md) ──────────────────────────────
+  // Importing also needs result.read (preview) and result.enter (commit): an
+  // integration key never replaces the right to enter results.
+  { key: 'instrument_import.read',   module: 'INTEGRATION', action: 'READ',   description: 'Open "Import results": check an instrument file against samples and view past imports' },
+  { key: 'instrument_import.commit', module: 'INTEGRATION', action: 'CREATE', description: 'Import results from an instrument file into sample tests (e-sign)' },
+  { key: 'webhook.read',             module: 'INTEGRATION', action: 'READ',   description: 'View webhook endpoints and their delivery log' },
+  { key: 'webhook.manage',           module: 'INTEGRATION', action: 'MANAGE', description: 'Add, change, disable and test webhook endpoints' },
+  // ── Supplier qualification (module `supplier`) ─────────────────────────
+  // Separate from the `supplier.*` keys above, which open the LIMS supplier
+  // master screen and keep doing so.
+  { key: 'supplier_quality.read',       module: 'SUPPLIER_QUALITY', action: 'READ',    description: 'View supplier qualification: suppliers, approved supplier list, certificates, corrective action requests and scorecards' },
+  { key: 'supplier_quality.create',     module: 'SUPPLIER_QUALITY', action: 'CREATE',  description: 'Add suppliers, list a supplier for a material and site, and start a qualification' },
+  { key: 'supplier_quality.update',     module: 'SUPPLIER_QUALITY', action: 'UPDATE',  description: 'Edit supplier profiles, sites, contacts, materials, certificates, agreements, qualification steps, linked audits and scorecards' },
+  { key: 'supplier_quality.approve',    module: 'SUPPLIER_QUALITY', action: 'APPROVE', description: 'Decide a supplier qualification and change a status on the approved supplier list (e-sign)' },
+  { key: 'supplier_quality.scar',       module: 'SUPPLIER_QUALITY', action: 'WRITE',   description: 'Raise supplier corrective action requests, record the response and review it' },
+  { key: 'supplier_quality.scar_close', module: 'SUPPLIER_QUALITY', action: 'APPROVE', description: 'Verify and close a supplier corrective action request (e-sign)' },
+  { key: 'supplier_quality.config',     module: 'SUPPLIER_QUALITY', action: 'UPDATE',  description: 'Change supplier qualification settings: requalification periods, scorecard weights, certificate notice days (e-sign)' },
+  // ── Market complaints (module `complaint`) ─────────────────────────────
+  { key: 'complaint.read',           module: 'COMPLAINT', action: 'READ',    description: 'View market complaints' },
+  { key: 'complaint.create',         module: 'COMPLAINT', action: 'CREATE',  description: 'Record a new market complaint' },
+  { key: 'complaint.update',         module: 'COMPLAINT', action: 'UPDATE',  description: 'Edit intake details, classify, assign the owner, record the acknowledgement and the response, link records, attach files' },
+  { key: 'complaint.investigate',    module: 'COMPLAINT', action: 'WRITE',   description: 'Investigate a complaint: batch record review, retained sample check, root cause, impact and the reportability decision' },
+  { key: 'complaint.close',          module: 'COMPLAINT', action: 'APPROVE', description: 'Close or cancel a market complaint (e-sign)' },
+  { key: 'complaint.reopen',         module: 'COMPLAINT', action: 'APPROVE', description: 'Reopen a closed market complaint (e-sign)' },
+  { key: 'complaint.export',         module: 'COMPLAINT', action: 'EXPORT',  description: 'Export the complaint list' },
+  { key: 'complaint_analytics.read', module: 'COMPLAINT', action: 'READ',    description: 'View the complaints board and trends' },
+  // ── Product recall (module `recall`) ───────────────────────────────────
+  { key: 'recall.read',           module: 'RECALL', action: 'READ',    description: 'View recalls and mock recalls' },
+  { key: 'recall.create',         module: 'RECALL', action: 'CREATE',  description: 'Start a recall or a mock recall' },
+  { key: 'recall.update',         module: 'RECALL', action: 'UPDATE',  description: 'Edit a recall: batches, distribution list, notifications, returns, authority notifications, effectiveness checks, links and files' },
+  { key: 'recall.decide',         module: 'RECALL', action: 'APPROVE', description: 'Sign the recall decision, or decide that no recall is needed (e-sign)' },
+  { key: 'recall.close',          module: 'RECALL', action: 'APPROVE', description: 'Close or reopen a recall (e-sign)' },
+  { key: 'recall.export',         module: 'RECALL', action: 'EXPORT',  description: 'Export the recall list' },
+  { key: 'recall_analytics.read', module: 'RECALL', action: 'READ',    description: 'View the recall board' },
+  // ── Quality tools on CAPA / change control / deviation records ─────────
+  // Reading and editing the tools follow the record's own read / update keys.
+  { key: 'quality_tools.sign',     module: 'QUALITY_TOOLS', action: 'APPROVE', description: 'Sign an investigation, a change impact assessment, a post-implementation review or a CAPA effectiveness check, and reopen a signed one (e-sign)' },
+  { key: 'quality_tools.override', module: 'QUALITY_TOOLS', action: 'APPROVE', description: 'Override the computed classification of a deviation or a change, with a reason' },
+  // ── Regulatory inspection management (module `inspection`) ─────────────
+  // Prefix `reg_inspection`, not `inspection`: the older `inspection.read` and
+  // `inspection.write` keys above may already be granted to roles and must not
+  // open this module by accident.
+  { key: 'reg_inspection.read',           module: 'REG_INSPECTION', action: 'READ',    description: 'View regulatory inspections, their request log, observations, responses, commitments and readiness' },
+  { key: 'reg_inspection.create',         module: 'REG_INSPECTION', action: 'CREATE',  description: 'Record a new inspection' },
+  { key: 'reg_inspection.update',         module: 'REG_INSPECTION', action: 'UPDATE',  description: 'Edit an inspection: details, team, observations, outcome, readiness checklist and files; start it and record the close-out' },
+  { key: 'reg_inspection.request',        module: 'REG_INSPECTION', action: 'WRITE',   description: 'Run the request log during an inspection: log, assign, review, provide and decline requests' },
+  { key: 'reg_inspection.respond',        module: 'REG_INSPECTION', action: 'WRITE',   description: 'Write the response to observations, manage commitments and record the submission of the response' },
+  { key: 'reg_inspection.approve',        module: 'REG_INSPECTION', action: 'APPROVE', description: 'Approve the response package to an authority (e-sign)' },
+  { key: 'reg_inspection.close',          module: 'REG_INSPECTION', action: 'APPROVE', description: 'Close, cancel or reopen an inspection (e-sign)' },
+  { key: 'reg_inspection.export',         module: 'REG_INSPECTION', action: 'EXPORT',  description: 'Export the inspection list and the commitment tracker' },
+  { key: 'reg_inspection_analytics.read', module: 'REG_INSPECTION', action: 'READ',    description: 'View the inspections board' },
 ];

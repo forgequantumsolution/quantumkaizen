@@ -16,6 +16,9 @@ import { Prisma, type RiskControlStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, Conflict, NotFound } from '../../lib/httpError';
 import { recordSignature, writeTrail } from '../audit/compliance.service';
+import { commitSignature } from '../../lib/lims-kit';
+import { checkSigningCredential } from '../../lib/esign';
+import { assertSecondPerson } from '../../lib/second-person';
 import { createCapa } from '../audit/capa.service';
 import { onRiskChanged } from './risk-profile.service';
 import { assertTrainingComplete, assignTrainingForControl } from './risk-control-effect.service';
@@ -668,10 +671,13 @@ export const acceptRisk = async (riskId: string, body: AcceptRisk, userId?: stri
       residualLevelId: true,
       siteId: true,
       categoryId: true,
+      createdById: true,
     },
   });
   if (!risk) throw NotFound('Risk not found');
   if (risk.status === 'CLOSED') throw BadRequest('A closed risk cannot be accepted');
+  // Second person: residual risk is not accepted by the person who raised the risk.
+  assertSecondPerson(userId, [risk.createdById], 'accept this risk', 'raised it');
   if (risk.residualScore === null || !risk.residualLevelId) {
     throw BadRequest('A residual score is required before residual risk can be accepted');
   }
@@ -705,19 +711,15 @@ export const acceptRisk = async (riskId: string, body: AcceptRisk, userId?: stri
     );
   }
 
-  // Re-authenticates the signer and writes the ESignature + SIGN trail entry.
-  const signature = await recordSignature(
-    {
-      entity_type: 'Risk',
-      entity_id: riskId,
-      meaning: body.meaning ?? `Accept residual risk ${risk.riskNumber} (${level.code})`,
-      credential: body.credential,
-    },
-    userId,
-  );
+  // Re-authenticates the signer (a wrong credential is audited and counts
+  // toward the lockout — lib/esign.ts). Nothing is written yet.
+  const meaning = body.meaning ?? `Accept residual risk ${risk.riskNumber} (${level.code})`;
+  const signer = await checkSigningCredential(userId, body.credential, { entityType: 'Risk', entityId: riskId, meaning });
 
+  // The acceptance record, the status and the signature are saved together;
+  // the signature carries the hash of the risk as accepted.
   const now = new Date();
-  const record = await prisma.$transaction(async (tx) => {
+  const { record, signature } = await prisma.$transaction(async (tx) => {
     const created = await tx.riskAcceptanceRecord.create({
       data: {
         riskId,
@@ -727,15 +729,16 @@ export const acceptRisk = async (riskId: string, body: AcceptRisk, userId?: stri
         benefitRiskRationale: body.benefitRiskRationale ?? null,
         acceptedById: userId ?? null,
         acceptedAt: now,
-        eSignatureId: signature.id,
       },
     });
     await tx.risk.update({
       where: { id: riskId },
       data: { status: 'ACCEPTED', acceptedAt: now },
     });
-    return created;
-  });
+    const signatureId = await commitSignature({ entityType: 'Risk', entityId: riskId, meaning, reason: body.justification }, signer, { tx });
+    const linked = await tx.riskAcceptanceRecord.update({ where: { id: created.id }, data: { eSignatureId: signatureId } });
+    return { record: linked, signature: { id: signatureId, meaning, user_name: signer.userName, signed_at: now } };
+  }, { timeout: 20_000 });
 
   await writeTrail(
     {

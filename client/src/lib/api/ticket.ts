@@ -132,6 +132,8 @@ export interface AllowedAction {
   isPrimary: boolean;
   canPerform: boolean;
   canPerformReason?: string;
+  /** An approval-type action: the server needs the password and a reason of 10+ characters. */
+  requiresSignature?: boolean;
 }
 
 export interface StageActionsView {
@@ -195,6 +197,9 @@ export interface TransitionInput {
   returnToStageId?: string;
   reassignToUserId?: string;
   reassignToRoleId?: string;
+  /** Electronic signature for approval-type actions: password or signature PIN, and the reason. */
+  credential?: string;
+  reason?: string;
 }
 
 export interface TransitionResult {

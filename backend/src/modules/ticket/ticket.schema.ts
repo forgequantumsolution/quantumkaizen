@@ -91,6 +91,13 @@ export const TransitionBodySchema = z.object({
   // used as a fallback so legacy callers don't need to change.
   approvalDecision: z.enum(['APPROVED', 'REJECTED']).optional(),
   approvalComment: z.string().max(2000).optional(),
+
+  // Electronic signature, required on approval-type actions (the action's
+  // `requiresSignature` in GET /tickets/:id/allowed-actions): the user's
+  // password or signature PIN and a reason of at least 10 characters. Without
+  // `reason`, the approval comment or the remarks are taken as the reason.
+  credential: z.string().min(1).max(200).optional(),
+  reason: z.string().max(2000).optional(),
 });
 
 export const AssignTicketSchema = z.object({

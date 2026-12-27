@@ -6,9 +6,13 @@ import { validate } from '../../middleware/validate';
 import { requireAuth } from '../../middleware/auth';
 import { requirePermission } from '../../middleware/permissions';
 import { asyncHandler } from '../../lib/asyncHandler';
+import columnRoutes from './column.routes';
 
 const router = Router();
 router.use(requireAuth);
+
+// Column register, usage log and run consumables (/column-register, /run-usage): column.routes.ts.
+router.use(columnRoutes);
 
 const can = requirePermission;
 const idp = validate(S.IdParamSchema, 'params');

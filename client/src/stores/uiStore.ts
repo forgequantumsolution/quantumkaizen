@@ -40,6 +40,8 @@ interface UIState {
   toggleDarkMode: () => void;
   toggleNavGroup: (groupKey: string, defaultOpen: boolean) => void;
   setNavGroupOpen: (groupKey: string, open: boolean) => void;
+  /** Accordion: open one group (or none) and close every other group in `allKeys`. */
+  openOnlyNavGroup: (openKey: string | null, allKeys: string[]) => void;
 }
 
 export const useUIStore = create<UIState>((set) => ({
@@ -65,6 +67,15 @@ export const useUIStore = create<UIState>((set) => ({
     set((state) => {
       if (state.navGroupsOpen[groupKey] === open) return state;
       const next = { ...state.navGroupsOpen, [groupKey]: open };
+      writeOpenState(next);
+      return { navGroupsOpen: next };
+    }),
+
+  openOnlyNavGroup: (openKey, allKeys) =>
+    set((state) => {
+      const next = { ...state.navGroupsOpen };
+      for (const k of allKeys) next[k] = k === openKey;
+      if (allKeys.every((k) => state.navGroupsOpen[k] === next[k])) return state;
       writeOpenState(next);
       return { navGroupsOpen: next };
     }),

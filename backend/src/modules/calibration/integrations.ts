@@ -17,7 +17,10 @@
  *   3. No other calibration file imports from outside `modules/calibration`
  *      except `lib/prisma`, `lib/httpError` and this file's own exports.
  */
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+import { commitSignature, verifySigner } from '../../lib/lims-kit';
+import type { VerifiedSigner } from '../../lib/esign';
 import { writeTrail, type TrailInput } from '../audit/compliance.service';
 
 export type IntegrationResult<T> =
@@ -69,42 +72,48 @@ export const trail = async (
   await writeTrail({ ...input, action: ACTION_MAP[input.action] }, userId);
 };
 
-/** Electronic signature. Same reasoning as `trail` — infrastructure, one edge. */
+/** What the signer typed: the password / signature PIN and the reason. */
+export interface CalSignInput {
+  credential?: string | null;
+  /** Earlier field name of the credential. */
+  signature_pin?: string | null;
+  reason?: string | null;
+  comments?: string | null;
+}
+
+/**
+ * Check a calibration signature before anything is changed. The credential and
+ * the reason are both mandatory; a wrong credential is audited and counts
+ * toward the account lockout (lib/esign.ts). Call it after the business rules
+ * have passed, so a refused step never costs the user an attempt.
+ */
+export const verifyCalSigner = (
+  input: CalSignInput,
+  userId: string | undefined,
+  on: { entityType: string; entityId: string; meaning: string },
+): Promise<VerifiedSigner> =>
+  verifySigner({ credential: input.credential ?? input.signature_pin, reason: input.reason ?? input.comments, ...on }, userId);
+
+/**
+ * Electronic signature of an already-verified signer. There is no way to call
+ * this without one: a calibration signature is never written on the strength
+ * of the session alone. Call it after the change (inside its transaction when
+ * there is one) — the signature stores a SHA-256 of the record as it then is.
+ */
 export const signRecord = async (args: {
   entityType: string;
   entityId: string;
   meaning: string;
   meaningCode: string;
-  userId?: string;
-  snapshot?: unknown;
-}): Promise<void> => {
-  const user = args.userId
-    ? await prisma.user.findUnique({ where: { id: args.userId }, select: { id: true, name: true, email: true } }).catch(() => null)
-    : null;
-
-  await prisma.eSignature.create({
-    data: {
-      entityType: args.entityType,
-      entityId: args.entityId,
-      meaning: args.meaning,
-      meaningCode: args.meaningCode,
-      userId: user?.id ?? args.userId ?? 'system',
-      userName: user?.name ?? user?.email ?? 'System',
-      // Snapshot so a later change cannot be passed off as having been signed
-      // (21 CFR 11 §11.70 signature/record linking).
-      recordHash: args.snapshot === undefined ? null : fnv1a(JSON.stringify(args.snapshot)),
-    },
-  });
-};
-
-const fnv1a = (s: string): string => {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i += 1) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16).padStart(8, '0');
-};
+  signer: VerifiedSigner;
+  reason: string;
+  tx?: Prisma.TransactionClient;
+}): Promise<string> =>
+  commitSignature(
+    { entityType: args.entityType, entityId: args.entityId, meaning: args.meaning, reason: args.reason },
+    args.signer,
+    { meaningCode: args.meaningCode, ...(args.tx ? { tx: args.tx } : {}) },
+  );
 
 /** Signatures recorded against a calibration record, for the certificate. */
 export const getSignatures = async (entityType: string, entityId: string) => {

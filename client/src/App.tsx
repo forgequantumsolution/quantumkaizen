@@ -4,154 +4,197 @@ import { useAuthStore } from '@/stores/authStore';
 import AppLayout from '@/components/layout/AppLayout';
 import ProtectedRoute from '@/components/layout/ProtectedRoute';
 import LoginPage from '@/pages/LoginPage';
-import DashboardPage from '@/features/dashboard/DashboardPage';
-// Workflows
-import WorkflowsPage from '@/features/workflows/WorkflowsPage';
-import WorkflowDetailPage from '@/features/workflows/WorkflowDetailPage';
-import WorkflowBuilderPage from '@/features/workflows/builder/WorkflowBuilderPage';
-import WorkflowLookupsPage from '@/features/admin/workflow-lookups/WorkflowLookupsPage';
-import BusinessCalendarsPage from '@/features/admin/business-calendars/BusinessCalendarsPage';
-import AuditTrailPage from '@/features/admin/audit-trail/AuditTrailPage';
-import OutOfOfficePage from '@/features/profile/OutOfOfficePage';
-import ProfilePage from '@/features/profile/ProfilePage';
-// Tickets
-import TicketsPage from '@/features/tickets/TicketsPage';
-import TicketDetailPage from '@/features/tickets/TicketDetailPage';
-// Modules (dynamic, per workflow type)
-import ModulePage from '@/features/modules/ModulePage';
-// Dynamic Forms
-import FormCreatePage from '@/features/forms/FormCreatePage';
-import FormBuilderPage from '@/features/forms/FormBuilderPage';
-import FormFillPage from '@/features/forms/FormFillPage';
-import FieldTypesPage from '@/features/forms/FieldTypesPage';
-// Audit module
 import AuditModuleLayout from '@/features/audit/AuditModuleLayout';
-import AuditRegisterListPage from '@/features/audit/AuditRegisterListPage';
-import AuditRegisterDetailPage from '@/features/audit/AuditRegisterDetailPage';
-import AuditRegisterFormPage from '@/features/audit/AuditRegisterFormPage';
-import AuditProgramListPage from '@/features/audit/AuditProgramListPage';
-import AuditProgramExecutionPage from '@/features/audit/AuditProgramExecutionPage';
-import NonConformanceTrackPage from '@/features/audit/NonConformanceTrackPage';
-import AuditDashboardPage from '@/features/audit/AuditDashboardPage';
-import AuditWorkspacePage from '@/features/audit/AuditWorkspacePage';
-import DocumentListPage from '@/features/dms/DocumentListPage';
-import DocumentEditorPage from '@/features/dms/DocumentEditorPage';
-import DocumentDetailPage from '@/features/dms/DocumentDetailPage';
-import TrainingListPage from '@/features/training/TrainingListPage';
-import TrainingDetailPage from '@/features/training/TrainingDetailPage';
-import CourseListPage from '@/features/lms/CourseListPage';
-import CourseBuilderPage from '@/features/lms/CourseBuilderPage';
-import MyLearningPage from '@/features/lms/MyLearningPage';
-import CatalogPage from '@/features/lms/CatalogPage';
-import CoursePlayerPage from '@/features/lms/CoursePlayerPage';
-import ExamBuilderPage from '@/features/lms/ExamBuilderPage';
-import ExamPlayerPage from '@/features/lms/ExamPlayerPage';
-import GradingPage from '@/features/lms/GradingPage';
-import AssignmentsPage from '@/features/lms/AssignmentsPage';
-import CurriculaPage from '@/features/lms/CurriculaPage';
-import TrainingMatrixPage from '@/features/lms/TrainingMatrixPage';
-import CertificatePage from '@/features/lms/CertificatePage';
-import ReportsPage from '@/features/lms/ReportsPage';
-import CertificateVerifyPage from '@/features/lms/CertificateVerifyPage';
-import LmsModuleLayout from '@/features/lms/LmsModuleLayout';
+import LmsModuleLayout, { LmsIndexRedirect } from '@/features/lms/LmsModuleLayout';
 import LmsConfigLayout from '@/features/lms/LmsConfigLayout';
-import LabRegistryPage from '@/features/lims/LabRegistryPage';
-import EquipmentListPage from '@/features/lims/EquipmentListPage';
-import EquipmentDetailPage from '@/features/lims/EquipmentDetailPage';
-import CertificationsPage from '@/features/lims/CertificationsPage';
-import MethodsPage from '@/features/lims/MethodsPage';
-import FormulasPage from '@/features/lims/FormulasPage';
-import SpecListPage from '@/features/lims/SpecListPage';
-import SpecDetailPage from '@/features/lims/SpecDetailPage';
-import SampleListPage from '@/features/lims/SampleListPage';
-import SampleDetailPage from '@/features/lims/SampleDetailPage';
-import StorageLocationsPage from '@/features/lims/StorageLocationsPage';
-import ProductsPage from '@/features/lims/ProductsPage';
-import AnalytesPage from '@/features/lims/AnalytesPage';
-import UnitsPage from '@/features/lims/UnitsPage';
-import SamplingPointsPage from '@/features/lims/SamplingPointsPage';
-import CustomersPage from '@/features/lims/CustomersPage';
-import SuppliersPage from '@/features/lims/SuppliersPage';
-import TestDefinitionsPage from '@/features/lims/TestDefinitionsPage';
-import TestPanelsPage from '@/features/lims/TestPanelsPage';
-import SpecVersionsPage from '@/features/lims/SpecVersionsPage';
-import WorklistsPage from '@/features/lims/WorklistsPage';
-import OosListPage from '@/features/lims/OosListPage';
-import OosDetailPage from '@/features/lims/OosDetailPage';
-import QcMaterialsPage from '@/features/lims/QcMaterialsPage';
-import QcChartPage from '@/features/lims/QcChartPage';
-import StabilityListPage from '@/features/lims/StabilityListPage';
-import StabilityDetailPage from '@/features/lims/StabilityDetailPage';
-import CoaListPage from '@/features/lims/CoaListPage';
-import CoaDetailPage from '@/features/lims/CoaDetailPage';
-import CoaVerifyPage from '@/features/lims/CoaVerifyPage';
-import LimsDashboardPage from '@/features/lims/LimsDashboardPage';
-import DataReviewPage from '@/features/lims/DataReviewPage';
+import OjtLayout, { OjtIndexRedirect } from '@/features/lms/ojt/OjtLayout';
 import LimsConfigLayout from '@/features/lims/LimsConfigLayout';
 import LimsModuleLayout from '@/features/lims/LimsModuleLayout';
-import BatchesPage from '@/features/lims/BatchesPage';
-import BatchReleasePage from '@/features/lims/BatchReleasePage';
-import RetainedSamplesPage from '@/features/lims/RetainedSamplesPage';
-import MonitoringPage from '@/features/lims/monitoring/MonitoringPage';
-import LimsReportsPage from '@/features/lims/ReportsPage';
-import AnalyticalRecordPage from '@/features/lims/AnalyticalRecordPage';
+import LimsRouteGuard from '@/features/lims/LimsRouteGuard';
 import LabResourcesLayout from '@/features/lims/resources/LabResourcesLayout';
-import ResourcesOverviewPage from '@/features/lims/resources/ResourcesOverviewPage';
-import ReagentsPage from '@/features/lims/resources/ReagentsPage';
-import LabReferenceStandardsPage from '@/features/lims/resources/ReferenceStandardsPage';
-import WorkingStandardsPage from '@/features/lims/resources/WorkingStandardsPage';
-import SolutionsPage from '@/features/lims/resources/SolutionsPage';
-import RecipesPage from '@/features/lims/resources/RecipesPage';
-import ColumnsPage from '@/features/lims/resources/ColumnsPage';
-import AuthorisationsPage from '@/features/lims/resources/AuthorisationsPage';
 import CalibrationModuleLayout from '@/features/calibration/CalibrationModuleLayout';
-import CalibrationDashboardPage from '@/features/calibration/CalibrationDashboardPage';
-import InstrumentListPage from '@/features/calibration/InstrumentListPage';
-import InstrumentDetailPage from '@/features/calibration/InstrumentDetailPage';
-import CalibrationSchedulePage from '@/features/calibration/CalibrationSchedulePage';
-import CalibrationEventsPage from '@/features/calibration/CalibrationEventsPage';
-import CalibrationEventPage from '@/features/calibration/CalibrationEventPage';
-import { OotListPage, OotDetailPage } from '@/features/calibration/OotPage';
-import InUseChecksPage from '@/features/calibration/InUseChecksPage';
-import ReferenceStandardsPage from '@/features/calibration/ReferenceStandardsPage';
-import MsaStudiesPage from '@/features/calibration/MsaStudiesPage';
-import ProvidersPage from '@/features/calibration/ProvidersPage';
 import CalibrationConfigLayout from '@/features/calibration/CalibrationConfigLayout';
-import InstrumentVerifyPage from '@/features/calibration/InstrumentVerifyPage';
-import IndustryPacksPage from '@/features/calibration/IndustryPacksPage';
-import CalibrationPolicyPage from '@/features/calibration/CalibrationPolicyPage';
-import EquipmentCategoriesPage from '@/features/calibration/EquipmentCategoriesPage';
-import AuditReportPage from '@/features/audit/AuditReportPage';
-import CapaListPage from '@/features/audit/CapaListPage';
-import CapaDetailPage from '@/features/audit/CapaDetailPage';
 import AuditConfigLayout from '@/features/audit/AuditConfigLayout';
-import AuditMasterPage from '@/features/audit/AuditMasterPage';
-import AuditMasterFormPage from '@/features/audit/AuditMasterFormPage';
-import FocusAreaPage from '@/features/audit/FocusAreaPage';
-import AuditTypePage from '@/features/audit/AuditTypePage';
-import IsoStandardsPage from '@/features/audit/IsoStandardsPage';
-// Risk Management
 import RiskModuleLayout from '@/features/risk/RiskModuleLayout';
 import RiskConfigLayout from '@/features/risk/RiskConfigLayout';
-import RiskDashboardPage from '@/features/risk/RiskDashboardPage';
-import RiskAssessmentListPage from '@/features/risk/RiskAssessmentListPage';
-import RiskAssessmentDetailPage from '@/features/risk/RiskAssessmentDetailPage';
-import RiskRegisterListPage from '@/features/risk/RiskRegisterListPage';
-import RiskListPage from '@/features/risk/RiskListPage';
-import RiskDetailPage from '@/features/risk/RiskDetailPage';
-import RiskControlListPage from '@/features/risk/RiskControlListPage';
-import RiskReviewListPage from '@/features/risk/RiskReviewListPage';
-import RiskFrameworkPage from '@/features/risk/RiskFrameworkPage';
-import RiskCategoryPage from '@/features/risk/RiskCategoryPage';
-import RiskLibraryPage from '@/features/risk/RiskLibraryPage';
+import SupplierModuleLayout from '@/features/supplier-quality/SupplierModuleLayout';
+import ComplaintsLayout from '@/features/complaints/ComplaintsLayout';
+import RecallLayout from '@/features/recall/RecallLayout';
+import InspectionsLayout from '@/features/inspections/InspectionsLayout';
 import { useIdleLogout } from '@/lib/useIdleLogout';
-// System
-import SettingsPage from '@/pages/SettingsPage';
-import AppearancePage from '@/pages/AppearancePage';
-import IntegrationsPage from '@/pages/IntegrationsPage';
-// Theme bridge — applies appearance store to the live document
 import AppearanceProvider from '@/components/theme/AppearanceProvider';
 import PageContainer from '@/components/layout/PageContainer';
+import { lazyPage } from '@/lib/lazyPage';
+
+// Pages are split per route: each loads its own chunk on first visit. The app
+// shell (login, layouts, guards) stays eager so navigation never blanks the frame.
+const DashboardPage = lazyPage(() => import('@/features/dashboard/DashboardPage'));
+// Workflows
+const WorkflowsPage = lazyPage(() => import('@/features/workflows/WorkflowsPage'));
+const WorkflowDetailPage = lazyPage(() => import('@/features/workflows/WorkflowDetailPage'));
+const WorkflowBuilderPage = lazyPage(() => import('@/features/workflows/builder/WorkflowBuilderPage'));
+const WorkflowLookupsPage = lazyPage(() => import('@/features/admin/workflow-lookups/WorkflowLookupsPage'));
+const BusinessCalendarsPage = lazyPage(() => import('@/features/admin/business-calendars/BusinessCalendarsPage'));
+const AuditTrailPage = lazyPage(() => import('@/features/admin/audit-trail/AuditTrailPage'));
+const OutOfOfficePage = lazyPage(() => import('@/features/profile/OutOfOfficePage'));
+const ProfilePage = lazyPage(() => import('@/features/profile/ProfilePage'));
+// Tickets
+const TicketsPage = lazyPage(() => import('@/features/tickets/TicketsPage'));
+const TicketDetailPage = lazyPage(() => import('@/features/tickets/TicketDetailPage'));
+// Modules (dynamic, per workflow type)
+const ModulePage = lazyPage(() => import('@/features/modules/ModulePage'));
+// Dynamic Forms
+const FormCreatePage = lazyPage(() => import('@/features/forms/FormCreatePage'));
+const FormBuilderPage = lazyPage(() => import('@/features/forms/FormBuilderPage'));
+const FormFillPage = lazyPage(() => import('@/features/forms/FormFillPage'));
+const FieldTypesPage = lazyPage(() => import('@/features/forms/FieldTypesPage'));
+// Audit module
+const AuditRegisterListPage = lazyPage(() => import('@/features/audit/AuditRegisterListPage'));
+const AuditRegisterDetailPage = lazyPage(() => import('@/features/audit/AuditRegisterDetailPage'));
+const AuditRegisterFormPage = lazyPage(() => import('@/features/audit/AuditRegisterFormPage'));
+const AuditProgramListPage = lazyPage(() => import('@/features/audit/AuditProgramListPage'));
+const AuditProgramExecutionPage = lazyPage(() => import('@/features/audit/AuditProgramExecutionPage'));
+const NonConformanceTrackPage = lazyPage(() => import('@/features/audit/NonConformanceTrackPage'));
+const AuditDashboardPage = lazyPage(() => import('@/features/audit/AuditDashboardPage'));
+const AuditWorkspacePage = lazyPage(() => import('@/features/audit/AuditWorkspacePage'));
+const DocumentListPage = lazyPage(() => import('@/features/dms/DocumentListPage'));
+const DocumentEditorPage = lazyPage(() => import('@/features/dms/DocumentEditorPage'));
+const DocumentDetailPage = lazyPage(() => import('@/features/dms/DocumentDetailPage'));
+const TrainingListPage = lazyPage(() => import('@/features/training/TrainingListPage'));
+const TrainingDetailPage = lazyPage(() => import('@/features/training/TrainingDetailPage'));
+const CourseListPage = lazyPage(() => import('@/features/lms/CourseListPage'));
+const CourseBuilderPage = lazyPage(() => import('@/features/lms/CourseBuilderPage'));
+const MyLearningPage = lazyPage(() => import('@/features/lms/MyLearningPage'));
+const CatalogPage = lazyPage(() => import('@/features/lms/CatalogPage'));
+const CoursePlayerPage = lazyPage(() => import('@/features/lms/CoursePlayerPage'));
+const ExamBuilderPage = lazyPage(() => import('@/features/lms/ExamBuilderPage'));
+const ExamPlayerPage = lazyPage(() => import('@/features/lms/ExamPlayerPage'));
+const GradingPage = lazyPage(() => import('@/features/lms/GradingPage'));
+const AssignmentsPage = lazyPage(() => import('@/features/lms/AssignmentsPage'));
+const CurriculaPage = lazyPage(() => import('@/features/lms/CurriculaPage'));
+const TrainingMatrixPage = lazyPage(() => import('@/features/lms/TrainingMatrixPage'));
+const CertificatePage = lazyPage(() => import('@/features/lms/CertificatePage'));
+const ReportsPage = lazyPage(() => import('@/features/lms/ReportsPage'));
+const CertificateVerifyPage = lazyPage(() => import('@/features/lms/CertificateVerifyPage'));
+const LmsDashboardPage = lazyPage(() => import('@/features/lms/LmsDashboardPage'));
+const OjtMyQualificationsPage = lazyPage(() => import('@/features/lms/ojt/MyQualificationsPage'));
+const OjtTrainerQueuePage = lazyPage(() => import('@/features/lms/ojt/TrainerQueuePage'));
+const OjtTaskCataloguePage = lazyPage(() => import('@/features/lms/ojt/TaskCataloguePage'));
+const OjtMatrixPage = lazyPage(() => import('@/features/lms/ojt/OjtMatrixPage'));
+const OjtBoardPage = lazyPage(() => import('@/features/lms/ojt/OjtBoardPage'));
+const OjtQualificationPage = lazyPage(() => import('@/features/lms/ojt/QualificationPage'));
+const LabRegistryPage = lazyPage(() => import('@/features/lims/LabRegistryPage'));
+const EquipmentListPage = lazyPage(() => import('@/features/lims/EquipmentListPage'));
+const EquipmentDetailPage = lazyPage(() => import('@/features/lims/EquipmentDetailPage'));
+const CertificationsPage = lazyPage(() => import('@/features/lims/CertificationsPage'));
+const MethodsPage = lazyPage(() => import('@/features/lims/MethodsPage'));
+const FormulasPage = lazyPage(() => import('@/features/lims/FormulasPage'));
+const SpecListPage = lazyPage(() => import('@/features/lims/SpecListPage'));
+const SpecDetailPage = lazyPage(() => import('@/features/lims/SpecDetailPage'));
+const SampleListPage = lazyPage(() => import('@/features/lims/SampleListPage'));
+const SampleDetailPage = lazyPage(() => import('@/features/lims/SampleDetailPage'));
+const StorageLocationsPage = lazyPage(() => import('@/features/lims/StorageLocationsPage'));
+const ProductsPage = lazyPage(() => import('@/features/lims/ProductsPage'));
+const AnalytesPage = lazyPage(() => import('@/features/lims/AnalytesPage'));
+const UnitsPage = lazyPage(() => import('@/features/lims/UnitsPage'));
+const SamplingPointsPage = lazyPage(() => import('@/features/lims/SamplingPointsPage'));
+const CustomersPage = lazyPage(() => import('@/features/lims/CustomersPage'));
+const SuppliersPage = lazyPage(() => import('@/features/lims/SuppliersPage'));
+const TestDefinitionsPage = lazyPage(() => import('@/features/lims/TestDefinitionsPage'));
+const TestPanelsPage = lazyPage(() => import('@/features/lims/TestPanelsPage'));
+const SpecVersionsPage = lazyPage(() => import('@/features/lims/SpecVersionsPage'));
+const WorklistsPage = lazyPage(() => import('@/features/lims/WorklistsPage'));
+const ImportResultsPage = lazyPage(() => import('@/features/lims/ImportResultsPage'));
+const OosListPage = lazyPage(() => import('@/features/lims/OosListPage'));
+const OosDetailPage = lazyPage(() => import('@/features/lims/OosDetailPage'));
+const QcMaterialsPage = lazyPage(() => import('@/features/lims/QcMaterialsPage'));
+const QcChartPage = lazyPage(() => import('@/features/lims/QcChartPage'));
+const StabilityListPage = lazyPage(() => import('@/features/lims/StabilityListPage'));
+const StabilityDetailPage = lazyPage(() => import('@/features/lims/StabilityDetailPage'));
+const CoaListPage = lazyPage(() => import('@/features/lims/CoaListPage'));
+const CoaDetailPage = lazyPage(() => import('@/features/lims/CoaDetailPage'));
+const CoaVerifyPage = lazyPage(() => import('@/features/lims/CoaVerifyPage'));
+const LimsDashboardPage = lazyPage(() => import('@/features/lims/LimsDashboardPage'));
+const DataReviewPage = lazyPage(() => import('@/features/lims/DataReviewPage'));
+const BatchesPage = lazyPage(() => import('@/features/lims/BatchesPage'));
+const BatchReleasePage = lazyPage(() => import('@/features/lims/BatchReleasePage'));
+const RetainedSamplesPage = lazyPage(() => import('@/features/lims/RetainedSamplesPage'));
+const MonitoringPage = lazyPage(() => import('@/features/lims/monitoring/MonitoringPage'));
+const LimsReportsPage = lazyPage(() => import('@/features/lims/ReportsPage'));
+const AnalyticalRecordPage = lazyPage(() => import('@/features/lims/AnalyticalRecordPage'));
+const ResourcesOverviewPage = lazyPage(() => import('@/features/lims/resources/ResourcesOverviewPage'));
+const ReagentsPage = lazyPage(() => import('@/features/lims/resources/ReagentsPage'));
+const LabReferenceStandardsPage = lazyPage(() => import('@/features/lims/resources/ReferenceStandardsPage'));
+const WorkingStandardsPage = lazyPage(() => import('@/features/lims/resources/WorkingStandardsPage'));
+const SolutionsPage = lazyPage(() => import('@/features/lims/resources/SolutionsPage'));
+const RecipesPage = lazyPage(() => import('@/features/lims/resources/RecipesPage'));
+const ColumnsPage = lazyPage(() => import('@/features/lims/columns/ColumnListPage'));
+const ColumnDetailPage = lazyPage(() => import('@/features/lims/columns/ColumnDetailPage'));
+const AuthorisationsPage = lazyPage(() => import('@/features/lims/resources/AuthorisationsPage'));
+const CalibrationDashboardPage = lazyPage(() => import('@/features/calibration/CalibrationDashboardPage'));
+const InstrumentListPage = lazyPage(() => import('@/features/calibration/InstrumentListPage'));
+const InstrumentDetailPage = lazyPage(() => import('@/features/calibration/InstrumentDetailPage'));
+const CalibrationSchedulePage = lazyPage(() => import('@/features/calibration/CalibrationSchedulePage'));
+const CalibrationEventsPage = lazyPage(() => import('@/features/calibration/CalibrationEventsPage'));
+const CalibrationEventPage = lazyPage(() => import('@/features/calibration/CalibrationEventPage'));
+const OotListPage = lazyPage(() => import('@/features/calibration/OotPage').then((m) => ({ default: m.OotListPage })));
+const OotDetailPage = lazyPage(() => import('@/features/calibration/OotPage').then((m) => ({ default: m.OotDetailPage })));
+const InUseChecksPage = lazyPage(() => import('@/features/calibration/InUseChecksPage'));
+const ReferenceStandardsPage = lazyPage(() => import('@/features/calibration/ReferenceStandardsPage'));
+const MsaStudiesPage = lazyPage(() => import('@/features/calibration/MsaStudiesPage'));
+const ProvidersPage = lazyPage(() => import('@/features/calibration/ProvidersPage'));
+const InstrumentVerifyPage = lazyPage(() => import('@/features/calibration/InstrumentVerifyPage'));
+const IndustryPacksPage = lazyPage(() => import('@/features/calibration/IndustryPacksPage'));
+const CalibrationPolicyPage = lazyPage(() => import('@/features/calibration/CalibrationPolicyPage'));
+const EquipmentCategoriesPage = lazyPage(() => import('@/features/calibration/EquipmentCategoriesPage'));
+const AuditReportPage = lazyPage(() => import('@/features/audit/AuditReportPage'));
+const CapaListPage = lazyPage(() => import('@/features/audit/CapaListPage'));
+const CapaDetailPage = lazyPage(() => import('@/features/audit/CapaDetailPage'));
+const AuditMasterPage = lazyPage(() => import('@/features/audit/AuditMasterPage'));
+const AuditMasterFormPage = lazyPage(() => import('@/features/audit/AuditMasterFormPage'));
+const FocusAreaPage = lazyPage(() => import('@/features/audit/FocusAreaPage'));
+const AuditTypePage = lazyPage(() => import('@/features/audit/AuditTypePage'));
+const IsoStandardsPage = lazyPage(() => import('@/features/audit/IsoStandardsPage'));
+// Risk Management
+const RiskDashboardPage = lazyPage(() => import('@/features/risk/RiskDashboardPage'));
+const RiskAssessmentListPage = lazyPage(() => import('@/features/risk/RiskAssessmentListPage'));
+const RiskAssessmentDetailPage = lazyPage(() => import('@/features/risk/RiskAssessmentDetailPage'));
+const RiskRegisterListPage = lazyPage(() => import('@/features/risk/RiskRegisterListPage'));
+const RiskListPage = lazyPage(() => import('@/features/risk/RiskListPage'));
+const RiskDetailPage = lazyPage(() => import('@/features/risk/RiskDetailPage'));
+const RiskControlListPage = lazyPage(() => import('@/features/risk/RiskControlListPage'));
+const RiskReviewListPage = lazyPage(() => import('@/features/risk/RiskReviewListPage'));
+const RiskFrameworkPage = lazyPage(() => import('@/features/risk/RiskFrameworkPage'));
+const RiskCategoryPage = lazyPage(() => import('@/features/risk/RiskCategoryPage'));
+const RiskLibraryPage = lazyPage(() => import('@/features/risk/RiskLibraryPage'));
+// Supplier qualification
+const SupplierDashboard = lazyPage(() => import('@/features/supplier-quality/SupplierDashboard'));
+const SupplierQualityListPage = lazyPage(() => import('@/features/supplier-quality/SupplierListPage'));
+const SupplierQualityDetailPage = lazyPage(() => import('@/features/supplier-quality/SupplierDetailPage'));
+const SupplierAslPage = lazyPage(() => import('@/features/supplier-quality/AslPage'));
+const SupplierScarListPage = lazyPage(() => import('@/features/supplier-quality/ScarListPage'));
+const SupplierScarDetailPage = lazyPage(() => import('@/features/supplier-quality/ScarDetailPage'));
+// Market complaints and product recall
+const ComplaintDashboard = lazyPage(() => import('@/features/complaints/ComplaintDashboard'));
+const ComplaintListPage = lazyPage(() => import('@/features/complaints/ComplaintListPage'));
+const ComplaintDetailPage = lazyPage(() => import('@/features/complaints/ComplaintDetailPage'));
+const RecallDashboard = lazyPage(() => import('@/features/recall/RecallDashboard'));
+const RecallListPage = lazyPage(() => import('@/features/recall/RecallListPage'));
+const RecallDetailPage = lazyPage(() => import('@/features/recall/RecallDetailPage'));
+const RecallReportPage = lazyPage(() => import('@/features/recall/RecallReportPage'));
+// Regulatory inspection management
+const InspectionDashboard = lazyPage(() => import('@/features/inspections/InspectionDashboard'));
+const InspectionListPage = lazyPage(() => import('@/features/inspections/InspectionListPage'));
+const InspectionDetailPage = lazyPage(() => import('@/features/inspections/InspectionDetailPage'));
+const InspectionCommitmentsPage = lazyPage(() => import('@/features/inspections/CommitmentTrackerPage'));
+const InspectionSummaryPage = lazyPage(() => import('@/features/inspections/InspectionSummaryPage'));
+// System
+const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'));
+const AppearancePage = lazyPage(() => import('@/pages/AppearancePage'));
+const IntegrationsPage = lazyPage(() => import('@/pages/IntegrationsPage'));
+const WebhooksPage = lazyPage(() => import('@/features/integrations/WebhooksPage'));
+const SsoCallbackPage = lazyPage(() => import('@/pages/SsoCallbackPage'));
+// Theme bridge — applies appearance store to the live document
 
 export default function App() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -171,6 +214,7 @@ export default function App() {
       {/* Public */}
       <Route path="/" element={<LoginPage />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/login/sso" element={<SsoCallbackPage />} />
       {/* Public CoA QR verification — no auth */}
       <Route path="/verify/coa/:token" element={<CoaVerifyPage />} />
       {/* Public LMS certificate QR verification — no auth */}
@@ -214,8 +258,9 @@ export default function App() {
           {/* LMS — Learning Management System. List/overview pages share the
               LmsModuleLayout tab bar; player/builder/certificate pages stay
               full-page (drill-downs, like LIMS SampleDetailPage). */}
-          <Route path="/lms" element={<Navigate to="/lms/my" replace />} />
+          <Route path="/lms" element={<LmsIndexRedirect />} />
           <Route element={<LmsModuleLayout />}>
+            <Route path="/lms/overview" element={<LmsDashboardPage />} />
             <Route path="/lms/my" element={<MyLearningPage />} />
             <Route path="/lms/catalog" element={<CatalogPage />} />
             <Route path="/lms/admin/assignments" element={<AssignmentsPage />} />
@@ -228,7 +273,17 @@ export default function App() {
               <Route path="/lms/admin/curricula" element={<CurriculaPage />} />
               <Route path="/lms/admin/matrix" element={<TrainingMatrixPage />} />
             </Route>
+            {/* On-the-job training (task qualification): one LMS tab with its own row of sections. */}
+            <Route path="/lms/ojt" element={<OjtIndexRedirect />} />
+            <Route element={<OjtLayout />}>
+              <Route path="/lms/ojt/my" element={<OjtMyQualificationsPage />} />
+              <Route path="/lms/ojt/queue" element={<OjtTrainerQueuePage />} />
+              <Route path="/lms/ojt/tasks" element={<OjtTaskCataloguePage />} />
+              <Route path="/lms/ojt/matrix" element={<OjtMatrixPage />} />
+              <Route path="/lms/ojt/board" element={<OjtBoardPage />} />
+            </Route>
           </Route>
+          <Route path="/lms/ojt/qualifications/:id" element={<OjtQualificationPage />} />
           <Route path="/lms/learn/:id" element={<CoursePlayerPage />} />
           <Route path="/lms/learn/:id/exam" element={<ExamPlayerPage />} />
           <Route path="/lms/admin/courses/:id" element={<CourseBuilderPage />} />
@@ -278,6 +333,7 @@ export default function App() {
             <Route path="/lims/release" element={<BatchReleasePage />} />
             <Route path="/lims/retained" element={<RetainedSamplesPage />} />
             <Route path="/lims/worklists" element={<WorklistsPage />} />
+            <Route path="/lims/import-results" element={<ImportResultsPage />} />
             <Route path="/lims/qc" element={<QcMaterialsPage />} />
             <Route path="/lims/stability" element={<StabilityListPage />} />
             <Route path="/lims/oos" element={<OosListPage />} />
@@ -294,11 +350,16 @@ export default function App() {
               <Route path="solutions" element={<SolutionsPage />} />
               <Route path="recipes" element={<RecipesPage />} />
               <Route path="columns" element={<ColumnsPage />} />
+              <Route path="columns/:id" element={<ColumnDetailPage />} />
               <Route path="authorisations" element={<AuthorisationsPage />} />
             </Route>
           </Route>
-          <Route path="/lims/samples/:id" element={<SampleDetailPage />} />
-          <Route path="/lims/samples/:id/record" element={<AnalyticalRecordPage />} />
+          <Route element={<LimsRouteGuard permission="sample.read" />}>
+            <Route path="/lims/samples/:id" element={<SampleDetailPage />} />
+          </Route>
+          <Route element={<LimsRouteGuard permission="result.read" />}>
+            <Route path="/lims/samples/:id/record" element={<AnalyticalRecordPage />} />
+          </Route>
 
           {/* LIMS Configuration — all set-up-once master data under one grouped area */}
           <Route path="/lims/config" element={<Navigate to="/lims/labs" replace />} />
@@ -326,10 +387,10 @@ export default function App() {
           <Route path="/lims/specifications/:id" element={<SpecDetailPage />} />
 
           {/* LIMS operational detail pages (full-page, no tab bar) */}
-          <Route path="/lims/oos/:id" element={<OosDetailPage />} />
-          <Route path="/lims/qc/:id" element={<QcChartPage />} />
-          <Route path="/lims/stability/:id" element={<StabilityDetailPage />} />
-          <Route path="/lims/coa/:id" element={<CoaDetailPage />} />
+          <Route element={<LimsRouteGuard permission="oos.read" />}><Route path="/lims/oos/:id" element={<OosDetailPage />} /></Route>
+          <Route element={<LimsRouteGuard permission="qc.read" />}><Route path="/lims/qc/:id" element={<QcChartPage />} /></Route>
+          <Route element={<LimsRouteGuard permission="stability.read" />}><Route path="/lims/stability/:id" element={<StabilityDetailPage />} /></Route>
+          <Route element={<LimsRouteGuard permission="coa.read" />}><Route path="/lims/coa/:id" element={<CoaDetailPage />} /></Route>
 
           {/* Audit module — Register → Approval → Program → Non-Conformance */}
           <Route path="/audit" element={<Navigate to="/audit/dashboard" replace />} />
@@ -380,10 +441,50 @@ export default function App() {
             <Route path="/risk/config/library" element={<RiskLibraryPage />} />
           </Route>
 
+          {/* Supplier qualification: overview, suppliers, approved supplier list, corrective actions.
+              Record pages keep the module header so the way back stays in view. */}
+          <Route path="/supplier-quality" element={<Navigate to="/supplier-quality/dashboard" replace />} />
+          <Route element={<SupplierModuleLayout />}>
+            <Route path="/supplier-quality/dashboard" element={<SupplierDashboard />} />
+            <Route path="/supplier-quality/suppliers" element={<SupplierQualityListPage />} />
+            <Route path="/supplier-quality/suppliers/:id" element={<SupplierQualityDetailPage />} />
+            <Route path="/supplier-quality/asl" element={<SupplierAslPage />} />
+            <Route path="/supplier-quality/scars" element={<SupplierScarListPage />} />
+            <Route path="/supplier-quality/scars/:id" element={<SupplierScarDetailPage />} />
+          </Route>
+
+          {/* Market complaints: overview and register under a tab bar; the record on its own page. */}
+          <Route path="/complaints" element={<Navigate to="/complaints/dashboard" replace />} />
+          <Route element={<ComplaintsLayout />}>
+            <Route path="/complaints/dashboard" element={<ComplaintDashboard />} />
+            <Route path="/complaints/list" element={<ComplaintListPage />} />
+          </Route>
+          <Route path="/complaints/:id" element={<ComplaintDetailPage />} />
+
+          {/* Product recall and mock recall: the same shape, plus the printable report. */}
+          <Route path="/recalls" element={<Navigate to="/recalls/dashboard" replace />} />
+          <Route element={<RecallLayout />}>
+            <Route path="/recalls/dashboard" element={<RecallDashboard />} />
+            <Route path="/recalls/list" element={<RecallListPage />} />
+          </Route>
+          <Route path="/recalls/:id" element={<RecallDetailPage />} />
+          <Route path="/recalls/:id/report" element={<RecallReportPage />} />
+
+          {/* Inspection management: overview, register and commitment tracker under a tab bar. */}
+          <Route path="/inspections" element={<Navigate to="/inspections/dashboard" replace />} />
+          <Route element={<InspectionsLayout />}>
+            <Route path="/inspections/dashboard" element={<InspectionDashboard />} />
+            <Route path="/inspections/list" element={<InspectionListPage />} />
+            <Route path="/inspections/commitments" element={<InspectionCommitmentsPage />} />
+          </Route>
+          <Route path="/inspections/:id" element={<InspectionDetailPage />} />
+          <Route path="/inspections/:id/summary" element={<InspectionSummaryPage />} />
+
           {/* System */}
           <Route path="/appearance" element={<AppearancePage />} />
           <Route path="/settings"   element={<SettingsPage />} />
           <Route path="/integrations" element={<IntegrationsPage />} />
+          <Route path="/integrations/webhooks" element={<WebhooksPage />} />
 
           {/* Catch-all → dashboard */}
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

@@ -25,6 +25,22 @@ export const LoginSchema = z.object({
   password: z.string().min(1),
 });
 
+// ── MFA ──
+const Code = z.string().trim().min(6).max(20);
+
+export const MfaVerifySchema = z.object({
+  challengeToken: z.string().min(20).max(2000),
+  code: Code,
+});
+export const MfaEnrollSchema = z.object({ password: z.string().min(1) });
+export const MfaConfirmSchema = z.object({ code: Code });
+export const MfaReauthSchema = z.object({ password: z.string().min(1), code: Code });
+// ── SSO ──
+export const SsoExchangeSchema = z.object({ code: z.string().min(20).max(2000) });
+
+export const MfaUserParamSchema = z.object({ userId: z.string().uuid() });
+
+export type MfaVerifyInput = z.infer<typeof MfaVerifySchema>;
 export type RegisterInput = z.infer<typeof RegisterSchema>;
 export type ChangePasswordInput = z.infer<typeof ChangePasswordSchema>;
 export type LoginInput = z.infer<typeof LoginSchema>;

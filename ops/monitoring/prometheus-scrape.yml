@@ -1,0 +1,71 @@
+# Example prometheus.yml for the Quantum Kaizen API. Adapt the targets, then
+# start Prometheus with it or merge the parts into your own configuration.
+#
+# The API answers GET /metrics only with `Authorization: Bearer <METRICS_TOKEN>`
+# (backend/.env). With no METRICS_TOKEN set the endpoint answers 404.
+#
+# Put the token in a file readable only by the Prometheus user, not in this file:
+#   printf '%s' "$METRICS_TOKEN" > /etc/prometheus/secrets/qms-metrics-token
+#   chown prometheus: /etc/prometheus/secrets/qms-metrics-token && chmod 600 /etc/prometheus/secrets/qms-metrics-token
+#
+# Not run against a live Prometheus by the author. Check with:
+#   promtool check config prometheus-scrape.yml
+
+global:
+  scrape_interval: 30s      # each scrape runs one SELECT 1 and reads the module state (cached 30 s)
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/rules/prometheus-alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['127.0.0.1:9093']
+
+scrape_configs:
+  # The API. The job name is used by the alert rules: keep it, or change both.
+  - job_name: quantum-kaizen-api
+    metrics_path: /metrics
+    scheme: http              # https when Prometheus reaches the API through TLS
+    scrape_timeout: 10s
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/qms-metrics-token
+    static_configs:
+      - targets: ['127.0.0.1:4000']   # one entry per API process
+        labels:
+          environment: production
+
+  # The job worker (npm run worker). Only when WORKER_METRICS_PORT is set in
+  # the worker's environment; it uses the same METRICS_TOKEN.
+  - job_name: quantum-kaizen-worker
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/qms-metrics-token
+    static_configs:
+      - targets: ['127.0.0.1:9464']
+        labels:
+          environment: production
+
+  # Optional: host metrics, for the disk and memory alerts. Needs node_exporter.
+  # - job_name: node
+  #   static_configs:
+  #     - targets: ['127.0.0.1:9100']
+
+  # Optional: probe /health/ready from outside. Needs blackbox_exporter with an
+  # `http_2xx` module; used by the QmsReadinessProbeFailing alert.
+  # - job_name: quantum-kaizen-ready
+  #   metrics_path: /probe
+  #   params:
+  #     module: [http_2xx]
+  #   static_configs:
+  #     - targets: ['https://qms.example.com/health/ready']
+  #   relabel_configs:
+  #     - source_labels: [__address__]
+  #       target_label: __param_target
+  #     - source_labels: [__param_target]
+  #       target_label: instance
+  #     - target_label: __address__
+  #       replacement: 127.0.0.1:9115

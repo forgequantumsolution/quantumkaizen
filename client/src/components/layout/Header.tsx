@@ -19,9 +19,11 @@ import { cn } from '@/lib/utils';
 import GlobalSearch from '@/components/shared/GlobalSearch';
 import ChangePasswordModal from './ChangePasswordModal';
 
+const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const breadcrumbMap: Record<string, string> = {
   dashboard: 'Dashboard', qms: 'Quality', dms: 'Documents',
-  lms: 'Learning', compliance: 'Regulatory',
+  lms: 'Training', lims: 'LIMS', ojt: 'On the job', qualifications: 'Qualifications', compliance: 'Regulatory',
   'non-conformances': 'Non-Conformances', capa: 'CAPA',
   risks: 'Risk Register', audits: 'Audits', fmea: 'FMEA',
   documents: 'Documents', training: 'Training Programs',
@@ -216,7 +218,8 @@ export default function Header() {
     (moduleIdSegment && !moduleName) ||
     (workflowIdSegment && !workflowName)
       ? segments.filter((_, i) => i !== 1)
-      : segments;
+      : // Any other record id in the address is left out: the page itself shows the record number.
+        segments.filter((seg) => seg === ticketIdSegment || seg === moduleIdSegment || seg === workflowIdSegment || !RECORD_ID.test(seg));
 
   const breadcrumbs = visibleSegments.map((seg, i) => {
     const label =

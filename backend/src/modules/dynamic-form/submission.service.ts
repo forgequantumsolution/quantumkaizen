@@ -1,3 +1,4 @@
+import { assertDeletable, assertNotClosed } from '../../lib/record-guard';
 import { FormSubmissionStatus, Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, NotFound } from '../../lib/httpError';
@@ -147,5 +148,7 @@ export const updateStatus = async (id: string, input: UpdateSubmissionStatusInpu
 export const remove = async (id: string) => {
   const sub = await prisma.formSubmission.findUnique({ where: { id } });
   if (!sub) throw NotFound('Submission not found');
+  // A submitted, approved or rejected form is a record; only one still being filled in can be removed.
+  assertDeletable(sub.status, ['IN_PROGRESS'], 'form submission');
   await prisma.formSubmission.delete({ where: { id } });
 };

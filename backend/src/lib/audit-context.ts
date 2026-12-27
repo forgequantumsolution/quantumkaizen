@@ -25,6 +25,8 @@ export interface AuditContext {
   ipAddress?: string;
   userAgent?: string;
   requestId?: string;
+  /** Method and path of the request, e.g. "POST /api/testing/samples/<id>/dispose". */
+  route?: string;
   /** Reason-for-change supplied by the caller (X-Change-Reason header or body.reason). */
   reason?: string;
   reasonCode?: string;

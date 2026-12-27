@@ -14,6 +14,8 @@ import { resolveNextStages } from './graph.layer';
 import { startBranches, markBranchCompleted } from './parallel.handler';
 import { emitAuditEvent } from './audit.emitter';
 import * as approvalLayer from './approval.layer';
+import { actionRequiresSignature, signatureMeaning } from './esign.policy';
+import { commitSignature, verifySigner } from '../../../lib/lims-kit';
 import { findUnsatisfiedRequiredForms } from './form.layer';
 import { onTicketHeld, onTicketResumed } from './sla.handler';
 import { resolveLatestVersion } from '../workflow.versioning';
@@ -21,6 +23,7 @@ import { ensureDefaultSite } from '../../../lib/site-defaults';
 import { syncTicketComplianceFindings } from '../../audit/audit-compliance-sync.service';
 import { syncTicketFindingsOnComplete } from '../../finding/finding-sync.service';
 import { syncCapaFromTicketId } from '../../audit/capa.service';
+import { emitEvent } from '../../integration/webhook.dispatch';
 import type {
   ActorContext,
   PerformActionPayload,
@@ -109,7 +112,7 @@ export const raiseTicket = async (
   input: RaiseTicketInput,
   actor: ActorContext
 ): Promise<{ ticketId: string; flowId: string; uniqueId: string }> => {
-  return prisma.$transaction(async (tx) => {
+  const raised = await prisma.$transaction(async (tx) => {
     // Resolve the latest version in this workflow's lineage. If the caller
     // happened to pass an older version's id (e.g. from a stale FE cache),
     // we silently advance to the head — tickets always start on the most
@@ -208,6 +211,19 @@ export const raiseTicket = async (
 
     return { ticketId: ticket.id, flowId: flow.id, uniqueId };
   }, TX_OPTIONS);
+
+  // Post-commit and not awaited: outbound webhooks never delay or fail the raise.
+  void emitEvent('ticket.created', () => ticketEventData(raised.ticketId));
+  return raised;
+};
+
+/** What a webhook says about a ticket. Read only when an endpoint subscribes. */
+const ticketEventData = async (ticketId: string) => {
+  const t = await prisma.ticket.findUnique({
+    where: { id: ticketId },
+    select: { uniqueId: true, title: true, parentTicketId: true, createdAt: true, flows: { select: { workflowName: true }, take: 1 } },
+  });
+  return { ticket_id: ticketId, number: t?.uniqueId ?? null, title: t?.title ?? null, workflow: t?.flows[0]?.workflowName ?? null, parent_ticket_id: t?.parentTicketId ?? null, raised_at: t?.createdAt ?? null };
 };
 
 // ─── getCurrentStageActions ─────────────────────────────────────────────────
@@ -224,6 +240,8 @@ export interface StageActionView {
     isPrimary: boolean;
     canPerform: boolean;
     canPerformReason?: string;
+    /** The action is an approval: the transition needs `credential` and a reason (esign.policy.ts). */
+    requiresSignature: boolean;
   }[];
 }
 
@@ -270,6 +288,13 @@ export const getCurrentStageActions = async (
   });
   const userRoleId = user?.roleId ?? null;
 
+  // Actions with an approval policy on their stage are signed decisions.
+  const stageIds = ticket.flows.flatMap((f) => f.currentStages.map((s) => s.id));
+  const policies = stageIds.length
+    ? await prisma.approvalPolicy.findMany({ where: { stageId: { in: stageIds }, isActive: true, isDeleted: false }, select: { stageId: true, actionId: true } })
+    : [];
+  const withPolicy = new Set(policies.map((p) => `${p.stageId}:${p.actionId}`));
+
   const views: StageActionView[] = [];
   for (const flow of ticket.flows) {
     for (const stage of flow.currentStages) {
@@ -291,6 +316,7 @@ export const getCurrentStageActions = async (
             isPrimary: a.isPrimary,
             canPerform,
             canPerformReason: canPerform ? undefined : 'Not allowed by RBAC',
+            requiresSignature: actionRequiresSignature({ name: a.workflowAction.name, hasApprovalPolicy: withPolicy.has(`${stage.id}:${a.id}`) }),
           };
         }),
       });
@@ -388,6 +414,27 @@ export const performAction = async (
     // - If approval pending more decisions → return `pending_approval`.
     // - If satisfied → fall through to the existing behavior dispatch.
     const policy = await approvalLayer.getPolicy(tx, currentStage.id, action.id);
+
+    // ── Electronic signature on approval-type actions ─────────────────────
+    // After access and the risk gate, so a step that would be refused anyway
+    // does not cost the user a signature attempt; before anything is written.
+    // The credential check runs outside this transaction (lib/esign.ts), so a
+    // wrong password is audited and counted even though the transition rolls
+    // back. The signature itself is written inside it (signIfRequired), with
+    // the hash of the ticket as this action leaves it.
+    const signatureRequired = actionRequiresSignature({
+      name: action.workflowAction.name,
+      hasApprovalPolicy: !!(policy && policy.isActive && !policy.isDeleted),
+    });
+    const signMeaning = signatureMeaning(action.workflowAction.name, currentStage.name, payload.approvalDecision);
+    const signReason = (payload.reason ?? payload.approvalComment ?? payload.remarks ?? '').trim();
+    const signer = signatureRequired
+      ? await verifySigner({ credential: payload.credential, reason: signReason, entityType: 'Ticket', entityId: ticket.id, meaning: signMeaning }, actor.id)
+      : null;
+    const signIfRequired = async () => {
+      if (signer) await commitSignature({ entityType: 'Ticket', entityId: ticket.id, meaning: signMeaning, reason: signReason }, signer, { tx });
+    };
+
     if (policy && policy.isActive && !policy.isDeleted) {
       const instance = await approvalLayer.ensureInstance(tx, ticket.id, policy, action.id);
       const decision = payload.approvalDecision ?? 'APPROVED';
@@ -407,6 +454,7 @@ export const performAction = async (
           remarks: payload.approvalComment ?? payload.remarks ?? null,
           reason: 'APPROVAL_REJECTED',
         });
+        await signIfRequired();
         return {
           status: 'rejected',
           ticketId: ticket.id,
@@ -418,6 +466,7 @@ export const performAction = async (
         };
       }
       if (decideResult.status === 'pending') {
+        await signIfRequired();
         return {
           status: 'pending_approval',
           ticketId: ticket.id,
@@ -535,10 +584,27 @@ export const performAction = async (
         actionName: action.workflowAction.name,
         behavior,
         stageId: currentStage.id,
+        // The actor's remarks are the reason for the move: without this they
+        // were kept on the stage history only and never reached the audit trail.
+        ...(payload.remarks?.trim() ? { remarks: payload.remarks } : {}),
       },
       actor
     );
 
+    // Closing a ticket is its own (critical) audit event. TICKET_COMPLETED was
+    // declared and mapped in audit.emitter.ts but never emitted, so a closure
+    // could not be told apart from any other stage action in the trail.
+    if (result.isCompleted && result.status === 'completed') {
+      await emitAuditEvent(
+        tx,
+        { ticketId: ticket.id, flowId: flow.id },
+        'TICKET_COMPLETED',
+        { actionId: action.id, actionName: action.workflowAction.name, stageId: currentStage.id },
+        actor
+      );
+    }
+
+    await signIfRequired();
     return result;
   }, TX_OPTIONS);
 
@@ -569,6 +635,11 @@ export const performAction = async (
     await syncCapaFromTicketId(ticketId);
   } catch (err) {
     console.error('[capa] status sync failed for ticket', ticketId, err);
+  }
+
+  // Post-commit and not awaited: the ticket reached the end of its workflow.
+  if (result.isCompleted) {
+    void emitEvent('ticket.closed', async () => ({ ...(await ticketEventData(ticketId)), outcome: result.status === 'completed' ? 'completed' : 'rejected' }));
   }
 
   return result;

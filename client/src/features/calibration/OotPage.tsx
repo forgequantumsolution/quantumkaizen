@@ -4,6 +4,8 @@ import { Alert, App, Button, Descriptions, Empty, Input, Select, Space, Spin, Ta
 import { AlertTriangle, ArrowLeft, RefreshCw, Send, ShieldCheck, GitBranch, Bell, PackageX } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { useHasPermission } from '@/stores/authStore';
+import { useSignDialog } from '@/components/shared/useSignDialog';
+import { extractErr } from '@/features/lims/resources/shared';
 import CalibrationPageHeader from './CalibrationPageHeader';
 import {
   useOotList,
@@ -153,6 +155,8 @@ export function OotDetailPage() {
   const spawn = useOotAction('spawn');
   const notify = useOotAction('notify-customer');
   const hold = useOotAction('product-hold');
+  // QA approval is an electronic signature: reason and password.
+  const signer = useSignDialog();
 
   const [disposition, setDisposition] = useState<OotDisposition | undefined>();
   const [justification, setJustification] = useState('');
@@ -175,7 +179,7 @@ export function OotDetailPage() {
       await fn();
       message.success(ok);
     } catch (e) {
-      message.error((e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Failed');
+      message.error(extractErr(e, 'Failed'));
     }
   };
 
@@ -246,7 +250,13 @@ export function OotDetailPage() {
             </Button>
           )}
           {canApprove && oot.status === 'PENDING_QA_APPROVAL' && (
-            <Button type="primary" icon={<ShieldCheck size={14} />} onClick={() => act(() => approve.mutateAsync({ id: oot.id }), 'Assessment closed')}>
+            <Button type="primary" icon={<ShieldCheck size={14} />} onClick={() => signer.ask({
+              title: 'QA approve & close',
+              description: 'You are signing the approval of this out-of-tolerance impact assessment. The approver cannot be the person who made the assessment.',
+              confirmLabel: 'Sign approval',
+              success: 'Assessment closed',
+              run: (v) => approve.mutateAsync({ id: oot.id, body: { credential: v.credential, reason: v.reason } }),
+            })}>
               QA approve &amp; close
             </Button>
           )}
@@ -448,6 +458,7 @@ export function OotDetailPage() {
           },
         ]}
       />
+      {signer.element}
     </PageContainer>
   );
 }

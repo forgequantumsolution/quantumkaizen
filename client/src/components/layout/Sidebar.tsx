@@ -35,11 +35,16 @@ import {
   ShieldCheck,
   Settings2,
   MessageSquareWarning,
+  PackageX,
+  SearchCheck,
   RefreshCw,
   Plug,
   PanelLeft,
+  Boxes,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LIMS_SECTIONS, LIMS_READ_PERMISSIONS } from "@/features/lims/limsNav";
+
 import { useUIStore } from "@/stores/uiStore";
 import { useRecentItemsStore } from "@/stores/recentItemsStore";
 import { useAuthStore } from "@/stores/authStore";
@@ -173,8 +178,7 @@ export default function Sidebar() {
   const { data: navCounts } = useNavCounts();
   const { data: navGroups } = useNavGroups();
   const navGroupsOpen = useUIStore((s) => s.navGroupsOpen);
-  const toggleNavGroup = useUIStore((s) => s.toggleNavGroup);
-  const setNavGroupOpen = useUIStore((s) => s.setNavGroupOpen);
+  const openOnlyNavGroup = useUIStore((s) => s.openOnlyNavGroup);
   // Falls back to the compiled-in layout when the API is unreachable.
   const groupConfigs = useMemo(() => toNavGroupConfigs(navGroups), [navGroups]);
 
@@ -290,33 +294,27 @@ export default function Sidebar() {
       permission: "lms_my.read",
       activeForPrefixes: ["/lms"],
     };
-    // Day-to-day LIMS operations open inside one tabbed frame (LimsModuleLayout),
-    // mirroring the Audit module — the sub-sections (Overview / Samples / Worklists
-    // / QC / Stability / OOS / CoA / Data Review / Resources) are top tabs, not
-    // sidebar items.
+    // LIMS operations: one sidebar entry per section, each opening a page with
+    // that section's tabs. Sections, tabs and permissions come from
+    // features/lims/limsNav.ts, the same list the tab bar and route guard read.
+    // A section shows when the user may open at least one of its tabs, and it
+    // lands on the first tab they may open.
     // Set-up-once master data lives under the separate "LIMS Configuration" entry.
     const limsItem: NavItem = {
       label: "LIMS",
-      path: "/lims/dashboard",
       icon: FlaskConical,
-      permission: "lims_dashboard.read",
-      count: navCounts?.oos,
-      activeForPrefixes: [
-        "/lims/dashboard",
-        "/lims/samples",
-        "/lims/batches",
-        "/lims/release",
-        "/lims/retained",
-        "/lims/worklists",
-        "/lims/qc",
-        "/lims/stability",
-        "/lims/oos",
-        "/lims/coa",
-        "/lims/data-review",
-        "/lims/monitoring",
-        "/lims/reports",
-        "/lims/resources",
-      ],
+      anyPermission: LIMS_READ_PERMISSIONS,
+      children: LIMS_SECTIONS.map((sec) => {
+        const open = sec.tabs.filter((t) => hasPermission(t.permission));
+        return {
+          label: sec.label,
+          path: (open[0] ?? sec.tabs[0]).to,
+          icon: sec.icon,
+          anyPermission: sec.tabs.map((t) => t.permission),
+          activeForPrefixes: sec.tabs.filter((t) => !t.end).map((t) => t.to),
+          count: sec.key === "investigations" ? navCounts?.oos : undefined,
+        };
+      }),
     };
     // Calibration is its own module, not a LIMS sub-section: production gauges
     // and line monitoring devices are not lab objects.
@@ -341,6 +339,38 @@ export default function Sidebar() {
       icon: Settings2,
       permission: "calibration_config.read",
       activeForPrefixes: ["/calibration/config"],
+    };
+    // Supplier qualification: its own module (licence key `supplier`). The
+    // LIMS supplier master screen stays where it was, under LIMS Configuration.
+    const supplierQualityItem: NavItem = {
+      label: "Supplier Qualification",
+      path: "/supplier-quality/dashboard",
+      icon: Truck,
+      permission: "supplier_quality.read",
+      activeForPrefixes: ["/supplier-quality"],
+    };
+    // Market complaints and product recall (licence keys `complaint`, `recall`).
+    const complaintsItem: NavItem = {
+      label: "Market Complaints",
+      path: "/complaints/dashboard",
+      icon: MessageSquareWarning,
+      permission: "complaint.read",
+      activeForPrefixes: ["/complaints"],
+    };
+    const recallItem: NavItem = {
+      label: "Product Recall",
+      path: "/recalls/dashboard",
+      icon: PackageX,
+      permission: "recall.read",
+      activeForPrefixes: ["/recalls"],
+    };
+    // Regulatory inspection management (licence key `inspection`).
+    const inspectionsItem: NavItem = {
+      label: "Inspection Management",
+      path: "/inspections/dashboard",
+      icon: SearchCheck,
+      permission: "reg_inspection.read",
+      activeForPrefixes: ["/inspections"],
     };
     const limsConfigItem: NavItem = {
       label: "LIMS Configuration",
@@ -384,6 +414,8 @@ export default function Sidebar() {
         "site.read",
         "workflow.lookups.read",
         "nav.groups.read",
+        "module.manage",
+        "license.manage",
       ],
       children: [
         {
@@ -428,6 +460,12 @@ export default function Sidebar() {
           icon: PanelLeft,
           permission: "nav.groups.read",
         },
+        {
+          label: "Modules & Licence",
+          path: "/settings?section=modules",
+          icon: Boxes,
+          anyPermission: ["module.manage", "license.manage"],
+        },
         { label: "Integrations", path: "/integrations", icon: Plug },
         { label: "Appearance", path: "/appearance", icon: Palette },
       ],
@@ -443,6 +481,10 @@ export default function Sidebar() {
       ["lims-config", limsConfigItem],
       ["calibration", calibrationItem],
       ["calibration-config", calibrationConfigItem],
+      ["supplier-quality", supplierQualityItem],
+      ["complaints", complaintsItem],
+      ["recall", recallItem],
+      ["inspections", inspectionsItem],
       ["dms", dmsItem],
       ["training", trainingItem],
       ["audit-trail", auditTrailItem],
@@ -501,13 +543,13 @@ export default function Sidebar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workflowTypes, hasPermission, navCounts, user, groupConfigs]);
 
-  // Per-item expand state, keyed by label since parents may have no path.
-  // All parents start collapsed; user opens what they need.
-  const [itemsExpanded, setItemsExpanded] = useState<Record<string, boolean>>(
-    {}
-  );
-  const toggleItem = (label: string) =>
-    setItemsExpanded((prev) => ({ ...prev, [label]: !prev[label] }));
+  // Accordion inside a group: at each depth one parent is open at a time.
+  // `undefined` for a depth means "follow the route": the parent holding the
+  // current page is the open one. A click overrides that until the next navigation.
+  const [openItems, setOpenItems] = useState<Record<number, string | null>>({});
+  const toggleItem = (label: string, depth: number, isOpen: boolean) =>
+    setOpenItems((prev) => ({ ...prev, [depth]: isOpen ? null : label }));
+  useEffect(() => { setOpenItems({}); }, [location.pathname]);
 
   // Match by pathname AND query string so /settings?tab=users highlights the
   // right child instead of every Configuration child at once.
@@ -568,19 +610,26 @@ export default function Sidebar() {
   }, [sidebarCollapsed, location.pathname, location.search]);
   useEffect(() => cancelFlyoutClose, []);
 
-  // Deep-linking into a module must never land inside a collapsed group, so the
-  // group holding the active route is forced open on navigation. Runs only when
-  // it is actually shut, so it never fights a user closing a different group.
+  // Accordion across groups: one group is open at a time.
+  const collapsibleKeys = useMemo(() => navigation.filter((n) => n.collapsible).map((n) => n.key), [navigation]);
+  const toggleSection = (section: NavSection) => {
+    if (!section.collapsible) return;
+    setOpenItems({}); // a freshly opened group shows the current page's branch again
+    openOnlyNavGroup(isSectionOpen(section) ? null : section.key, collapsibleKeys);
+  };
+  // On every navigation the group that holds the current page opens and the
+  // rest close, so a deep link never lands inside a closed group. It runs once
+  // per route (not when counts refresh), so it never undoes a group the user
+  // opened by hand to look around.
+  const lastPath = useRef<string | null>(null);
   useEffect(() => {
-    for (const section of navigation) {
-      if (!section.collapsible) continue;
-      if (!section.items.some(isItemActive)) continue;
-      if (navGroupsOpen[section.key] === false) {
-        setNavGroupOpen(section.key, true);
-      }
-    }
+    if (!collapsibleKeys.length || lastPath.current === location.pathname) return;
+    const active = navigation.find((n) => n.collapsible && n.items.some(isItemActive));
+    if (!active) return; // a page outside every group: leave the menu as it is
+    lastPath.current = location.pathname;
+    openOnlyNavGroup(active.key, collapsibleKeys);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname, location.search, navigation]);
+  }, [location.pathname, collapsibleKeys]);
 
   const initials =
     user?.name
@@ -743,20 +792,67 @@ export default function Sidebar() {
     );
   };
 
+  // Sum of pending-action counts under an item.
+  const countOf = (item: NavItem): number =>
+    (item.count ?? 0) + (item.children?.reduce((a, c) => a + countOf(c), 0) ?? 0);
+  const badge = (n: number, active: boolean) =>
+    n > 0 ? (
+      <span
+        style={{
+          background: active ? ACCENT : "rgba(255,255,255,0.10)",
+          color: active ? "#14151F" : "rgba(255,255,255,0.85)",
+          fontSize: "10.5px", fontWeight: 700, lineHeight: "16px", minWidth: "18px",
+          padding: "0 5px", borderRadius: "999px", textAlign: "center", flexShrink: 0,
+        }}
+      >
+        {n > 99 ? "99+" : n}
+      </span>
+    ) : null;
+
+  // Row look shared by links and group buttons. Top-level rows carry a gold bar
+  // when current; nested rows sit on a guide line and use a quieter highlight.
+  const rowStyle = (depth: number, isActive: boolean, isOpenParent = false): React.CSSProperties => ({
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+    width: "100%",
+    padding: depth === 0 ? "8px 10px 8px 12px" : "6px 10px",
+    borderRadius: "8px",
+    border: "none",
+    backgroundColor: isActive && !isOpenParent ? ACTIVE_BG : "transparent",
+    color: isActive ? ACTIVE_CLR : depth === 0 ? INACTIVE_CLR : "rgba(255,255,255,0.78)",
+    fontWeight: isActive ? 600 : 400,
+    textDecoration: "none",
+    textAlign: "left",
+    cursor: "pointer",
+    transition: "background-color 120ms, color 120ms",
+  });
+  const hover = (isActive: boolean, depth: number) => ({
+    onMouseEnter: (e: React.MouseEvent) => {
+      if (isActive) return;
+      (e.currentTarget as HTMLElement).style.backgroundColor = HOVER_BG;
+      (e.currentTarget as HTMLElement).style.color = "#FFFFFF";
+    },
+    onMouseLeave: (e: React.MouseEvent) => {
+      if (isActive) return;
+      (e.currentTarget as HTMLElement).style.backgroundColor = "transparent";
+      (e.currentTarget as HTMLElement).style.color = depth === 0 ? INACTIVE_CLR : "rgba(255,255,255,0.78)";
+    },
+  });
+  // Gold bar at the left edge of the current top-level row.
+  const activeBar = (
+    <span aria-hidden style={{ position: "absolute", left: 0, top: "7px", bottom: "7px", width: "3px", borderRadius: "0 3px 3px 0", background: ACCENT }} />
+  );
+
   // ─── Recursive item renderer (handles leaf links + expandable parents) ───
   const renderNavItem = (item: NavItem, depth: number): React.ReactNode => {
     const Icon = item.icon;
     const isActive = isItemActive(item);
     const hasChildren = !!item.children?.length;
-    const expanded = itemsExpanded[item.label] ?? false;
-    const indent = depth === 0 ? 0 : depth * 12;
 
-    // Parent with children → button that toggles expansion (collapsed sidebar
-    // still falls back to a leaf-style hover-only display for the top level).
     if (hasChildren) {
-      // When the whole sidebar is collapsed, hide the nested tree entirely —
-      // there's no room for children. The first leaf descendant is used as the
-      // navigation target for the icon tile.
+      // Collapsed rail: no room for a tree, so the tile opens the first page.
       if (sidebarCollapsed && depth === 0) {
         const firstLeaf = findFirstLeaf(item);
         return (
@@ -765,163 +861,82 @@ export default function Sidebar() {
             title={item.label}
             onClick={() => firstLeaf?.path && navigate(firstLeaf.path)}
             style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: "36px",
-              height: "36px",
-              marginLeft: "auto",
-              marginRight: "auto",
-              borderRadius: "6px",
-              backgroundColor: isActive ? ACTIVE_BG : "transparent",
-              color: isActive ? ACTIVE_CLR : INACTIVE_CLR,
-              border: "none",
-              cursor: "pointer",
-              transition: "background-color 100ms, color 100ms",
+              display: "flex", alignItems: "center", justifyContent: "center", width: "36px", height: "36px",
+              marginLeft: "auto", marginRight: "auto", borderRadius: "8px",
+              backgroundColor: isActive ? ACTIVE_BG : "transparent", color: isActive ? ACTIVE_CLR : INACTIVE_CLR,
+              border: "none", cursor: "pointer", transition: "background-color 100ms, color 100ms",
             }}
           >
-            <Icon
-              size={17}
-              strokeWidth={isActive ? 2 : 1.5}
-              style={{ color: isActive ? ACCENT : "inherit" }}
-            />
+            <Icon size={17} strokeWidth={isActive ? 2 : 1.5} style={{ color: isActive ? ACCENT : "inherit" }} />
           </button>
         );
       }
 
+      const chosen = openItems[depth];
+      const expanded = chosen === undefined ? isActive : chosen === item.label;
+      const total = countOf(item);
       return (
         <div key={item.label}>
           <button
             type="button"
-            onClick={() => toggleItem(item.label)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
-              padding: "9px 12px 9px 10px",
-              paddingLeft: `${10 + indent}px`,
-              width: "100%",
-              borderRadius: "6px",
-              borderLeft: isActive
-                ? "3px solid " + ACCENT
-                : "3px solid transparent",
-              backgroundColor: isActive ? ACTIVE_BG : "transparent",
-              color: isActive ? ACTIVE_CLR : INACTIVE_CLR,
-              border: "none",
-              cursor: "pointer",
-              textAlign: "left",
-              transition: "background-color 100ms, color 100ms",
-            }}
-            onMouseEnter={(e) => {
-              if (!isActive) {
-                (e.currentTarget as HTMLElement).style.backgroundColor =
-                  HOVER_BG;
-                (e.currentTarget as HTMLElement).style.color = ACTIVE_CLR;
-              }
-            }}
-            onMouseLeave={(e) => {
-              if (!isActive) {
-                (e.currentTarget as HTMLElement).style.backgroundColor =
-                  "transparent";
-                (e.currentTarget as HTMLElement).style.color = INACTIVE_CLR;
-              }
-            }}
+            aria-expanded={expanded}
+            onClick={() => toggleItem(item.label, depth, expanded)}
+            style={rowStyle(depth, isActive, true)}
+            {...hover(isActive, depth)}
           >
-            <Icon
-              size={depth === 0 ? 19 : 16}
-              strokeWidth={isActive ? 2 : 1.5}
-              style={{ color: isActive ? ACCENT : "inherit", flexShrink: 0 }}
-            />
-            <span
-              style={{
-                flex: 1,
-                fontSize: depth === 0 ? "15px" : "14px",
-                lineHeight: 1.2,
-                whiteSpace: "nowrap",
-              }}
-            >
+            <Icon size={depth === 0 ? 18 : 15} strokeWidth={isActive ? 2 : 1.6} style={{ color: isActive ? ACCENT : "inherit", flexShrink: 0 }} />
+            <span style={{ flex: 1, minWidth: 0, fontSize: depth === 0 ? "14px" : "13.5px", lineHeight: 1.25, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {item.label}
             </span>
-            <ChevronDown
-              size={13}
-              style={{
-                color: SECTION_CLR,
-                flexShrink: 0,
-                transform: expanded ? "rotate(0deg)" : "rotate(-90deg)",
-                transition: "transform 150ms",
-              }}
-            />
+            {!expanded && badge(total, isActive)}
+            <ChevronDown size={14} style={{ color: isActive ? ACCENT : SECTION_CLR, flexShrink: 0, transform: expanded ? "rotate(0deg)" : "rotate(-90deg)", transition: "transform 180ms" }} />
           </button>
-          {expanded && (
-            <div className="mt-0.5 space-y-px">
-              {item.children!.map((child) => renderNavItem(child, depth + 1))}
+          {/* Children sit on a guide line. The grid-row trick animates to the real height. */}
+          <div
+            style={{ display: "grid", gridTemplateRows: expanded ? "1fr" : "0fr", opacity: expanded ? 1 : 0, visibility: expanded ? "visible" : "hidden", transition: "grid-template-rows 200ms ease, opacity 160ms ease, visibility 200ms" }}
+          >
+            <div style={{ overflow: "hidden", minHeight: 0 }}>
+              <div style={{ margin: "2px 0 4px 20px", paddingLeft: "8px", borderLeft: "1px solid rgba(255,255,255,0.10)" }} className="space-y-px">
+                {item.children!.map((child) => renderNavItem(child, depth + 1))}
+              </div>
             </div>
-          )}
+          </div>
         </div>
       );
     }
 
     // Leaf item → NavLink
     if (!item.path) return null;
+    if (sidebarCollapsed) {
+      return (
+        <NavLink
+          key={item.path}
+          to={item.path}
+          title={item.label}
+          style={{
+            display: "flex", alignItems: "center", justifyContent: "center", width: "36px", height: "36px",
+            marginLeft: "auto", marginRight: "auto", borderRadius: "8px",
+            backgroundColor: isActive ? ACTIVE_BG : "transparent", color: isActive ? ACTIVE_CLR : INACTIVE_CLR,
+            textDecoration: "none", transition: "background-color 100ms, color 100ms",
+          }}
+          {...hover(isActive, 0)}
+        >
+          <Icon size={18} strokeWidth={isActive ? 2 : 1.5} style={{ color: isActive ? ACCENT : "inherit", flexShrink: 0 }} />
+        </NavLink>
+      );
+    }
     return (
-      <NavLink
-        key={item.path}
-        to={item.path}
-        title={sidebarCollapsed ? item.label : undefined}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: sidebarCollapsed ? 0 : "10px",
-          padding: sidebarCollapsed ? 0 : "9px 12px 9px 10px",
-          paddingLeft: sidebarCollapsed ? 0 : `${10 + indent}px`,
-          width: sidebarCollapsed ? "36px" : "100%",
-          height: sidebarCollapsed ? "36px" : undefined,
-          justifyContent: sidebarCollapsed ? "center" : undefined,
-          marginLeft: sidebarCollapsed ? "auto" : undefined,
-          marginRight: sidebarCollapsed ? "auto" : undefined,
-          borderRadius: "6px",
-          borderLeft: !sidebarCollapsed
-            ? isActive
-              ? "3px solid " + ACCENT
-              : "3px solid transparent"
-            : undefined,
-          backgroundColor: isActive ? ACTIVE_BG : "transparent",
-          color: isActive ? ACTIVE_CLR : INACTIVE_CLR,
-          textDecoration: "none",
-          transition: "background-color 100ms, color 100ms",
-        }}
-        onMouseEnter={(e) => {
-          if (!isActive) {
-            (e.currentTarget as HTMLElement).style.backgroundColor = HOVER_BG;
-            (e.currentTarget as HTMLElement).style.color = ACTIVE_CLR;
-          }
-        }}
-        onMouseLeave={(e) => {
-          if (!isActive) {
-            (e.currentTarget as HTMLElement).style.backgroundColor =
-              "transparent";
-            (e.currentTarget as HTMLElement).style.color = INACTIVE_CLR;
-          }
-        }}
-      >
-        <Icon
-          size={depth === 0 ? 19 : 16}
-          strokeWidth={isActive ? 2 : 1.5}
-          style={{ color: isActive ? ACCENT : "inherit", flexShrink: 0 }}
-        />
-        {!sidebarCollapsed && (
-          <>
-            <span
-              style={{
-                fontSize: depth === 0 ? "15px" : "14px",
-                lineHeight: 1.2,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {item.label}
-            </span>
-          </>
+      <NavLink key={item.path} to={item.path} aria-current={isActive ? "page" : undefined} style={rowStyle(depth, isActive)} {...hover(isActive, depth)}>
+        {isActive && depth === 0 && activeBar}
+        {/* On the guide line, the current page gets a gold marker. */}
+        {isActive && depth > 0 && (
+          <span aria-hidden style={{ position: "absolute", left: "-9px", top: "6px", bottom: "6px", width: "2px", borderRadius: "2px", background: ACCENT }} />
         )}
+        <Icon size={depth === 0 ? 18 : 15} strokeWidth={isActive ? 2 : 1.6} style={{ color: isActive ? ACCENT : "inherit", flexShrink: 0 }} />
+        <span style={{ flex: 1, minWidth: 0, fontSize: depth === 0 ? "14px" : "13.5px", lineHeight: 1.25, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {item.label}
+        </span>
+        {badge(countOf(item), isActive)}
       </NavLink>
     );
   };
@@ -963,63 +978,42 @@ export default function Sidebar() {
         )}
       </div> */}
 
-      {/* Logged-in user — raised card so the identity block reads as its own
-          surface rather than another sidebar row (FQS-QK-UIUX-003 §4). */}
+      {/* Signed-in user: one compact row, so the menu gets the height. */}
       {!sidebarCollapsed && (
         <div className="shrink-0 px-3 pt-3 pb-2">
-          <div
+          <button
+            type="button"
+            onClick={() => navigate("/profile")}
+            title="Open your profile"
             style={{
-              background:
-                "linear-gradient(160deg, rgba(201,168,76,0.16) 0%, rgba(201,168,76,0.06) 55%, rgba(201,168,76,0.02) 100%)",
-              border: "1px solid rgba(201,168,76,0.30)",
-              boxShadow:
-                "0 6px 18px -6px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.07)",
+              background: "linear-gradient(135deg, rgba(201,168,76,0.14) 0%, rgba(201,168,76,0.04) 100%)",
+              border: "1px solid rgba(201,168,76,0.24)",
+              cursor: "pointer",
             }}
-            className="relative flex flex-col items-center text-center rounded-xl py-4 px-3 overflow-hidden"
+            className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-[filter] hover:brightness-125"
           >
-            {/* Soft gold glow behind the avatar */}
-            <div
-              aria-hidden
-              style={{
-                background:
-                  "radial-gradient(circle, rgba(201,168,76,0.20) 0%, rgba(201,168,76,0) 70%)",
-              }}
-              className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 w-40 h-40 rounded-full"
-            />
             {user?.avatarUrl ? (
               <img
                 src={user.avatarUrl}
-                alt={user?.name ?? "User"}
-                style={{
-                  border: "2px solid rgba(201,168,76,0.55)",
-                  boxShadow:
-                    "0 0 0 4px rgba(201,168,76,0.10), 0 8px 18px -6px rgba(0,0,0,0.7)",
-                }}
-                className="relative w-24 h-24 rounded-full object-cover"
+                alt=""
+                style={{ border: "1.5px solid rgba(201,168,76,0.55)" }}
+                className="w-10 h-10 rounded-full object-cover shrink-0"
               />
             ) : (
-              <div
-                style={{
-                  background:
-                    "linear-gradient(145deg, rgba(201,168,76,0.30) 0%, rgba(201,168,76,0.10) 100%)",
-                  border: "1px solid rgba(201,168,76,0.45)",
-                  boxShadow:
-                    "0 0 0 4px rgba(201,168,76,0.10), 0 8px 18px -6px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.12)",
-                }}
-                className="relative w-20 h-20 rounded-full flex items-center justify-center"
+              <span
+                style={{ background: "linear-gradient(145deg, rgba(201,168,76,0.32) 0%, rgba(201,168,76,0.10) 100%)", border: "1px solid rgba(201,168,76,0.45)", color: ACCENT }}
+                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-sm font-bold"
               >
-                <span style={{ color: ACCENT }} className="text-2xl font-bold">
-                  {initials}
-                </span>
-              </div>
+                {initials}
+              </span>
             )}
-            <p
-              style={{ color: ACTIVE_CLR }}
-              className="relative text-sm font-semibold truncate leading-tight mt-2.5 max-w-full"
-            >
-              {user?.name ?? "—"}
-            </p>
-          </div>
+            <span className="min-w-0 flex-1">
+              <span style={{ color: "#FFFFFF" }} className="block text-[13.5px] font-semibold leading-tight truncate">{user?.name ?? "—"}</span>
+              <span style={{ color: ACCENT }} className="block mt-0.5 text-[11px] leading-tight truncate">
+                {(user?.roleName ?? user?.role ?? "").toLowerCase().replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+              </span>
+            </span>
+          </button>
         </div>
       )}
 
@@ -1064,12 +1058,9 @@ export default function Sidebar() {
                   type="button"
                   aria-expanded={section.collapsible ? isOpen : undefined}
                   aria-controls={`nav-group-${section.key}`}
-                  onClick={() =>
-                    section.collapsible &&
-                    toggleNavGroup(section.key, section.defaultOpen)
-                  }
+                  onClick={() => toggleSection(section)}
                   className={cn(
-                    "w-full flex items-center justify-between px-4 py-1 mb-0.5 rounded",
+                    "w-full flex items-center justify-between px-4 py-1.5 mt-2 mb-0.5 rounded",
                     section.collapsible && "cursor-pointer"
                   )}
                   onMouseEnter={(e) => {
@@ -1085,8 +1076,9 @@ export default function Sidebar() {
                   <span
                     style={{
                       color: hasActive ? ACCENT : SECTION_CLR,
-                      fontSize: "12.5px",
-                      letterSpacing: "0.14em",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      letterSpacing: "0.12em",
                       textTransform: "uppercase",
                     }}
                   >
@@ -1115,7 +1107,7 @@ export default function Sidebar() {
               <div
                 id={`nav-group-${section.key}`}
                 className={cn(
-                  "overflow-hidden transition-[max-height,opacity] duration-150 ease-in-out",
+                  "overflow-hidden transition-[max-height,opacity] duration-200 ease-in-out",
                   isOpen ? "opacity-100" : "max-h-0 opacity-0"
                 )}
                 style={{

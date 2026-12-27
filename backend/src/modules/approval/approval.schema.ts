@@ -104,6 +104,9 @@ export const UpdateApprovalPolicySchema = z
 export const DecideApprovalSchema = z.object({
   decision: z.enum(['APPROVED', 'REJECTED']),
   comment: z.string().max(2000).optional(),
+  // Electronic signature (ESIGN_ON_APPROVAL): password or signature PIN. The
+  // comment is the reason and must then have at least 10 characters.
+  credential: z.string().min(1).max(200).optional(),
 });
 
 // ─── Inferred types ────────────────────────────────────────────────────────

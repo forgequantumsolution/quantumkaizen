@@ -19,6 +19,7 @@
  * ancestors) — see §3.3. Adding ancestor inheritance is a localized change here.
  */
 import { prisma } from './prisma';
+import { filterByModules } from './modules/state';
 
 const SUPER_ADMIN_ROLE = 'SUPER_ADMIN';
 
@@ -34,7 +35,13 @@ const userSelect = {
  * Resolve the flat set of permission keys a user effectively holds.
  * Returns an empty set for an unknown user (denied everything guarded).
  */
-export const computeEffectivePermissions = async (userId: string): Promise<Set<string>> => {
+export const computeEffectivePermissions = async (userId: string): Promise<Set<string>> =>
+  // Module licensing applies to everyone, SUPER_ADMIN included: a permission of
+  // a module that is unlicensed or switched off is not effective.
+  filterByModules(await grantedPermissions(userId));
+
+/** What the user has been granted, before module availability is applied. */
+const grantedPermissions = async (userId: string): Promise<Set<string>> => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: userSelect,

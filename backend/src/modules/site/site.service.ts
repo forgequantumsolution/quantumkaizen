@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { Conflict, NotFound } from '../../lib/httpError';
 import type { CreateSiteInput, ListQuery, UpdateSiteInput } from './site.schema';
+import { assertSiteLimit } from '../module-admin/module-admin.service';
 
 const baseSelect = {
   id: true,
@@ -44,6 +45,7 @@ export const getById = async (id: string) => {
 };
 
 export const create = async (data: CreateSiteInput) => {
+  await assertSiteLimit();
   const exists = await prisma.site.findFirst({
     where: { OR: [{ code: data.code }, { name: data.name }] },
     select: { id: true },

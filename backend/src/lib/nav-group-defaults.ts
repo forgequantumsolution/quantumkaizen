@@ -28,6 +28,8 @@ export const STATIC_MODULE_KEYS = [
   'lims-config',
   'calibration',
   'calibration-config',
+  'supplier-quality',
+  'inspections',
   'dms',
   'training',
   'audit-trail',

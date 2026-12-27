@@ -1,3 +1,4 @@
+import { assertDeletable, assertNotClosed } from '../../lib/record-guard';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { NotFound, BadRequest } from '../../lib/httpError';
@@ -158,6 +159,7 @@ export const updateFinding = async (id: string, input: FindingUpdateInput) => {
 export const deleteFinding = async (id: string) => {
   const existing = await prisma.finding.findUnique({ where: { id } });
   if (!existing) throw NotFound('Finding not found');
+  assertDeletable(existing.status, ['OPEN'], 'finding');
   await prisma.finding.delete({ where: { id } });
 };
 

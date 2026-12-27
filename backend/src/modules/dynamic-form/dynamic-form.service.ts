@@ -1,7 +1,8 @@
+import { assertDeletable, assertNotClosed } from '../../lib/record-guard';
 import { randomUUID } from 'node:crypto';
 import { Prisma, FormStatus, FormKind } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
-import { Conflict, NotFound } from '../../lib/httpError';
+import { Conflict, HttpError, NotFound } from '../../lib/httpError';
 
 // Prisma rejects literal JS `null` for nullable Json columns — use Prisma.JsonNull instead.
 const json = (
@@ -571,6 +572,11 @@ export const saveDraft = async (
 export const deleteForm = async (id: string) => {
   const form = await prisma.form.findUnique({ where: { id } });
   if (!form) throw NotFound('Form not found');
+  // Deleting a form used to delete every submission made on it (cascade).
+  const submitted = await prisma.formSubmission.count({ where: { formId: id, status: { not: 'IN_PROGRESS' } } });
+  if (submitted > 0) {
+    throw new HttpError(409, `This form has ${submitted} submitted record${submitted === 1 ? '' : 's'} and cannot be deleted. Deactivate it instead.`, { code: 'RECORD_NOT_DELETABLE' });
+  }
   await prisma.form.delete({ where: { id } });
 };
 

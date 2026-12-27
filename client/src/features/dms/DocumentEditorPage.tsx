@@ -18,6 +18,7 @@ import {
 import RichTextEditor from './RichTextEditor';
 import DocFileViewer from './DocFileViewer';
 import DocStatusBadge from './DocStatusBadge';
+import { fetchDocType, useDocTypes } from './api';
 
 const TYPE_OPTIONS = Object.entries(DOC_TYPE_LABELS).map(([v, label]) => ({ value: v, label }));
 const MAX_FILE = 8 * 1024 * 1024;
@@ -36,6 +37,12 @@ export default function DocumentEditorPage() {
 
   const [title, setTitle] = useState('');
   const [type, setType] = useState<DocumentType>('SOP');
+  // Document type from the type master (new documents only). It sets the number,
+  // the category, the review period, the approvers and the starting template.
+  const [docTypeId, setDocTypeId] = useState<string | undefined>();
+  const { data: docTypes } = useDocTypes(false, isCreate);
+  const typeList = docTypes?.items ?? [];
+  const pickedType = typeList.find((t) => t.id === docTypeId);
   const [ownerId, setOwnerId] = useState<string | undefined>();
   const [departmentId, setDepartmentId] = useState<string | undefined>();
   const [description, setDescription] = useState('');
@@ -48,6 +55,8 @@ export default function DocumentEditorPage() {
   const [fileData, setFileData] = useState<string | null>(null);
 
   const [hydrated, setHydrated] = useState(isCreate);
+  // Bumped when a template replaces the content, so the editor shows it.
+  const [templateKey, setTemplateKey] = useState(0);
 
   useEffect(() => {
     if (!isCreate && doc && !hydrated) {
@@ -90,6 +99,37 @@ export default function DocumentEditorPage() {
     reader.readAsDataURL(file);
   };
 
+  const onPickDocType = async (typeId: string | undefined) => {
+    setDocTypeId(typeId);
+    const t = typeList.find((x) => x.id === typeId);
+    if (!t) return;
+    setType(t.category);
+    if (!t.has_template) return;
+    // Start from the template unless the author has already written or uploaded something.
+    const untouched = mode === 'FILE' ? !fileData : !content.replace(/<[^>]*>/g, '').trim();
+    if (!untouched) {
+      message.info('The template was not applied because this document already has content.');
+      return;
+    }
+    try {
+      const full = await fetchDocType(t.id);
+      if (full.template_content_type === 'FILE' && full.template_file_data) {
+        setMode('FILE');
+        setFileData(full.template_file_data);
+        setFileName(full.template_file_name);
+        setFileMime(full.template_file_mime);
+        setFileSize(full.template_file_size);
+      } else if (full.template_content) {
+        setMode('EDITOR');
+        setContent(full.template_content);
+        setTemplateKey((k) => k + 1);
+      }
+      message.success(`Started from the ${t.name} template`);
+    } catch (e) {
+      message.error(extractErr(e));
+    }
+  };
+
   const contentPayload = () =>
     mode === 'FILE'
       ? { content_type: 'FILE' as const, file_name: fileName, file_mime: fileMime, file_size: fileSize, file_data: fileData }
@@ -102,6 +142,7 @@ export default function DocumentEditorPage() {
       const created = await createMut.mutateAsync({
         title: title.trim(),
         type,
+        document_type_id: docTypeId ?? null,
         description: description || null,
         owner_id: ownerId ?? null,
         department_id: departmentId ?? null,
@@ -205,8 +246,8 @@ export default function DocumentEditorPage() {
         <Field label="Title *" className="md:col-span-6">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} disabled={!editable} placeholder="e.g. Sampling of Raw Materials" />
         </Field>
-        <Field label="Type" className="md:col-span-2">
-          <Select value={type} onChange={(v) => setType(v)} options={TYPE_OPTIONS} disabled={!editable} className="w-full" />
+        <Field label={pickedType ? 'Filed under' : 'Type'} className="md:col-span-2">
+          <Select value={type} onChange={(v) => setType(v)} options={TYPE_OPTIONS} disabled={!editable || !!pickedType} className="w-full" />
         </Field>
         <Field label="Owner" className="md:col-span-2">
           <Select value={ownerId} onChange={setOwnerId} allowClear showSearch optionFilterProp="label" placeholder="Owner" disabled={!editable} className="w-full" options={users.map((u) => ({ value: u.id, label: u.name }))} />
@@ -214,9 +255,30 @@ export default function DocumentEditorPage() {
         <Field label="Department" className="md:col-span-2">
           <Select value={departmentId} onChange={setDepartmentId} allowClear showSearch optionFilterProp="label" placeholder="Department" disabled={!editable} className="w-full" options={depts.map((d) => ({ value: d.id, label: d.name }))} />
         </Field>
-        <Field label="Description" className="md:col-span-12">
+        <Field label="Description" className={isCreate && typeList.length > 0 ? 'md:col-span-8' : 'md:col-span-12'}>
           <Input value={description} onChange={(e) => setDescription(e.target.value)} disabled={!editable} placeholder="Short purpose / scope" />
         </Field>
+        {isCreate && typeList.length > 0 && (
+          <Field label="Document type" className="md:col-span-4">
+            <Select
+              value={docTypeId}
+              onChange={onPickDocType}
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="None: numbered DOC-year-number"
+              className="w-full"
+              options={typeList.map((t) => ({ value: t.id, label: `${t.name} (${t.code})` }))}
+            />
+            {pickedType && (
+              <p className="mt-1 text-[11px] text-gray-500">
+                Numbered like {pickedType.number_example}; reviewed every {pickedType.review_period_days} days
+                {pickedType.training_required ? '; training required' : ''}
+                {pickedType.approver_roles.length ? `; approved by ${pickedType.approver_roles.map((r) => r.name).join(', ')}` : ''}.
+              </p>
+            )}
+          </Field>
+        )}
       </div>
 
       {!editable && (
@@ -242,7 +304,7 @@ export default function DocumentEditorPage() {
       {/* Content */}
       {mode === 'EDITOR' ? (
         <RichTextEditor
-          key={`${isCreate ? 'new' : working?.id ?? doc?.current_version_id ?? 'view'}-editor`}
+          key={`${isCreate ? `new-${templateKey}` : working?.id ?? doc?.current_version_id ?? 'view'}-editor`}
           value={content}
           onChange={setContent}
           editable={editable}

@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { NotFound } from '../../lib/httpError';
+import { emitEvent } from '../integration/webhook.dispatch';
 import { actorName, assertOtherPerson, commitSignature, nextNumber, refuse, verifySigner } from '../../lib/lims-kit';
 
 const Sign = { credential: z.string().optional().nullable(), reason: z.string().optional().nullable() };
@@ -145,5 +146,10 @@ export const releaseBatch = async (id: string, input: ReleaseInput, userId?: str
     return tx.batchRelease.update({ where: { id }, data: { status: 'RELEASED', market: input.market.trim(), qtyReleased: input.qty_released, unit: input.unit ?? r.batch.unit, releasedById: signer.userId, releasedAt: new Date() }, include: INCLUDE });
   });
   await commitSignature({ entityType: 'BatchRelease', entityId: id, meaning: 'Batch released (QA)', reason: input.reason }, signer);
+  // Outbound webhooks: not awaited, never fails the release.
+  void emitEvent('batch.released', {
+    release_id: u.id, cert_no: u.certNo, batch_id: u.batchId, batch_no: u.batch.batchNo, product_code: u.batch.product.code, product_name: u.batch.product.name,
+    market: u.market, qty_released: u.qtyReleased, unit: u.unit, released_at: u.releasedAt,
+  });
   return serialize(u);
 };

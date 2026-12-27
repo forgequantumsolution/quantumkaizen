@@ -43,6 +43,7 @@ export const auditContext = (req: Request, res: Response, next: NextFunction) =>
     ipAddress: clientIp(req),
     userAgent: headerStr(req, 'user-agent'),
     requestId,
+    route: `${req.method} ${(req.originalUrl ?? req.url ?? '').split('?')[0]}`.slice(0, 300),
     reason: headerStr(req, 'x-change-reason'),
     reasonCode: headerStr(req, 'x-change-reason-code'),
     clientTzOffsetMin: Number.isFinite(tzParsed) ? tzParsed : undefined,
