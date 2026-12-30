@@ -1,6 +1,6 @@
 import { formatDate } from '@/lib/utils';
 import { useEffect, useState } from 'react';
-import { App, AutoComplete, Button, DatePicker, Drawer, Input, Select, Space, Switch, Table } from 'antd';
+import { App, AutoComplete, Button, DatePicker, Drawer, Input, Select, Space, Switch } from 'antd';
 import { BadgeCheck, Plus, Search, Edit3, Trash2 } from 'lucide-react';
 import dayjs, { type Dayjs } from 'dayjs';
 import PageContainer from '@/components/layout/PageContainer';
@@ -9,6 +9,7 @@ import {
   useCertifications, useCreateCertification, useUpdateCertification, useDeleteCertification, useLabs,
   type Certification, type CertUpsert, type ExpiryState,
 } from '@/lib/api/lims';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -55,8 +56,8 @@ export default function CertificationsPage() {
         {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Certification</Button>}
       </PageToolbar>
 
-      <Table<Certification>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
+      <ListTable<Certification>
+        name="lims.certifications" rowKey="id" loading={isLoading} dataSource={rows}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 110, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
           { title: 'Type', dataIndex: 'type', width: 120 },

@@ -1,6 +1,6 @@
 import { formatDateTime } from '@/lib/utils';
 import { useState } from 'react';
-import { DatePicker, Input, Select, Table, Tag } from 'antd';
+import { DatePicker, Input, Select, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { Dayjs } from 'dayjs';
 import { ShieldCheck, History, ArrowRight } from 'lucide-react';
@@ -13,6 +13,7 @@ import {
   type AuditEntry,
 } from '@/lib/api/limsAnalytics';
 import { usePageFilter } from '@/store/usePageFilter';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import FilterBar, { FilterField } from '@/components/shared/FilterBar';
 
@@ -191,8 +192,8 @@ export default function DataReviewPage() {
 
       <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5"><History size={15} className="text-gray-500" />Audit trail entries</h3>
 
-      <Table<AuditEntry>
-        size="small"
+      <ListTable<AuditEntry>
+        name="lims.data-review"
         rowKey="id"
         loading={isLoading}
         dataSource={rows}
@@ -201,8 +202,6 @@ export default function DataReviewPage() {
           current: data?.page ?? page,
           pageSize: data?.page_size ?? PAGE_SIZE,
           total: data?.total ?? 0,
-          showSizeChanger: false,
-          showTotal: (t) => `${t} entries`,
           onChange: (p) => setPage(p),
         }}
       />

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { App, Button, Drawer, Input, InputNumber, Space, Switch, Table } from 'antd';
+import { App, Button, Drawer, Input, InputNumber, Space, Switch } from 'antd';
 import { Activity, Plus, Search, Edit3, Trash2 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import UnitSelect from './UnitSelect';
@@ -9,6 +9,7 @@ import {
   useQcMaterials, useCreateQcMaterial, useUpdateQcMaterial, useDeleteQcMaterial,
   type QcMaterial, type QcMaterialUpsert,
 } from '@/lib/api/qc';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -48,9 +49,9 @@ export default function QcMaterialsPage() {
         {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Control Material</Button>}
       </PageToolbar>
 
-      <Table<QcMaterial>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        rowClassName="cursor-pointer" scroll={{ x: 'max-content' }}
+      <ListTable<QcMaterial>
+        name="lims.qc-materials" rowKey="id" loading={isLoading} dataSource={rows}
+        rowClassName="cursor-pointer"
         onRow={(r) => ({ onClick: () => navigate(`/lims/qc/${r.id}`) })}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 120, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

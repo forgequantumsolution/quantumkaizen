@@ -1,10 +1,11 @@
 import { formatDate } from '@/lib/utils';
 import { useNavigate } from 'react-router-dom';
-import { Button, Input, Select, Table } from 'antd';
+import { Button, Input, Select } from 'antd';
 import { ScrollText, Plus, Search } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { useHasPermission } from '@/stores/authStore';
 import { useSpecs, type SpecSummary, type SpecStatus } from '@/lib/api/lims';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -37,8 +38,8 @@ export default function SpecListPage() {
         {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => nav('/lims/specifications/new')}>New Specification</Button>}
       </PageToolbar>
 
-      <Table<SpecSummary>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
+      <ListTable<SpecSummary>
+        name="lims.spec-list" rowKey="id" loading={isLoading} dataSource={rows}
         onRow={(r) => ({ onClick: () => nav(`/lims/specifications/${r.id}`), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 120, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

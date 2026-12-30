@@ -124,9 +124,16 @@ export const listSamples = async (q: ListSampleQuery) => {
     { batchNo: { contains: q.search, mode: 'insensitive' } },
     { arNumber: { contains: q.search, mode: 'insensitive' } },
   ];
+  // The id settles ties, so no row repeats or goes missing between pages.
+  const orderBy: Prisma.SampleOrderByWithRelationInput[] = [
+    q.sort_by === 'sample_number' ? { sampleNumber: q.sort_dir }
+      : q.sort_by === 'due_at' ? { dueAt: { sort: q.sort_dir, nulls: 'last' } }
+        : { createdAt: q.sort_dir },
+    { id: 'desc' },
+  ];
   const [total, rows] = await Promise.all([
     prisma.sample.count({ where }),
-    prisma.sample.findMany({ where, include: { custodyEvents: true, aliquots: true }, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.page_size, take: q.page_size }),
+    prisma.sample.findMany({ where, include: { custodyEvents: true, aliquots: true }, orderBy, skip: (q.page - 1) * q.page_size, take: q.page_size }),
   ]);
   const data = await Promise.all(rows.map((r) => serializeSample(r)));
   return { data, total, page: q.page, page_size: q.page_size };

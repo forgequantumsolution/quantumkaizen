@@ -33,7 +33,7 @@ export const list = async ({ page, pageSize, search, module: moduleFilter }: Lis
   const [items, total] = await Promise.all([
     prisma.permission.findMany({
       where,
-      orderBy: [{ module: 'asc' }, { action: 'asc' }],
+      orderBy: [{ module: 'asc' }, { action: 'asc' }, { key: 'asc' }],
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
@@ -44,7 +44,7 @@ export const list = async ({ page, pageSize, search, module: moduleFilter }: Lis
 
 export const grouped = async (): Promise<PermissionGroup[]> => {
   const all = await prisma.permission.findMany({
-    orderBy: [{ module: 'asc' }, { action: 'asc' }],
+    orderBy: [{ module: 'asc' }, { action: 'asc' }, { key: 'asc' }],
   });
   const snap = await moduleSnapshot();
   const unavailable = (key: string) => permissionAvailability(key, snap);

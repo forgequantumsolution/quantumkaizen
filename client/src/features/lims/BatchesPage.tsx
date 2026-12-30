@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { useSearchParams } from 'react-router-dom';
-import { App, Button, DatePicker, Drawer, Input, InputNumber, Modal, Select, Space, Spin, Table } from 'antd';
+import { App, Button, DatePicker, Drawer, Input, InputNumber, Modal, Select, Space, Spin } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { Edit3, Eye, Layers, Plus, ShieldCheck } from 'lucide-react';
 import dayjs, { type Dayjs } from 'dayjs';
 import PageContainer from '@/components/layout/PageContainer';
@@ -92,9 +93,8 @@ export default function BatchesPage() {
         )}
       />
 
-      <Table<Batch>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No batches match.')}
+      <ListTable<Batch>
+        name="lims.batches" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No batches match.')}
         onRow={(b) => ({ onClick: () => setViewingId(b.id), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'Batch No', dataIndex: 'batch_no', width: 150, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

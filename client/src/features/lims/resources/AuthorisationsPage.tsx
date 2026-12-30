@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, InputNumber, Select, Table } from 'antd';
+import { App, Button, InputNumber, Select } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { Plus, UserCheck } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import SignDialog, { type SignValues } from './SignDialog';
@@ -64,9 +65,8 @@ export default function AuthorisationsPage() {
         action={canManage && canReadMethods && <Button type="primary" icon={<Plus size={14} />} onClick={() => setGrantOpen(true)}>Authorise</Button>}
       />
 
-      <Table<AnalystAuthorisation>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No authorisations match.')}
+      <ListTable<AnalystAuthorisation>
+        name="lims.authorisations" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No authorisations match.')}
         rowClassName={(a) => (isExpiringSoon(a) ? '[&>td]:!bg-amber-50' : '')}
         columns={[
           { title: 'Analyst', dataIndex: 'user_name', width: 200 },

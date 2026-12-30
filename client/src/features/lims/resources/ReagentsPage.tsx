@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Checkbox, DatePicker, Input, InputNumber, Modal, Space, Table } from 'antd';
+import { App, Button, Checkbox, DatePicker, Input, InputNumber, Modal, Space } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { FlaskConical, Plus } from 'lucide-react';
 import type { Dayjs } from 'dayjs';
 import PageContainer from '@/components/layout/PageContainer';
@@ -60,9 +61,8 @@ export default function ReagentsPage() {
         action={canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New Reagent</Button>}
       />
 
-      <Table<Reagent>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No reagent lots match.')}
+      <ListTable<Reagent>
+        name="lims.reagents" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No reagent lots match.')}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 110, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
           {

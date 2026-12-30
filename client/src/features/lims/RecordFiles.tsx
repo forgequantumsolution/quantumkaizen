@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { App, Button, Select, Table } from 'antd';
 import { Download, Paperclip, Upload } from 'lucide-react';
 import ReasonDialog from './ReasonDialog';
-import { EMPTY, Pill, extractErr } from './resources/shared';
+import { Pill, extractErr } from './resources/shared';
 import { useHasPermission } from '@/stores/authStore';
 import { formatDateTime } from '@/lib/utils';
 import {
@@ -89,10 +89,12 @@ export default function RecordFiles({ entityType, entityId, locked, title = 'Fil
 
       {error ? (
         <div className="text-[12px] text-red-700">{extractErr(error, 'The files could not be loaded.')}</div>
+      ) : !isLoading && files.length === 0 ? (
+        <div className="text-[12px] text-gray-500">No files yet.</div>
       ) : (
         <Table<LimsFile>
           size="small" rowKey="id" loading={isLoading} dataSource={files} pagination={false}
-          scroll={{ x: 'max-content' }} locale={EMPTY('No files yet.')}
+          scroll={{ x: 'max-content' }}
           columns={[
             {
               title: 'File',

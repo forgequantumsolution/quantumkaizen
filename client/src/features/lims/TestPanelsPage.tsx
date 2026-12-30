@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Drawer, Input, Select, Spin, Table } from 'antd';
+import { App, Button, Drawer, Input, Select, Spin } from 'antd';
 import { Layers, Plus, Search, Save, Trash2, X, ArrowUp, ArrowDown } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { ActiveBadge } from '@/components/ui';
@@ -9,6 +9,7 @@ import {
   useTestDefinitions,
   type TestPanelSummary, type TestPanelUpsert,
 } from '@/lib/api/testDefinition';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -36,8 +37,8 @@ export default function TestPanelsPage() {
         {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpenId(null)}>New Panel</Button>}
       </PageToolbar>
 
-      <Table<TestPanelSummary>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
+      <ListTable<TestPanelSummary>
+        name="lims.test-panels" rowKey="id" loading={isLoading} dataSource={rows}
         onRow={(r) => ({ onClick: () => setOpenId(r.id), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 120, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

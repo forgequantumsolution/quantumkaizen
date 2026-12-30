@@ -24,6 +24,7 @@ export const EnterResultsSchema = z.object({
     result_id: z.string().min(1),
     numeric_value: z.number().optional().nullable(),
     text_value: z.string().optional().nullable(),
+    complies: z.boolean().optional().nullable(), // text result judged against the specification's wording
   })).min(1),
   // Required when a value that was already entered is being changed.
   change_reason: z.string().optional().nullable(),

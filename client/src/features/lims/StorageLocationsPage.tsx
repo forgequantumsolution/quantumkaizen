@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Drawer, Input, Select, Space, Switch, Table } from 'antd';
+import { App, Button, Drawer, Input, Select, Space, Switch } from 'antd';
 import { Snowflake, Plus, Search, Edit3, Trash2 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { ActiveBadge } from '@/components/ui';
@@ -8,6 +8,7 @@ import {
   useStorageLocations, useCreateStorage, useUpdateStorage, useDeleteStorage,
   type StorageLocation, type StorageUpsert,
 } from '@/lib/api/samples';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -41,7 +42,7 @@ export default function StorageLocationsPage() {
         </div>
         {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Location</Button>}
       </PageToolbar>
-      <Table<StorageLocation> size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
+      <ListTable<StorageLocation> name="lims.storage-locations" rowKey="id" loading={isLoading} dataSource={rows}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 110, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
           { title: 'Name', dataIndex: 'name', width: 220, ellipsis: true },

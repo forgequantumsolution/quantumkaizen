@@ -539,3 +539,26 @@ html.dark {
 
 /* A wide table scrolls inside its own box instead of pushing the page sideways. */
 .config-page .ant-table-content { overflow-x: auto; }
+
+/* List tables with resizable columns (see hooks/useResizableColumns), styled like the module ticket lists. */
+.smart-table.ant-table-wrapper .ant-table-thead > tr > th {
+  background: #fafafa; color: #111827; font-weight: 600; white-space: nowrap;
+}
+.smart-table.ant-table-wrapper .ant-table-tbody > tr > td { overflow: hidden; padding-top: 14px; padding-bottom: 14px; }
+/* The box around the table draws the outer border. */
+.smart-table.ant-table-wrapper .ant-table.ant-table-bordered > .ant-table-container { border: 0; }
+.smart-table .ant-table-thead > tr > th:last-child,
+.smart-table .ant-table-tbody > tr > td:last-child { border-inline-end: 0 !important; }
+.smart-table .col-resize-handle {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 10px; z-index: 1;
+  cursor: col-resize; touch-action: none; user-select: none; outline: none;
+}
+.smart-table .col-resize-handle:hover,
+.smart-table .col-resize-handle:active,
+.smart-table .col-resize-handle:focus-visible { box-shadow: inset -3px 0 0 #c4a855; }
+/* Row buttons wrap instead of being cut off in a narrow column. */
+.smart-table td.col-actions > * { flex-wrap: wrap; }
+/* Status labels are pills, as in the module ticket lists. */
+.smart-table td span.rounded.border { border-radius: 9999px; padding-left: 9px; padding-right: 9px; }
+/* Record numbers in the first column stay on one line. */
+.smart-table .ant-table-row > td .font-mono.text-blue-600 { white-space: nowrap; }

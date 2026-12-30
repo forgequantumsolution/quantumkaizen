@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { App, Button, DatePicker, Input, InputNumber, Select, Table, Tabs, Tooltip } from 'antd';
+import { App, Button, DatePicker, Input, InputNumber, Select, Tabs, Tooltip } from 'antd';
 import { Activity, Droplets, FlaskRound, MapPin, Plus, Wind } from 'lucide-react';
 import dayjs, { type Dayjs } from 'dayjs';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts';
@@ -16,6 +16,7 @@ import {
 } from '@/lib/api/monitoring';
 import PointsTab from './PointsTab';
 import MediaFillsTab from './MediaFillsTab';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 import { HeaderActions } from '@/components/layout/ModuleHeader';
@@ -98,6 +99,9 @@ function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; su
 
 // ─── Results (rooms or water) ──────────────────────────────────────────────
 
+// On a narrow window these move into the row detail, in this order.
+const HIDE_FIRST = ['Recorded by', 'Session', 'Room', 'Alert limit', 'Action limit', 'Organism', 'Excursion', 'Grade', 'Method'];
+
 function ResultsTab({ kind, catalog }: { kind: PointKind; catalog: MonitoringCatalog | undefined }) {
   const canRecord = useHasPermission('monitoring.record');
   const canManage = useHasPermission('monitoring.manage');
@@ -142,9 +146,8 @@ function ResultsTab({ kind, catalog }: { kind: PointKind; catalog: MonitoringCat
       )}
       {!point && <p className="text-[11px] text-gray-500 mb-3">Choose a point to see its trend against the alert and action limits.</p>}
 
-      <Table<MonitoringResult>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY(isEm ? 'No environmental results match.' : 'No water results match.')}
+      <ListTable<MonitoringResult>
+        name={`lims.monitoring.${kind}`} hideFirst={HIDE_FIRST} below={50} rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY(isEm ? 'No environmental results match.' : 'No water results match.')}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 130, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
           { title: 'Sampled', width: 160, render: (_: unknown, r) => <span className="text-xs whitespace-nowrap">{formatDateTime(r.sampled_at)}{r.late_reason && <Tooltip title={`Late entry: ${r.late_reason}`}><span className="ml-1"><Pill tone="amber">Late</Pill></span></Tooltip>}</span> },
@@ -156,8 +159,8 @@ function ResultsTab({ kind, catalog }: { kind: PointKind; catalog: MonitoringCat
           { title: what, dataIndex: 'parameter_label', width: 200 },
           ...(isEm ? [{ title: 'Session', width: 110, render: (_: unknown, r: MonitoringResult) => (r.session ? SESSION_LABELS[r.session] : '—') }] : []),
           { title: isEm ? 'Count' : 'Value', width: 140, align: 'right' as const, render: (_: unknown, r) => <span className="font-mono font-semibold">{r.value}<span className="text-[11px] font-normal text-gray-500"> {r.unit}</span></span> },
-          { title: 'Alert', width: 90, align: 'right' as const, render: (_: unknown, r) => <span className="font-mono text-xs">{r.alert_limit ?? '—'}</span> },
-          { title: isEm ? 'Action' : 'Limit', width: 110, align: 'right' as const, render: (_: unknown, r) => <span className="font-mono text-xs">{r.min_limit != null ? `${r.min_limit} to ${r.action_limit}` : r.action_limit ?? '—'}</span> },
+          { title: 'Alert limit', width: 90, align: 'right' as const, render: (_: unknown, r) => <span className="font-mono text-xs">{r.alert_limit ?? '—'}</span> },
+          { title: isEm ? 'Action limit' : 'Limit', width: 110, align: 'right' as const, render: (_: unknown, r) => <span className="font-mono text-xs">{r.min_limit != null ? `${r.min_limit} to ${r.action_limit}` : r.action_limit ?? '—'}</span> },
           { title: 'Status', width: 120, render: (_: unknown, r) => <Pill tone={MON_STATUS[r.status]?.tone ?? 'gray'}>{MON_STATUS[r.status]?.label ?? r.status}</Pill> },
           ...(isEm ? [{ title: 'Organism', dataIndex: 'organism', width: 180, render: (v: string | null) => (v ? <i>{v}</i> : '—') }] : []),
           {

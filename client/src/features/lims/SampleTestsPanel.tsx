@@ -1,9 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { App, Button, Input, InputNumber, Modal, Radio, Select, Table, Tooltip } from 'antd';
-import { FlaskConical, Plus, ClipboardCheck, ShieldCheck, Play, Upload, FlaskRound, Microscope, FileText, History } from 'lucide-react';
+import { Info, Plus, ClipboardCheck, ShieldCheck, Play, Upload, FlaskRound, Microscope, FileText, History } from 'lucide-react';
 import SignDialog, { type SignValues } from './resources/SignDialog';
 import ReasonDialog from './ReasonDialog';
+import InstrumentSelect from './InstrumentSelect';
 import RecordFiles from './RecordFiles';
+import TextResultInput from './TextResultInput';
 import RunUsagePanel from './columns/RunUsagePanel';
 import { CalcAction, CalcTag } from './CalcDialog';
 import { useUsableFormulas, formulaLabel } from '@/lib/api/calcFormulas';
@@ -13,8 +15,8 @@ import { useHasPermission } from '@/stores/authStore';
 import {
   useSampleTestsForSample, useAssignTests, useStartTest, useEnterResults, useReviewTest, useDisposeSample, useResultHistory,
   SAMPLE_TEST_STATUS_BADGE, SAMPLE_TEST_STATUS_LABELS, EVALUATION_BADGE, EVALUATION_LABELS,
-  OVERALL_RESULT_BADGE, acceptanceText, alertLimitText, buildResultRows, previewEvaluation,
-  type SampleTest, type Result, type AssignTestsBody, type EnterResultsBody,
+  OVERALL_RESULT_BADGE, acceptanceText, alertLimitText, buildResultRows, missingVerdict, previewEvaluation,
+  type SampleTest, type Result, type AssignTestsBody, type EnterResultsBody, type ResultEdits,
 } from '@/lib/api/testing';
 import { useTestPanels, useTestDefinitions } from '@/lib/api/testDefinition';
 
@@ -22,7 +24,11 @@ function extractErr(err: unknown): string {
   return (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message ?? 'Operation failed';
 }
 
-export default function SampleTestsPanel({ sampleId, canRelease, status }: { sampleId: string; canRelease?: boolean; status?: string }) {
+export default function SampleTestsPanel({ sampleId, canRelease, status, openTest }: {
+  sampleId: string; canRelease?: boolean; status?: string;
+  /** Set from outside to show one test; a new object shows it again. */
+  openTest?: { id: string } | null;
+}) {
   const canEnter = useHasPermission('result.enter');
   const canDispose = useHasPermission('sample.dispose');
 
@@ -40,32 +46,70 @@ export default function SampleTestsPanel({ sampleId, canRelease, status }: { sam
   const canReleaseNow = status === 'IN_REVIEW' && allReviewed && !anyOos;
   const releaseHint = anyOos ? 'Out-of-spec results present' : !allReviewed ? 'All tests must be review-approved' : status !== 'IN_REVIEW' ? 'Send the sample to review first' : '';
 
-  return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5">
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5">
-          <FlaskConical size={15} className="text-gray-500" />Tests &amp; Results ({tests.length})
-        </h3>
-        {canEnter && (
-          <Button size="small" icon={<Plus size={13} />} onClick={() => setAssignOpen(true)}>Assign Tests</Button>
-        )}
-      </div>
+  // One test at a time. Opens on the first one that still needs work, then stays where the user puts it.
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => { if (openTest) setPicked(openTest.id); }, [openTest]);
+  const selected = tests.some((t) => t.id === picked) ? picked : null;
+  useEffect(() => {
+    if (selected || tests.length === 0) return;
+    const todo = tests.find((t) => t.status === 'PENDING' || t.status === 'IN_PROGRESS')
+      ?? tests.find((t) => t.status === 'COMPLETED') ?? tests[0]!;
+    setPicked(todo.id);
+  }, [selected, tests]);
 
+  const [unsaved, setUnsaved] = useState<Record<string, boolean>>({});
+  const onUnsaved = useCallback((id: string, dirty: boolean) => setUnsaved((p) => (!!p[id] === dirty ? p : { ...p, [id]: dirty })), []);
+
+  const assignButton = canEnter && (
+    <Button size="small" icon={<Plus size={13} />} onClick={() => setAssignOpen(true)}>Assign Tests</Button>
+  );
+
+  return (
+    <div id="step-testing" className="bg-white rounded-xl border border-gray-200">
       {isLoading ? (
-        <div className="text-sm text-gray-400 py-6 text-center">Loading tests…</div>
+        <div className="text-sm text-gray-500 py-10 text-center">Loading tests…</div>
       ) : tests.length === 0 ? (
-        <div className="text-sm text-gray-400 py-6 text-center">No tests assigned yet.</div>
+        <div className="py-10 text-center">
+          <p className="text-sm text-gray-500 mb-3">No tests assigned yet.</p>
+          {assignButton}
+        </div>
       ) : (
-        <div className="space-y-3">
-          {tests.map((t) => <TestCard key={t.id} test={t} canEnter={canEnter} />)}
+        <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)]">
+          <div className="border-b lg:border-b-0 lg:border-r border-gray-200 p-3">
+            <div className="flex items-center justify-between gap-2 mb-2 pl-2">
+              <h3 className="text-sm font-semibold text-gray-900">Tests</h3>
+              {assignButton}
+            </div>
+            <ul className="space-y-1">
+              {tests.map((t) => (
+                <li key={t.id}>
+                  <button
+                    type="button" aria-current={t.id === selected} onClick={() => setPicked(t.id)}
+                    className={`w-full text-left rounded-lg px-3 py-2 border ${t.id === selected ? 'bg-amber-50/70 border-amber-300' : 'border-transparent hover:bg-gray-50'}`}
+                  >
+                    <span className="block text-sm font-medium text-gray-900 truncate" title={t.test_name}>{t.test_name}</span>
+                    <span className="flex items-center gap-1.5 flex-wrap mt-1">
+                      <span className={`px-1.5 py-0.5 text-[11px] font-medium rounded border ${SAMPLE_TEST_STATUS_BADGE[t.status]}`}>{SAMPLE_TEST_STATUS_LABELS[t.status]}</span>
+                      {t.overall_result && <span className={`px-1.5 py-0.5 text-[11px] font-medium rounded border ${OVERALL_RESULT_BADGE[t.overall_result]}`}>{t.overall_result}</span>}
+                      {unsaved[t.id] && <span className="text-[11px] font-medium text-amber-700">Not saved</span>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="min-w-0">
+            {/* The others stay mounted but hidden, so values typed and not yet saved are kept. */}
+            {tests.map((t) => <div key={t.id} hidden={t.id !== selected}><TestCard test={t} canEnter={canEnter} onUnsaved={onUnsaved} /></div>)}
+          </div>
         </div>
       )}
 
       {showDisposition && (
-        <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between flex-wrap gap-2">
-          <div className="text-[11px] text-gray-500 uppercase tracking-wide flex items-center gap-1.5">
-            <ShieldCheck size={13} className="text-gray-400" />Disposition (e-signed)
-            {!canReleaseNow && releaseHint && <span className="normal-case text-amber-600">· {releaseHint}</span>}
+        <div id="step-decision" className="px-5 py-3 border-t border-gray-200 flex items-center justify-between flex-wrap gap-2 rounded-b-xl lg:pr-24">
+          <div className="text-sm text-gray-700 flex items-center gap-1.5">
+            <ShieldCheck size={15} className="text-gray-400" />Final decision (e-signed)
+            {!canReleaseNow && releaseHint && <span className="text-amber-700">· {releaseHint}</span>}
           </div>
           {canDispose && (
             <div className="flex items-center gap-2">
@@ -82,7 +126,7 @@ export default function SampleTestsPanel({ sampleId, canRelease, status }: { sam
   );
 }
 
-function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
+function TestCard({ test, canEnter, onUnsaved }: { test: SampleTest; canEnter: boolean; onUnsaved: (testId: string, dirty: boolean) => void }) {
   const { message } = App.useApp();
   const canReview = useHasPermission('result.review');
   const startMut = useStartTest(test.id);
@@ -91,8 +135,10 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   // edited (unsaved) values keyed by result_id
-  const [edits, setEdits] = useState<Record<string, { numeric_value?: number | null; text_value?: string | null }>>({});
+  const [edits, setEdits] = useState<ResultEdits>({});
   useEffect(() => { setEdits({}); }, [test.id, test.results.length]);
+  const dirty = Object.keys(edits).length > 0;
+  useEffect(() => { onUnsaved(test.id, dirty); }, [onUnsaved, test.id, dirty]);
 
   const isText = (r: Result) => r.min_value == null && r.max_value == null;
   const started = test.status !== 'PENDING';
@@ -104,8 +150,11 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
   const { required: requiredFormula, options: formulaOptions } = useUsableFormulas(test.method_id, canReadFormulas);
   const canCalculate = editable && formulaOptions.length > 0;
 
+  // The instrument decides which checks apply: its calibration now, its raw data at review.
+  const canPickInstrument = useHasPermission('equipment.read');
+  const [instrumentId, setInstrumentId] = useState<string | undefined>();
   const start = async () => {
-    try { await startMut.mutateAsync({}); message.success('Test started — enter the measured results'); }
+    try { await startMut.mutateAsync({ instrument_id: instrumentId }); message.success('Test started — enter the measured results'); }
     catch (e) { message.error(extractErr(e)); }
   };
 
@@ -131,6 +180,8 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
   const save = () => {
     const { rows, changed } = buildResultRows(test.results, edits);
     if (rows.length === 0) return message.info('No changes to save');
+    const unjudged = missingVerdict(test.results, edits);
+    if (unjudged) return message.warning(`Say whether ${unjudged.analyte_name} complies`);
     if (changed > 0) return setPendingRows(rows);
     void submitRows(rows);
   };
@@ -168,10 +219,10 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
   ].filter(Boolean);
 
   return (
-    <div className="border border-gray-200 rounded-lg p-4">
+    <div className="p-5">
       <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-sm font-medium text-gray-900">{test.test_name}</span>
+          <span className="text-base font-semibold text-gray-900">{test.test_name}</span>
           <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${SAMPLE_TEST_STATUS_BADGE[test.status]}`}>{SAMPLE_TEST_STATUS_LABELS[test.status]}</span>
           {test.overall_result && (
             <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${OVERALL_RESULT_BADGE[test.overall_result]}`}>{test.overall_result}</span>
@@ -179,6 +230,7 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
           {test.analyst_name && <span className="text-[11px] text-gray-500">· {test.analyst_name}</span>}
         </div>
         <div className="flex items-center gap-2">
+          {canEnter && !started && canPickInstrument && !test.instrument_id && <InstrumentSelect size="small" className="w-56" value={instrumentId} onChange={setInstrumentId} />}
           {canEnter && !started && (
             <Button size="small" type="primary" icon={<Play size={13} />} loading={startMut.isPending} onClick={start}>Start Test</Button>
           )}
@@ -206,15 +258,16 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
       )}
       {/* #1 — guidance / state hint */}
       {!started ? (
-        <div className="text-[11px] text-amber-600 mb-2">Not started. Click <b>Start Test</b> to begin and record the measured results.</div>
+        <div className="text-xs text-amber-700 mb-3">Not started. Choose the instrument if the test uses one, then click <b>Start Test</b> to begin and record the measured results.</div>
       ) : editable ? (
-        <div className="text-[11px] text-gray-400 mb-2">Enter the value measured on the instrument for each analyte; a value outside the acceptance range is flagged <b>OOS</b> when you save, and one inside it but outside the alert limits is flagged <b>OOT</b>. Changing a value that was already saved needs a reason.{requiredFormula ? <> Numeric results of this method are calculated with <b>{formulaLabel(requiredFormula)}</b>: use <b>Calculate</b> and enter the raw data.</> : null}</div>
+        <div className="text-xs text-gray-500 mb-3">Enter the measured value for each analyte, then save. <Tooltip title="A value outside the acceptance range is flagged OOS when you save. One inside it but outside the alert limits is flagged OOT. Changing a value that was already saved needs a reason."><Info size={13} className="inline -mt-0.5 text-gray-400" tabIndex={0} aria-label="How results are checked" /></Tooltip>{requiredFormula ? <> Numeric results of this method are calculated with <b>{formulaLabel(requiredFormula)}</b>: use <b>Calculate</b> and enter the raw data.</> : null}</div>
       ) : null}
       {test.guidance && <div className="text-[11px] text-gray-400 mb-2 italic">{test.guidance}</div>}
 
-      <Table<Result>
-        size="small" rowKey="id" dataSource={test.results} pagination={false}
-        locale={{ emptyText: 'No analytes.' }}
+      {test.results.length === 0 ? (
+        <p className="text-sm text-gray-500 rounded-md border border-dashed border-gray-300 px-3 py-3">No analytes to measure are listed for this test.</p>
+      ) : <Table<Result>
+        size="small" rowKey="id" dataSource={test.results} pagination={false} scroll={{ x: 700 }}
         columns={[
           { title: 'Analyte', dataIndex: 'analyte_name', ellipsis: true },
           {
@@ -240,10 +293,7 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
                 // Analytical result value in the data typeface (FQS-QK-UIUX-002 §5).
                 return <div><span className="text-sm text-gray-900 font-mono tabular">{r.numeric_value ?? r.text_value ?? '—'}</span>{calcTag}</div>;
               }
-              if (isText(r)) {
-                const val = edits[r.id]?.text_value ?? r.text_value ?? '';
-                return <Input size="small" value={val} onChange={(e) => setEdits((p) => ({ ...p, [r.id]: { text_value: e.target.value } }))} />;
-              }
+              if (isText(r)) return <TextResultInput result={r} edit={edits[r.id]} onChange={(v) => setEdits((p) => ({ ...p, [r.id]: v }))} />;
               if (requiredFormula) {
                 // The server refuses a typed value for this method: the number comes from the calculation.
                 return (
@@ -285,7 +335,7 @@ function TestCard({ test, canEnter }: { test: SampleTest; canEnter: boolean }) {
             },
           },
         ]}
-      />
+      />}
 
       {history.length > 0 && (
         <div className="mt-2">

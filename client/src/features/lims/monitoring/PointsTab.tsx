@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Input, Modal, Radio, Select, Switch, Table } from 'antd';
+import { App, Button, Input, Modal, Radio, Select, Switch } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { Pencil, Plus } from 'lucide-react';
 import { EMPTY, F, Pill, extractErr } from '../resources/shared';
 import { useHasPermission } from '@/stores/authStore';
@@ -27,9 +28,8 @@ export default function PointsTab({ catalog }: { catalog: MonitoringCatalog | un
         {canManage && <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New point</Button>}
       </div>
 
-      <Table<MonitoringPoint>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No sampling points yet.')}
+      <ListTable<MonitoringPoint>
+        name="lims.points-tab" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No sampling points yet.')}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 140, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
           { title: 'Kind', width: 100, render: (_: unknown, r) => (r.kind === 'EM' ? 'Room' : 'Water') },

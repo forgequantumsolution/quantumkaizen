@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { App, AutoComplete, Button, DatePicker, Input, InputNumber, Modal, Select, Table, Tooltip } from 'antd';
+import { App, AutoComplete, Button, DatePicker, Input, InputNumber, Modal, Select, Tooltip } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { CheckCircle2, Plus, XCircle } from 'lucide-react';
 import dayjs, { type Dayjs } from 'dayjs';
 import SignDialog, { MIN_REASON_LENGTH, type SignValues } from '../resources/SignDialog';
@@ -60,9 +61,8 @@ export default function MediaFillsTab({ catalog }: { catalog: MonitoringCatalog 
         </div>
       )}
 
-      <Table<MediaFill>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No media fill has been recorded.')}
+      <ListTable<MediaFill>
+        name="lims.media-fills-tab" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No media fill has been recorded.')}
         expandable={{
           expandedRowRender: (m) => (
             <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-2 text-xs py-1">

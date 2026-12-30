@@ -1,10 +1,10 @@
-import { useState } from 'react';
-import ConnectedRecords from '@/components/record/ConnectedRecords';
+import { useEffect, useState } from 'react';
+import { useConnectedTab } from '@/components/record/useConnectedTab';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { App, Button, DatePicker, Input, InputNumber, Modal, Radio, Select, Spin, Table } from 'antd';
-import { ArrowLeft, TestTube, History, Boxes, Plus, ArrowRightLeft, FileBadge, Trash2, PackageCheck, Check, X, Tag, FileText } from 'lucide-react';
+import { App, Button, DatePicker, Dropdown, Input, InputNumber, Modal, Radio, Select, Spin, Table, Tabs, type MenuProps } from 'antd';
+import { ArrowLeft, Ban, MoreHorizontal, History, Boxes, Plus, ArrowRightLeft, FileBadge, Trash2, PackageCheck, Check, X, Tag, FileText } from 'lucide-react';
 import { formatDate, formatDateTime } from '@/lib/utils';
-import { useGenerateCoa } from '@/lib/api/coa';
+import { useCoas, useGenerateCoa } from '@/lib/api/coa';
 import type { Dayjs } from 'dayjs';
 import { QRCodeSVG } from 'qrcode.react';
 import PageContainer from '@/components/layout/PageContainer';
@@ -12,21 +12,16 @@ import UnitSelect from './UnitSelect';
 import { useHasPermission } from '@/stores/authStore';
 import {
   useSample, useTransitionSample, useAddCustody, useAddAliquot, useStorageLocations, useDeleteSample, useReceiveSample,
-  SAMPLE_STATUS_LABELS, RECEIPT_CHECKS, RECEIPT_DECISION_LABELS, SAMPLING_PLAN_LABELS,
+  SAMPLE_STATUS_LABELS, SAMPLE_NEXT_STEPS, RECEIPT_CHECKS, RECEIPT_DECISION_LABELS, SAMPLING_PLAN_LABELS,
   type SampleStatus, type CustodyAction, type Aliquot, type ReceiptDecision, type SampleDetail,
 } from '@/lib/api/samples';
 import { STATUS_BADGE, isSampleOverdue } from './SampleListPage';
+import { useSampleTestsForSample } from '@/lib/api/testing';
+import SampleProgress, { type ProgressStep } from './SampleProgress';
+import SampleReviewTab from './SampleReviewTab';
 import SampleTestsPanel from './SampleTestsPanel';
 import LabelPrintDialog, { sampleLabel } from './LabelPrint';
 
-// Lifecycle progression only. Final RELEASE/REJECT is an e-signed disposition
-// (see SampleTestsPanel) — gated on reviewed tests + no OOS — not a free enum hop.
-const NEXT: Record<SampleStatus, { status: SampleStatus; label: string; danger?: boolean }[]> = {
-  REGISTERED: [{ status: 'IN_TESTING', label: 'Start Testing' }, { status: 'CANCELLED', label: 'Cancel', danger: true }],
-  IN_TESTING: [{ status: 'IN_REVIEW', label: 'Send to Review' }],
-  IN_REVIEW: [{ status: 'IN_TESTING', label: 'Return to Testing' }],
-  RELEASED: [], REJECTED: [], CANCELLED: [],
-};
 const CUSTODY_ACTIONS: CustodyAction[] = ['RECEIVED', 'TRANSFERRED', 'STORED', 'RETURNED', 'DISPOSED'];
 
 export default function SampleDetailPage() {
@@ -48,6 +43,27 @@ export default function SampleDetailPage() {
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [labelOpen, setLabelOpen] = useState(false);
   const canReadResults = useHasPermission('result.read');
+  const canReadCoa = useHasPermission('coa.read');
+  const { data: testData } = useSampleTestsForSample(id);
+  const tests = testData?.data ?? [];
+  const { data: coas, isLoading: coaLoading } = useCoas({ sample_id: id }, !!id && canReadCoa && s?.status === 'RELEASED');
+  // The certificate in force; a revoked one can be replaced.
+  const coa = coas?.data.find((c) => c.status !== 'REVOKED');
+  const connectedTab = useConnectedTab('Sample', id);
+
+  // Clicking a progress step opens its part of the page and marks it briefly.
+  const [tab, setTab] = useState('tests');
+  const [openTest, setOpenTest] = useState<{ id: string } | null>(null);
+  const [target, setTarget] = useState<{ id: string } | null>(null);
+  useEffect(() => {
+    if (!target) return;
+    const frame = requestAnimationFrame(() => {
+      const el = document.getElementById(target.id);
+      el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      el?.animate([{ boxShadow: '0 0 0 3px rgba(201, 168, 76, 0.7)' }, { boxShadow: '0 0 0 3px rgba(201, 168, 76, 0)' }], { duration: 1400, easing: 'ease-out' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
 
   if (isLoading || !s) {
     return <PageContainer><div className="flex items-center justify-center py-32"><Spin /></div></PageContainer>;
@@ -74,94 +90,67 @@ export default function SampleDetailPage() {
     } catch (e) { message.error(extractErr(e)); }
   };
 
-  return (
-    <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div className="flex items-center gap-2 min-w-0">
-          <Link to="/lims/samples" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900"><ArrowLeft size={14} /> Back</Link>
-          <span className="text-gray-300">·</span>
-          <span className="font-mono text-sm text-gray-700">{s.sample_number}</span>
-          <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${STATUS_BADGE[s.status]}`}>{SAMPLE_STATUS_LABELS[s.status]}</span>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button icon={<Tag size={14} />} onClick={() => setLabelOpen(true)}>Print label</Button>
-          {canReadResults && <Button icon={<FileText size={14} />} onClick={() => nav(`/lims/samples/${s.id}/record`)}>Analytical record</Button>}
-          {canUpdate && !s.receipt_status && s.status === 'REGISTERED' && (
-            <Button icon={<PackageCheck size={14} />} onClick={() => setReceiptOpen(true)}>Record receipt</Button>
-          )}
-          {canUpdate && NEXT[s.status].map((t) => (
-            <Button key={t.status} danger={t.danger} type={t.danger ? 'default' : 'primary'} onClick={() => doTransition(t.status, t.label, t.danger)} loading={transitionMut.isPending}>
-              {t.label}
-            </Button>
-          ))}
-          {canGenerateCoa && s.status === 'RELEASED' && (
-            <Button type="primary" icon={<FileBadge size={14} />} onClick={doGenerateCoa} loading={generateCoaMut.isPending}>
-              Generate CoA
-            </Button>
-          )}
-          {canUpdate && s.status === 'REGISTERED' && (
-            <Button danger icon={<Trash2 size={14} />} onClick={doDelete} loading={deleteMut.isPending}>Delete</Button>
-          )}
-        </div>
-      </div>
+  const needsReceipt = canUpdate && !s.receipt_status && s.status === 'REGISTERED';
+  const steps = canUpdate ? SAMPLE_NEXT_STEPS[s.status] : [];
+  const overdue = isSampleOverdue(s);
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
-        {/* Info */}
-        <div className="lg:col-span-2 bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2"><TestTube size={18} className="text-gray-400" />{s.product_name}</h2>
-          <div className="flex items-end gap-8 flex-wrap mb-4 pb-4 border-b border-gray-100">
-            <div>
-              <div className="text-[11px] text-gray-500 uppercase tracking-wide">A.R. No.</div>
-              <div className="text-xl font-semibold font-mono text-gray-900 mt-0.5">{s.ar_number ?? '—'}</div>
-            </div>
-            <div>
-              <div className="text-[11px] text-gray-500 uppercase tracking-wide">Due</div>
-              <div className={`text-sm mt-0.5 ${isSampleOverdue(s) ? 'text-red-600 font-semibold' : 'text-gray-900'}`}>
-                {s.due_at ? formatDate(s.due_at) : '—'}{isSampleOverdue(s) && ' · overdue'}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-gray-500 uppercase tracking-wide">Receipt in QC</div>
-              <div className="text-sm text-gray-900 mt-0.5">{s.receipt_status ? RECEIPT_DECISION_LABELS[s.receipt_status] : 'Not recorded'}</div>
-            </div>
+  const menu: NonNullable<MenuProps['items']> = [{ key: 'label', icon: <Tag size={14} />, label: 'Print label', onClick: () => setLabelOpen(true) }];
+  if (canReadResults) menu.push({ key: 'record', icon: <FileText size={14} />, label: 'Analytical record', onClick: () => nav(`/lims/samples/${s.id}/record`) });
+  if (canUpdate && s.status === 'REGISTERED') {
+    menu.push({ type: 'divider' });
+    steps.filter((t) => t.danger).forEach((t) => menu.push({ key: t.status, danger: true, icon: <Ban size={14} />, label: `${t.label} sample`, onClick: () => doTransition(t.status, `${t.label} sample`, true) }));
+    menu.push({ key: 'delete', danger: true, icon: <Trash2 size={14} />, label: 'Delete', onClick: doDelete });
+  }
+
+  const details: [string, string | null | undefined, boolean?][] = [
+    ['A.R. No.', s.ar_number, true],
+    ['Batch', s.batch_no, true],
+    ['Type', s.sample_type],
+    ['Priority', s.priority],
+    ['Specification', s.specification_label],
+    ['Lab', s.lab_name],
+    ['Quantity', s.quantity != null ? `${s.quantity} ${s.unit ?? ''}` : null],
+    ['Source', s.source_site],
+    ['Current location', s.current_location_name],
+    ['Sampling point', s.sampling_point_name],
+    ['Sampling plan', s.sampling_plan ? SAMPLING_PLAN_LABELS[s.sampling_plan] : null],
+    ['Containers', containersText(s)],
+    ['Customer', s.customer_name],
+    ['Supplier', s.supplier_name],
+    ['Collected', s.collected_at ? formatDate(s.collected_at) : null],
+    ['Received', s.received_at ? formatDate(s.received_at) : null],
+  ];
+  const missing = details.filter(([, v]) => !v).map(([label]) => label);
+
+  const detailsTab = (
+    <div className="space-y-4">
+      <div id="step-registered" className="bg-white rounded-xl border border-gray-200 p-5 flex gap-8 flex-wrap md:flex-nowrap">
+        <div className="flex-1 min-w-0">
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-6 gap-y-4">
+            {details.map(([label, value, mono]) => value ? <Field key={label} label={label} value={value} mono={mono} /> : null)}
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
-            <Field label="Batch" value={s.batch_no ?? '—'} mono />
-            <Field label="Type" value={s.sample_type ?? '—'} />
-            <Field label="Priority" value={s.priority ?? '—'} />
-            <Field label="Specification" value={s.specification_label ?? '—'} />
-            <Field label="Lab" value={s.lab_name ?? '—'} />
-            <Field label="Quantity" value={s.quantity != null ? `${s.quantity} ${s.unit ?? ''}` : '—'} />
-            <Field label="Source" value={s.source_site ?? '—'} />
-            <Field label="Current Location" value={s.current_location_name ?? '—'} />
-            <Field label="Sampling Point" value={s.sampling_point_name ?? '—'} />
-            <Field label="Sampling Plan" value={s.sampling_plan ? SAMPLING_PLAN_LABELS[s.sampling_plan] : '—'} />
-            <Field label="Containers" value={containersText(s)} />
-            {s.customer_name && <Field label="Customer" value={s.customer_name} />}
-            {s.supplier_name && <Field label="Supplier" value={s.supplier_name} />}
-            <Field label="Collected" value={s.collected_at ? formatDate(s.collected_at) : '—'} />
-            <Field label="Received" value={s.received_at ? formatDate(s.received_at) : '—'} />
-          </div>
+          {missing.length > 0 && <p className="text-xs text-gray-500 mt-4 pt-3 border-t border-gray-100">Not filled in: {missing.join(', ')}</p>}
           {s.remarks && <p className="text-sm text-gray-600 mt-3 pt-3 border-t border-gray-100">{s.remarks}</p>}
         </div>
-        {/* Barcode */}
-        <div className="bg-white rounded-xl border border-gray-200 p-5 flex flex-col items-center justify-center text-center">
-          <div className="text-[11px] text-gray-500 uppercase tracking-wide mb-2">Sample Barcode</div>
-          <QRCodeSVG value={s.barcode} size={120} />
-          <div className="font-mono text-sm text-gray-800 mt-2">{s.barcode}</div>
+        <div className="shrink-0 text-center">
+          <QRCodeSVG value={s.barcode} size={96} />
+          <div className="font-mono text-xs text-gray-700 mt-2">{s.barcode}</div>
         </div>
       </div>
-
       <ReceiptCard s={s} />
+    </div>
+  );
 
-      {/* Aliquots */}
-      <div className="bg-white rounded-xl border border-gray-200 p-5 mb-4">
+  const storageTab = (
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+      <div className="bg-white rounded-xl border border-gray-200 p-5">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5"><Boxes size={15} className="text-gray-500" />Aliquots &amp; Storage ({s.aliquots.length})</h3>
+          <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5"><Boxes size={15} className="text-gray-500" />Aliquots ({s.aliquots.length})</h3>
           {canUpdate && s.status !== 'RELEASED' && s.status !== 'REJECTED' && <Button size="small" icon={<Plus size={13} />} onClick={() => setAliquotOpen(true)}>Add Aliquot</Button>}
         </div>
+        {s.aliquots.length === 0 ? <p className="text-sm text-gray-500">No aliquots drawn yet.</p> : (
         <Table<Aliquot> size="small" rowKey="id" dataSource={s.aliquots} pagination={false}
-          locale={{ emptyText: 'No aliquots drawn yet.' }}
+          scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Code', dataIndex: 'code', width: 180, render: (v: string) => <span className="font-mono">{v}</span> },
             { title: 'Storage', render: (_: unknown, r) => r.storage_location_name ?? '—' },
@@ -170,19 +159,14 @@ export default function SampleDetailPage() {
             { title: 'Expiry', width: 110, render: (_: unknown, r) => (r.expiry_at ? formatDate(r.expiry_at) : '—') },
           ]}
         />
+        )}
       </div>
-
-      {/* Tests & Results (LIMS 2.0 — assign → enter results → review → disposition) */}
-      <div className="mb-4">
-        <SampleTestsPanel sampleId={s.id} status={s.status} canRelease={s.status !== 'RELEASED' && s.status !== 'REJECTED'} />
-      </div>
-
-      {/* Chain of custody */}
       <div className="bg-white rounded-xl border border-gray-200 p-5">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5"><History size={15} className="text-gray-500" />Chain of Custody ({s.custody_events.length})</h3>
+          <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5"><History size={15} className="text-gray-500" />Chain of custody ({s.custody_events.length})</h3>
           {canUpdate && s.status !== 'RELEASED' && s.status !== 'REJECTED' && <Button size="small" icon={<ArrowRightLeft size={13} />} onClick={() => setCustodyOpen(true)}>Record Event</Button>}
         </div>
+        {s.custody_events.length === 0 && <p className="text-sm text-gray-500">No custody events recorded yet.</p>}
         <ol className="relative border-l border-gray-200 ml-2">
           {s.custody_events.map((c) => (
             <li key={c.id} className="ml-4 pb-4 last:pb-0">
@@ -199,8 +183,68 @@ export default function SampleDetailPage() {
           ))}
         </ol>
       </div>
+    </div>
+  );
 
-      <ConnectedRecords type="Sample" id={id!} className="mt-4" />
+  const show = (key: string, elementId: string) => { setTab(key); setTarget({ id: elementId }); };
+  const onStep = (step: ProgressStep) => {
+    if (step === 'registered') show('details', 'step-registered');
+    else if (step === 'receipt') {
+      if (needsReceipt) setReceiptOpen(true);
+      else show('details', 'step-receipt');
+    } else if (step === 'testing') show('tests', 'step-testing');
+    else if (step === 'review') show('review', 'step-review');
+    // The decision is signed under the tests; once made, it is read next to the reviews.
+    else if (s.status === 'IN_REVIEW') show('tests', 'step-decision');
+    else show('review', 'step-release');
+  };
+
+  const count = (n: number | undefined) => (n ? ` (${n})` : '');
+
+  return (
+    <PageContainer noSpacing>
+      <div className="bg-white rounded-xl border border-gray-200 mb-2">
+        <div className="flex items-start justify-between gap-3 px-5 py-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-3 flex-wrap">
+              <Link to="/lims/samples" aria-label="Back to samples" className="text-gray-500 hover:text-gray-900"><ArrowLeft size={18} /></Link>
+              <h2 className="text-lg font-semibold text-gray-900">{s.product_name}</h2>
+              <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-full border ${STATUS_BADGE[s.status]}`}>{SAMPLE_STATUS_LABELS[s.status]}</span>
+            </div>
+            <div className="flex items-center gap-x-5 gap-y-1 flex-wrap text-sm text-gray-600 mt-1.5 pl-[30px]">
+              <span className="font-mono text-gray-800">{s.sample_number}</span>
+              {s.ar_number && <span>A.R. <span className="font-mono text-gray-800">{s.ar_number}</span></span>}
+              {s.batch_no && <span>Batch <span className="font-mono text-gray-800">{s.batch_no}</span></span>}
+              {s.due_at && <span className={overdue ? 'text-red-600 font-medium' : ''}>Due {formatDate(s.due_at)}{overdue && ' (overdue)'}</span>}
+            </div>
+          </div>
+          <Dropdown menu={{ items: menu }} trigger={['click']} placement="bottomRight">
+            <Button icon={<MoreHorizontal size={16} />} loading={deleteMut.isPending}>More</Button>
+          </Dropdown>
+        </div>
+        <SampleProgress sample={s} tests={tests} coa={coa} onStep={onStep} actions={<>
+          {/* Starting a test moves the sample to testing, so with tests on it there is no second start button. */}
+          {steps.filter((t) => !t.danger && !(t.status === 'IN_TESTING' && s.status === 'REGISTERED' && tests.length > 0)).map((t) => (
+            <Button key={t.status} type={needsReceipt || s.status === 'IN_REVIEW' ? 'default' : 'primary'} onClick={() => doTransition(t.status, t.label)} loading={transitionMut.isPending}>{t.label}</Button>
+          ))}
+          {needsReceipt && <Button type="primary" icon={<PackageCheck size={14} />} onClick={() => setReceiptOpen(true)}>Record receipt</Button>}
+          {coa && <Button icon={<FileBadge size={14} />} onClick={() => nav(`/lims/coa/${coa.id}`)}>Open CoA</Button>}
+          {canGenerateCoa && !coa && !coaLoading && s.status === 'RELEASED' && <Button type="primary" icon={<FileBadge size={14} />} onClick={doGenerateCoa} loading={generateCoaMut.isPending}>Generate CoA</Button>}
+        </>} />
+      </div>
+
+      {/* Tabs stay mounted once opened, so results typed but not saved survive a look at another tab. */}
+      <Tabs
+        activeKey={tab}
+        onChange={setTab}
+        items={[
+          { key: 'tests', label: `Tests & results${count(tests.length)}`, children: <SampleTestsPanel sampleId={s.id} status={s.status} canRelease={s.status !== 'RELEASED' && s.status !== 'REJECTED'} openTest={openTest} /> },
+          { key: 'review', label: 'Review & release', children: <SampleReviewTab sample={s} tests={tests} coa={coa} onOpenTest={(testId) => { setOpenTest({ id: testId }); show('tests', 'step-testing'); }} /> },
+          { key: 'details', label: 'Sample details', children: detailsTab },
+          { key: 'storage', label: `Storage & custody${count(s.aliquots.length + s.custody_events.length)}`, children: storageTab },
+          ...connectedTab,
+        ]}
+      />
 
       <CustodyModal open={custodyOpen} onClose={() => setCustodyOpen(false)} id={id!} storageOpts={storageOpts} currentLocId={s.current_location_id} />
       <ReceiptModal open={receiptOpen} onClose={() => setReceiptOpen(false)} id={id!} />
@@ -210,8 +254,8 @@ export default function SampleDetailPage() {
   );
 }
 
-const containersText = (s: SampleDetail): string => {
-  if (s.containers_total == null && s.containers_sampled == null) return '—';
+const containersText = (s: SampleDetail): string | null => {
+  if (s.containers_total == null && s.containers_sampled == null) return null;
   if (s.containers_total == null) return `${s.containers_sampled} sampled`;
   return s.containers_sampled != null ? `${s.containers_sampled} sampled of ${s.containers_total} received` : `${s.containers_total} received`;
 };
@@ -224,10 +268,12 @@ const RECEIPT_BADGE: Record<ReceiptDecision, string> = {
 
 /** The receipt as it was recorded. Read-only: a receipt is recorded once. */
 function ReceiptCard({ s }: { s: SampleDetail }) {
-  if (!s.receipt_status) return null;
+  if (!s.receipt_status) {
+    return <div id="step-receipt" className="bg-white rounded-xl border border-gray-200 p-5 text-sm text-gray-500">Receipt in QC was not recorded for this sample.</div>;
+  }
   const checklist = s.receipt_checklist ?? [];
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5 mb-4">
+    <div id="step-receipt" className="bg-white rounded-xl border border-gray-200 p-5">
       <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
         <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5"><PackageCheck size={15} className="text-gray-500" />Receipt in QC</h3>
         <span className="inline-flex items-center gap-2">

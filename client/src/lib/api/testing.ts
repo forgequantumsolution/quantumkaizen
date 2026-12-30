@@ -1,7 +1,7 @@
 /**
  * LIMS 2.0 — Testing & Results API client. Backend: /api/testing.
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
 export type Evaluation = 'PENDING' | 'PASS' | 'OOS' | 'OOT' | 'NA';
@@ -40,6 +40,8 @@ export interface Result {
   is_out_of_spec: boolean;
   min_value: number | null;
   max_value: number | null;
+  /** The specification's wording for a written result, e.g. "White, round tablets". */
+  text_criteria?: string | null;
   /** Alert (trend) limits: a value inside the specification but outside these is OOT. */
   alert_min?: number | null;
   alert_max?: number | null;
@@ -102,6 +104,8 @@ export interface Worklist {
   status: WorklistStatus;
   analyst_name: string | null;
   instrument_id: string | null;
+  /** Code and name of the instrument, or the text typed on older worklists. */
+  instrument_name?: string | null;
   system_suitability: string | null;
   notes: string | null;
   test_count: number;
@@ -128,7 +132,7 @@ export interface StartTestBody {
 export interface EnterResultsBody {
   analyst_name?: string;
   instrument_id?: string;
-  results: { result_id: string; numeric_value?: number | null; text_value?: string | null }[];
+  results: { result_id: string; numeric_value?: number | null; text_value?: string | null; complies?: boolean }[];
   /** Required (10+ characters) when a value that was already saved is changed. */
   change_reason?: string | null;
 }
@@ -189,6 +193,12 @@ export const useSampleTests = (
     enabled: options.enabled ?? true,
   });
 
+/** A sample's status follows its tests, and a failed result opens an investigation. */
+const followTests = (qc: QueryClient) => {
+  qc.invalidateQueries({ queryKey: ['samples'] });
+  qc.invalidateQueries({ queryKey: ['oos'] });
+};
+
 export const useAssignTests = (sampleId: string) => {
   const qc = useQueryClient();
   return useMutation<AssignTestsResponse, unknown, AssignTestsBody>({
@@ -208,6 +218,7 @@ export const useStartTest = (testId: string) => {
       qc.invalidateQueries({ queryKey: keys.test(testId) });
       qc.invalidateQueries({ queryKey: keys.testsForSample(t.sample_id) });
       qc.invalidateQueries({ queryKey: keys.all });
+      followTests(qc);
     },
   });
 };
@@ -220,6 +231,7 @@ export const useEnterResults = (testId: string) => {
       qc.invalidateQueries({ queryKey: keys.test(testId) });
       qc.invalidateQueries({ queryKey: keys.testsForSample(t.sample_id) });
       qc.invalidateQueries({ queryKey: keys.all });
+      followTests(qc);
     },
   });
 };
@@ -240,6 +252,7 @@ export const useReviewTest = (testId: string) => {
       qc.invalidateQueries({ queryKey: keys.test(testId) });
       qc.invalidateQueries({ queryKey: keys.testsForSample(t.sample_id) });
       qc.invalidateQueries({ queryKey: keys.all });
+      followTests(qc);
     },
   });
 };
@@ -362,12 +375,12 @@ export function specLimitLabel(r: Pick<Result, 'min_value' | 'max_value'>): stri
 }
 
 // Acceptance criteria in words (with unit), for the analyst worksheet.
-export function acceptanceText(r: Pick<Result, 'min_value' | 'max_value' | 'unit'>): string {
+export function acceptanceText(r: Pick<Result, 'min_value' | 'max_value' | 'unit' | 'text_criteria'>): string {
   const u = r.unit ? ` ${r.unit}` : '';
   if (r.min_value != null && r.max_value != null) return `${r.min_value} – ${r.max_value}${u}`;
   if (r.max_value != null) return `≤ ${r.max_value}${u}`;
   if (r.min_value != null) return `≥ ${r.min_value}${u}`;
-  return 'Qualitative (no numeric limit)';
+  return r.text_criteria || 'Qualitative (no numeric limit)';
 }
 
 // Live PASS/OOS/OOT preview as the analyst types, before saving. The server
@@ -387,7 +400,16 @@ export function previewEvaluation(
 export const hasSavedValue = (r: Pick<Result, 'numeric_value' | 'text_value'>): boolean =>
   r.numeric_value != null || (r.text_value != null && r.text_value !== '');
 
-type ResultEdits = Record<string, { numeric_value?: number | null; text_value?: string | null }>;
+export type ResultEdits = Record<string, { numeric_value?: number | null; text_value?: string | null; complies?: boolean }>;
+
+/** A written result that must be judged against the specification's wording. */
+export const isJudged = (r: Pick<Result, 'min_value' | 'max_value' | 'text_criteria'>): boolean => r.min_value == null && r.max_value == null && !!r.text_criteria;
+/** What was decided when a written result was saved. */
+export const savedVerdict = (r: Pick<Result, 'evaluation'>): boolean | undefined => (r.evaluation === 'PASS' ? true : r.evaluation === 'OOS' ? false : undefined);
+
+/** The first written result still waiting for "Complies" or "Does not comply". */
+export const missingVerdict = (results: Result[], edits: ResultEdits): Result | undefined =>
+  results.find((r) => isJudged(r) && !!edits[r.id]?.text_value?.trim() && edits[r.id]?.complies === undefined);
 
 /**
  * Turn the unsaved grid edits into the request rows, and count how many replace
@@ -403,7 +425,8 @@ export function buildResultRows(results: Result[], edits: ResultEdits): { rows: 
     if (!saved) continue;
     const numeric = v.numeric_value ?? null;
     const text = v.text_value ?? null;
-    const same = saved.numeric_value === numeric && (saved.text_value ?? '') === (text ?? '');
+    const same = saved.numeric_value === numeric && (saved.text_value ?? '') === (text ?? '')
+      && (v.complies === undefined || v.complies === savedVerdict(saved));
     if (hasSavedValue(saved)) {
       if (same) continue; // nothing actually changed
       changed += 1;

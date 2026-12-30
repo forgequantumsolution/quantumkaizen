@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Drawer, Input, InputNumber, Select, Space, Table, Tooltip } from 'antd';
+import { App, Button, Drawer, Input, InputNumber, Select, Space, Tooltip } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { Calculator, Plus } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import SignDialog, { MIN_REASON_LENGTH, type SignValues } from './resources/SignDialog';
@@ -66,9 +67,8 @@ export default function FormulasPage() {
         action={canManage && <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New version</Button>}
       />
 
-      <Table<CalcFormula>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No formula versions match.')}
+      <ListTable<CalcFormula>
+        name="lims.formulas" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No formula versions match.')}
         expandable={{
           expandRowByClick: true,
           expandedRowRender: (f) => <FormulaDetail formula={f} def={kinds?.data.find((k) => k.kind === f.kind)} />,

@@ -94,8 +94,10 @@ export const useUpdateStorage = (id: string) => { const qc = useQueryClient(); r
 export const useDeleteStorage = () => { const qc = useQueryClient(); return useMutation<void, unknown, string>({ mutationFn: (id) => api.delete(`/samples/storage-locations/${id}`).then(() => undefined), onSuccess: () => qc.invalidateQueries({ queryKey: keys.storage }) }); };
 
 // ── Samples ──
-export const useSamples = (params: { status?: SampleStatus; search?: string; lab_id?: string } = {}) =>
-  useQuery<{ data: SampleSummary[]; total: number }>({ queryKey: keys.list(params), queryFn: () => api.get('/samples', { params: { ...params, page_size: 200 } }).then((r) => r.data) });
+export type SampleSortField = 'sample_number' | 'created_at' | 'due_at';
+export const useSamples = (params: { status?: SampleStatus; search?: string; lab_id?: string; page?: number; page_size?: number; sort_by?: SampleSortField; sort_dir?: 'asc' | 'desc' } = {}) =>
+  useQuery<{ data: SampleSummary[]; total: number }>({ queryKey: keys.list(params), queryFn: () => api.get('/samples', { params: { page_size: 200, ...params } }).then((r) => r.data),
+    placeholderData: (prev) => prev }); // keep the table steady while the next page loads
 export const useSample = (id: string | undefined) =>
   useQuery<SampleDetail>({ queryKey: keys.detail(id ?? ''), queryFn: () => api.get(`/samples/${id}`).then((r) => r.data), enabled: !!id });
 export const useRegisterSample = () => { const qc = useQueryClient(); return useMutation<SampleDetail, unknown, RegisterSampleBody>({ mutationFn: (b) => api.post('/samples', b).then((r) => r.data),
@@ -109,4 +111,13 @@ export const useDeleteSample = () => { const qc = useQueryClient(); return useMu
 
 export const SAMPLE_STATUS_LABELS: Record<SampleStatus, string> = {
   REGISTERED: 'Registered', IN_TESTING: 'In Testing', IN_REVIEW: 'In Review', RELEASED: 'Released', REJECTED: 'Rejected', CANCELLED: 'Cancelled',
+};
+
+// Lifecycle progression only. Final RELEASE/REJECT is an e-signed disposition
+// (see SampleTestsPanel) — gated on reviewed tests + no OOS — not a free enum hop.
+export const SAMPLE_NEXT_STEPS: Record<SampleStatus, { status: SampleStatus; label: string; danger?: boolean }[]> = {
+  REGISTERED: [{ status: 'IN_TESTING', label: 'Start Testing' }, { status: 'CANCELLED', label: 'Cancel', danger: true }],
+  IN_TESTING: [{ status: 'IN_REVIEW', label: 'Send to Review' }],
+  IN_REVIEW: [{ status: 'IN_TESTING', label: 'Return to Testing' }],
+  RELEASED: [], REJECTED: [], CANCELLED: [],
 };

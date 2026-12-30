@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { App, Button, DatePicker, Drawer, Input, InputNumber, Modal, Select, Space, Spin, Table, Tooltip } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { Archive, Eye, Plus, Tag } from 'lucide-react';
 import type { Dayjs } from 'dayjs';
 import PageContainer from '@/components/layout/PageContainer';
@@ -62,9 +63,8 @@ export default function RetainedSamplesPage() {
         action={canManage && <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New retained sample</Button>}
       />
 
-      <Table<RetainedSample>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No retained samples match.')}
+      <ListTable<RetainedSample>
+        name="lims.retained-samples" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No retained samples match.')}
         onRow={(r) => ({ onClick: () => setViewingId(r.id), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 150, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

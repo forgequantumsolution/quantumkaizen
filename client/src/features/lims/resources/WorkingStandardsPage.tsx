@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Input, InputNumber, Modal, Select, Space, Table } from 'antd';
+import { App, Button, Input, InputNumber, Modal, Select, Space } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { Beaker, Plus } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import SignDialog, { type SignValues } from './SignDialog';
@@ -58,9 +59,8 @@ export default function WorkingStandardsPage() {
         action={canCreate && canReadParents && <Button type="primary" icon={<Plus size={14} />} onClick={() => setPrepareOpen(true)}>Prepare Working Standard</Button>}
       />
 
-      <Table<WorkingStandard>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No working standards match.')}
+      <ListTable<WorkingStandard>
+        name="lims.working-standards" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No working standards match.')}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 110, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
           { title: 'Name', dataIndex: 'name', width: 220 },

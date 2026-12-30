@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { App, Button, Checkbox, Drawer, Input, Select, Space, Spin, Steps, Table } from 'antd';
-import { Download, FileUp, RotateCcw, Upload } from 'lucide-react';
+import { App, Button, Checkbox, Drawer, Input, Segmented, Select, Space, Spin, Steps, Table, Upload } from 'antd';
+import { ArrowRight, Download, FileSpreadsheet, FileUp, RotateCcw, UploadCloud } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import SignDialog, { type SignValues } from './resources/SignDialog';
 import { EMPTY, F, ListHeader, Pill, StatusCell, extractErr, extractErrCode, type StatusMeta } from './resources/shared';
@@ -15,6 +15,17 @@ import {
 } from '@/lib/api/instrumentImport';
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const FILE_TYPES = /\.(csv|txt|tsv)$/i;
+
+const SAMPLE_ROWS = 'Sample ID,Test,Result,Unit\nS-2026-0001,Assay,99.6,%';
+const downloadSample = () => {
+  const url = URL.createObjectURL(new Blob([`${SAMPLE_ROWS}\n`], { type: 'text/csv' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'import-results-sample.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+};
 
 const INSTRUMENT_LABELS: Record<string, string> = {
   BALANCE: 'Balance', HPLC: 'HPLC / CDS summary', KF: 'Karl Fischer titrator', PH: 'pH meter', OTHER: 'Other instrument',
@@ -86,7 +97,8 @@ export default function ImportResultsPage() {
   const [pasted, setPasted] = useState('');
   const [hasHeader, setHasHeader] = useState(true);
   const [delimiter, setDelimiter] = useState<Delimiter | 'auto'>('auto');
-  const fileRef = useRef<HTMLInputElement>(null);
+  // Upload and paste keep their own content; only the chosen one is read.
+  const [source, setSource] = useState<'file' | 'paste'>('file');
   // Step 2 — the columns
   const [inspected, setInspected] = useState<InspectResult | null>(null);
   const [mapping, setMapping] = useState<ColumnMapping>({});
@@ -104,19 +116,20 @@ export default function ImportResultsPage() {
   const { data: templates } = useImportTemplates();
 
   const fileBody = (): ImportFileBody => ({
-    ...(picked ? { file_name: picked.name, content_base64: picked.base64 } : { content_text: pasted }),
+    ...(source === 'file' && picked ? { file_name: picked.name, content_base64: picked.base64 } : { content_text: pasted }),
     ...(delimiter !== 'auto' ? { delimiter } : {}),
     has_header: hasHeader,
     instrument_type: instrumentType,
   });
-  const hasContent = !!picked || pasted.trim().length > 0;
+  const pastedLines = pasted.split(/\r?\n/).filter((l) => l.trim()).length;
+  const hasContent = source === 'file' ? !!picked : pastedLines > 0;
 
   const onPick = async (file: File) => {
+    if (!FILE_TYPES.test(file.name)) return message.error('Choose a .csv, .txt or .tsv file. Export a spreadsheet as CSV first.');
     if (file.size === 0) return message.error('The file is empty.');
     if (file.size > MAX_FILE_BYTES) return message.error(`The file is ${formatBytes(file.size)}; the limit is ${formatBytes(MAX_FILE_BYTES)}. Split it and import the parts.`);
     try {
       setPicked({ name: file.name, size: file.size, base64: await fileToBase64(file) });
-      setPasted('');
     } catch (e) { message.error(extractErr(e, 'The file could not be read.')); }
   };
 
@@ -165,7 +178,7 @@ export default function ImportResultsPage() {
   };
 
   const startOver = () => {
-    setStep(0); setPicked(null); setPasted(''); setInspected(null); setMapping({}); setPreview(null); setDone(null); setFilter(null);
+    setStep(0); setSource('file'); setPicked(null); setPasted(''); setInspected(null); setMapping({}); setPreview(null); setDone(null); setFilter(null);
   };
 
   const shownRows = useMemo(() => (preview ? (filter ? preview.rows.filter((r) => r.status === filter) : preview.rows) : []), [preview, filter]);
@@ -180,58 +193,93 @@ export default function ImportResultsPage() {
         action={step > 0 && step < 3 ? <Button icon={<RotateCcw size={13} />} onClick={startOver}>Start over</Button> : undefined}
       />
 
-      <div className="rounded-lg border border-gray-200 bg-white px-4 py-3">
+      <div className="rounded-xl border border-gray-200 bg-white px-5 py-4">
         <Steps
           size="small" current={step}
-          items={[{ title: 'File' }, { title: 'Columns' }, { title: 'Check' }, { title: 'Result' }]}
+          items={[{ title: 'Choose file' }, { title: 'Match columns' }, { title: 'Check rows' }, { title: 'Result' }]}
         />
       </div>
 
       {/* ── 1. File ─────────────────────────────────────────────────────── */}
       {step === 0 && (
         <>
-          <Panel title="Instrument file">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <F label="Instrument type" hint="The column mapping last used for this type is offered again.">
-                <Select
-                  className="w-full" value={instrumentType} onChange={setInstrumentType}
-                  options={(templates?.instrument_types ?? Object.keys(INSTRUMENT_LABELS)).map((t) => ({ value: t, label: INSTRUMENT_LABELS[t] ?? t }))}
-                />
-              </F>
-              <F label="Column separator">
-                <Select className="w-full" value={delimiter} onChange={setDelimiter} options={DELIMITER_OPTIONS} />
-              </F>
-              <F label="Header">
-                <Checkbox checked={hasHeader} onChange={(e) => setHasHeader(e.target.checked)}>The first row holds the column names</Checkbox>
-              </F>
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <F label="Upload a CSV file" hint={`.csv, .txt or .tsv, up to ${formatBytes(MAX_FILE_BYTES)} and 500 rows. The file is kept with the import exactly as uploaded.`}>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Button icon={<Upload size={13} />} onClick={() => fileRef.current?.click()}>Choose file</Button>
-                  {picked
-                    ? <span className="text-sm text-gray-700"><span className="font-mono">{picked.name}</span> <span className="text-gray-500">({formatBytes(picked.size)})</span> <Button type="link" size="small" onClick={() => setPicked(null)}>Remove</Button></span>
-                    : <span className="text-sm text-gray-400">No file chosen</span>}
+          <section className="rounded-xl border border-gray-200 bg-white" aria-label="Instrument file">
+            <div className="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)]">
+              <div className="p-5 space-y-5 border-b lg:border-b-0 lg:border-r border-gray-200">
+                <div>
+                  <h3 className="text-base font-semibold text-gray-900">Instrument</h3>
+                  <p className="text-xs text-gray-500 mt-0.5">Where the results come from and how the file is laid out.</p>
                 </div>
-                <input
-                  ref={fileRef} type="file" accept=".csv,.txt,.tsv,text/csv,text/plain,text/tab-separated-values" className="hidden"
-                  onChange={(e) => { const f = e.target.files?.[0]; if (f) void onPick(f); e.target.value = ''; }}
-                />
-              </F>
-              <F label="Or paste the rows" hint="Copy the rows from the instrument software or a spreadsheet, column names included.">
-                <Input.TextArea
-                  rows={5} value={pasted} disabled={!!picked} spellCheck={false} className="font-mono text-xs"
-                  onChange={(e) => setPasted(e.target.value)}
-                  placeholder={'Sample ID,Test,Result,Unit\nS-2026-0001,Assay,99.6,%'}
-                />
-              </F>
+                <F label="Instrument type" hint="The columns you matched last time for this type are offered again.">
+                  <Select
+                    className="w-full" value={instrumentType} onChange={setInstrumentType}
+                    options={(templates?.instrument_types ?? Object.keys(INSTRUMENT_LABELS)).map((t) => ({ value: t, label: INSTRUMENT_LABELS[t] ?? t }))}
+                  />
+                </F>
+                <F label="Column separator">
+                  <Select className="w-full" value={delimiter} onChange={setDelimiter} options={DELIMITER_OPTIONS} />
+                </F>
+                <Checkbox checked={hasHeader} onChange={(e) => setHasHeader(e.target.checked)}>First row holds the column names</Checkbox>
+              </div>
+
+              <div className="p-5 min-w-0">
+                <div className="flex items-start justify-between gap-3 flex-wrap mb-4">
+                  <div>
+                    <h3 className="text-base font-semibold text-gray-900">Results</h3>
+                    <p className="text-xs text-gray-500 mt-0.5">One row per result, up to 500 rows.</p>
+                  </div>
+                  <Segmented
+                    value={source} onChange={(v) => setSource(v as 'file' | 'paste')}
+                    options={[{ value: 'file', label: 'Upload file' }, { value: 'paste', label: 'Paste rows' }]}
+                  />
+                </div>
+
+                {source === 'paste' ? (
+                  <>
+                    <Input.TextArea
+                      aria-label="Rows to import" value={pasted} spellCheck={false} className="font-mono text-xs" style={{ height: 196, resize: 'vertical' }}
+                      onChange={(e) => setPasted(e.target.value)} placeholder={SAMPLE_ROWS}
+                    />
+                    <p className="mt-2 text-xs text-gray-500">Copy the rows from the instrument software or a spreadsheet{hasHeader ? ', column names included' : ''}.</p>
+                  </>
+                ) : picked ? (
+                  <div className="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50/50 p-4">
+                    <FileSpreadsheet size={28} className="shrink-0 text-emerald-600" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium text-gray-900 truncate" title={picked.name}>{picked.name}</div>
+                      <div className="text-xs text-gray-500">{formatBytes(picked.size)} · ready to read</div>
+                    </div>
+                    <Button size="small" onClick={() => setPicked(null)}>Remove</Button>
+                  </div>
+                ) : (
+                  // The drop area fills its parent, so the parent sets the height.
+                  <div className="h-[196px]"><Upload.Dragger
+                    accept=".csv,.txt,.tsv" multiple={false} showUploadList={false}
+                    // Kept in the browser until "Read file"; nothing is sent on choosing it.
+                    beforeUpload={(file) => { void onPick(file); return Upload.LIST_IGNORE; }}
+                    onDrop={(e) => { const f = e.dataTransfer.files[0]; if (f && !FILE_TYPES.test(f.name)) void onPick(f); }}
+                  >
+                    <div className="flex flex-col items-center py-4">
+                      <UploadCloud size={34} className="text-amber-600 mb-3" />
+                      <div className="text-sm font-medium text-gray-900">Drag the file here, or click to choose it</div>
+                      <div className="text-xs text-gray-500 mt-1">.csv, .txt or .tsv, up to {formatBytes(MAX_FILE_BYTES)}</div>
+                    </div>
+                  </Upload.Dragger></div>
+                )}
+                {source === 'file' && <p className="mt-2 text-xs text-gray-500">The file is kept with the import exactly as uploaded.</p>}
+              </div>
             </div>
 
-            <div className="mt-4 flex justify-end">
-              <Button type="primary" disabled={!hasContent} loading={inspectMut.isPending} onClick={readFile}>Read file</Button>
+            <div className="flex items-center justify-between gap-3 flex-wrap border-t border-gray-200 bg-gray-50/70 rounded-b-xl px-5 py-3">
+              <Button type="link" className="!px-0" icon={<Download size={14} />} onClick={downloadSample}>Download a sample file</Button>
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-gray-500">
+                  {!hasContent ? (source === 'file' ? 'Choose a file to continue' : 'Paste the rows to continue') : 'Nothing is saved until you sign the import'}
+                </span>
+                <Button type="primary" disabled={!hasContent} loading={inspectMut.isPending} onClick={readFile}>Read file <ArrowRight size={14} /></Button>
+              </div>
             </div>
-          </Panel>
+          </section>
 
           <PastImports />
         </>
@@ -438,10 +486,12 @@ function PastImports() {
         <Notice tone="amber">{NOT_SET_UP}</Notice>
       ) : error ? (
         <Notice tone="red">{extractErr(error, 'Past imports could not be loaded.')}</Notice>
+      ) : !isLoading && (data?.data ?? []).length === 0 ? (
+        <p className="text-sm text-gray-500">No file has been imported yet. Each import is listed here with its file and signature.</p>
       ) : (
         <Table<ImportRecord>
           size="small" rowKey="id" loading={isLoading} dataSource={data?.data ?? []} pagination={{ pageSize: 10, showSizeChanger: false, hideOnSinglePage: true }}
-          scroll={{ x: 'max-content' }} locale={EMPTY('No file has been imported yet.')}
+          scroll={{ x: 'max-content' }}
           onRow={(r) => ({ onClick: () => setOpenId(r.id), style: { cursor: 'pointer' } })}
           columns={[
             { title: 'Import', dataIndex: 'code', width: 140, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
@@ -520,8 +570,8 @@ function ImportDrawer({ id, onClose }: { id: string | null; onClose: () => void 
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="rounded-lg border border-gray-200 bg-white p-4">
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-3">{title}</div>
+    <div className="rounded-xl border border-gray-200 bg-white p-5">
+      <div className="text-base font-semibold text-gray-900 mb-3">{title}</div>
       {children}
     </div>
   );

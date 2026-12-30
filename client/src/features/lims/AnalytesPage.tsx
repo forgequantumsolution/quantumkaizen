@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Drawer, Input, Select, Space, Switch, Table } from 'antd';
+import { App, Button, Drawer, Input, Select, Space, Switch } from 'antd';
 import { Beaker, Plus, Search, Edit3, Trash2 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { ActiveBadge } from '@/components/ui';
@@ -8,6 +8,7 @@ import {
   useAnalytes, useCreateAnalyte, useUpdateAnalyte, useDeleteAnalyte,
   type Analyte, type AnalyteUpsert, type AnalyteDataType,
 } from '@/lib/api/analyte';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -48,8 +49,8 @@ export default function AnalytesPage() {
         {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Analyte</Button>}
       </PageToolbar>
 
-      <Table<Analyte>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
+      <ListTable<Analyte>
+        name="lims.analytes" rowKey="id" loading={isLoading} dataSource={rows}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 110, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
           { title: 'Name', dataIndex: 'name', width: 240, ellipsis: true },
