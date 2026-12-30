@@ -38,7 +38,7 @@ const breadcrumbMap: Record<string, string> = {
   calibration: 'Calibration', inspection: 'Inspection',
   workflows: 'Workflows', competency: 'Competency Matrix',
   'api-docs': 'API Docs',
-  profile: 'Profile & Preferences', 'out-of-office': 'Out of Office',
+  profile: 'Profile & Preferences', 'out-of-office': 'Out of Office', 'my-work': 'My work',
 };
 
 // Notification severity icon

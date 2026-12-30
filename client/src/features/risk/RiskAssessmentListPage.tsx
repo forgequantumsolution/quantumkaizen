@@ -98,7 +98,7 @@ interface AssessmentFormValues {
 
 const fmtDate = (iso: string | null | undefined) =>
   iso
-    ? new Date(iso).toLocaleDateString(undefined, {
+    ? new Date(iso).toLocaleDateString('en-GB', {
         day: '2-digit',
         month: 'short',
         year: 'numeric',

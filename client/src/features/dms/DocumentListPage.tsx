@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import RecordsLibrary from './components/RecordsLibrary';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Select, Table, Button } from 'antd';
 import {
@@ -10,10 +11,11 @@ import {
   GitPullRequestArrow,
   Copy,
   Settings2,
+  FolderOpen,
 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import FilterBar, { FilterField } from '@/components/shared/FilterBar';
-import { cn } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 import { useHasPermission } from '@/stores/authStore';
 import { useWorkflowTypes } from '@/lib/api/workflowLookups';
 import { wfTypeReadKey } from '@/lib/navAccess';
@@ -45,8 +47,8 @@ const STATUS_TABS: { key: Tab; label: string }[] = [
  *  workflow had its own nav entry. */
 const isDocReview = (name: string) => /^document\s*review$/i.test(name.trim());
 
-type View = 'dashboard' | 'list' | 'approval' | 'changes' | 'copies' | 'types';
-const VIEWS: View[] = ['dashboard', 'list', 'approval', 'changes', 'copies', 'types'];
+type View = 'dashboard' | 'list' | 'records' | 'approval' | 'changes' | 'copies' | 'types';
+const VIEWS: View[] = ['dashboard', 'list', 'records', 'approval', 'changes', 'copies', 'types'];
 const TAB_CLASS = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] font-semibold rounded-lg whitespace-nowrap transition-all duration-150';
 const tabClass = (active: boolean) =>
   cn(TAB_CLASS, active ? 'bg-white text-gold-700 shadow-sm ring-1 ring-gray-200/80' : 'text-gray-500 hover:text-gray-900 hover:bg-white/70');
@@ -154,6 +156,9 @@ export default function DocumentListPage() {
                   >
                     <ListIcon size={14} /> Documents
                   </button>
+                  <button type="button" onClick={() => setView('records')} className={tabClass(view === 'records')}>
+                    <FolderOpen size={14} /> Records
+                  </button>
                   {showApprovalTab && (
                     <button
                       type="button"
@@ -253,6 +258,7 @@ export default function DocumentListPage() {
         <DocumentListBody rows={rows} isLoading={isLoading} nav={nav} />
       )}
 
+      {view === 'records' && <RecordsLibrary />}
       {view === 'changes' && <ChangeRequestsPanel />}
       {view === 'copies' && (
         <ControlledCopiesPanel key={params.get('show') ?? 'all'} initialView={params.get('show') === 'overdue' ? 'overdue' : undefined} />
@@ -310,7 +316,7 @@ function DocumentListBody({ rows, isLoading, nav }: BodyProps) {
             title: 'Effective',
             width: 110,
             render: (_: unknown, r) =>
-              r.effective_date ? new Date(r.effective_date).toLocaleDateString() : '—',
+              r.effective_date ? formatDate(r.effective_date) : '—',
           },
         ]}
       />

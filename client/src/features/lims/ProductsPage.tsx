@@ -124,7 +124,7 @@ function ProductDrawer({ open, onClose, product }: { open: boolean; onClose: () 
           <F label="Retest Period (months)"><InputNumber value={form.retest_months ?? undefined} onChange={(v) => set('retest_months', v ?? null)} min={1} max={240} precision={0} className="w-full" /></F>
         </div>
         <F label="Storage Condition"><Input value={form.storage_condition ?? ''} onChange={(e) => set('storage_condition', e.target.value)} placeholder="e.g. Store below 25 °C, protect from light" /></F>
-        <F label="Markets"><Input value={form.markets ?? ''} onChange={(e) => set('markets', e.target.value)} placeholder="Comma-separated, e.g. US, EU, IN" /></F>
+        <F label="Markets"><Input value={form.markets ?? ''} onChange={(e) => set('markets', e.target.value)} placeholder="Comma-separated, e.g. IN, US, EU" /></F>
         <F label="Default Test Panel"><Select allowClear showSearch optionFilterProp="label" className="w-full" placeholder="Auto-attached at sample login" value={form.default_panel_id ?? undefined} onChange={(v) => set('default_panel_id', v ?? null)} options={panelOpts} /></F>
         <div className="flex items-center gap-2"><Switch checked={form.is_active ?? true} onChange={(v) => set('is_active', v)} /><span className="text-sm text-gray-700">Active</span></div>
       </div>

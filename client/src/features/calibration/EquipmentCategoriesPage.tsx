@@ -417,7 +417,7 @@ function CategoryDrawer({ open, onClose, category }: { open: boolean; onClose: (
             <div>
               <div className="text-xs font-semibold text-gray-700">Requires MSA / Gage R&amp;R</div>
               <div className="text-[11px] text-gray-500">
-                Blocks plan activation until an acceptable study exists (IATF §7.1.5.1.1).
+                Blocks plan activation until an acceptable study exists.
               </div>
             </div>
             <Switch checked={!!form.requires_msa} onChange={(v) => set('requires_msa', v)} />

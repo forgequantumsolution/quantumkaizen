@@ -69,3 +69,10 @@ export const withdrawRecordFile = async (entityType: string, entityId: string, f
   await recordAudit({ entityType, entityId, action: 'UPDATE', module: 'QMS', field: 'attachment', oldValue: f.fileName, newValue: 'withdrawn', reason }, { userId });
   return serialize(u);
 };
+
+/**
+ * The content type a stored file is sent with. A stored web page goes out as plain
+ * bytes: it must never run from this address, and the client reads an HTML answer
+ * as "the API is down".
+ */
+export const downloadType = (mime: string) => (/^text\/html/i.test(mime) ? 'application/octet-stream' : mime);

@@ -63,7 +63,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 const fmtDate = (iso?: string | null) =>
   iso
-    ? new Date(iso).toLocaleDateString(undefined, {
+    ? new Date(iso).toLocaleDateString('en-GB', {
         day: '2-digit',
         month: 'short',
         year: 'numeric',

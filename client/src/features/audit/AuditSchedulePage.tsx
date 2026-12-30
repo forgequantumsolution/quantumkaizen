@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -221,7 +222,7 @@ export default function AuditSchedulePage({
             {
               key: 'next_run_at',
               header: 'Next run',
-              render: (r) => new Date(r.next_run_at).toLocaleDateString(),
+              render: (r) => formatDate(r.next_run_at),
             },
             {
               key: 'is_active',
@@ -271,7 +272,7 @@ export default function AuditSchedulePage({
               {
                 key: 'planned_date',
                 header: 'Date',
-                render: (r) => new Date(r.planned_date).toLocaleDateString(),
+                render: (r) => formatDate(r.planned_date),
               },
               {
                 key: 'title',
@@ -327,7 +328,8 @@ function RuleDrawer({
   const { data: wfResp } = useWorkflowDirectory();
   const workflows = (wfResp?.items ?? []).filter((w) => w.type?.name === 'Audit');
   const { data: formsResp } = useForms({ kind: 'CHECKLIST', page_size: 200 });
-  const checklists = formsResp?.forms ?? [];
+  // One that was never published has nothing to fill in yet.
+  const checklists = (formsResp?.forms ?? []).filter((f) => f.status !== 'DRAFT');
 
   const [name, setName] = useState('');
   const [masterId, setMasterId] = useState<string | undefined>();
@@ -404,7 +406,7 @@ function RuleDrawer({
     >
       <div className="space-y-3">
         <Labeled label="Name *">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Quarterly internal audit — Line A" />
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Quarterly self-inspection — OSD block" />
         </Labeled>
         <Labeled label="Audit Master *">
           <Select

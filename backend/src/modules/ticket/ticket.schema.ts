@@ -24,6 +24,7 @@ export const RaiseTicketSchema = z.object({
   parentTicketId: z.string().uuid().optional().nullable(),
   parentTicketStageId: z.string().uuid().optional().nullable(),
   customFields: z.record(z.unknown()).optional(),
+  assigneeId: z.string().uuid().optional().nullable(),
 });
 
 export const UpdateTicketSchema = z.object({
@@ -51,7 +52,9 @@ export const ListTicketsQuerySchema = z.object({
   // Filter by responsible individual. A user id narrows to their tickets;
   // the literal 'unassigned' narrows to tickets with no assignee.
   assigneeId: z.union([z.string().uuid(), z.literal('unassigned')]).optional(),
-  status: z.enum(['open', 'completed', 'all']).optional().default('all'),
+  status: z.enum(['open', 'completed', 'rejected', 'all']).optional().default('all'),
+  priorityId: z.string().uuid().optional(),
+  // Raised by the caller.
   mine: z.enum(['true', 'false']).optional().default('false'),
   includeDeleted: z.enum(['true', 'false']).optional().default('false'),
 });
@@ -68,12 +71,16 @@ export const DocIdParamSchema = z.object({
   docId: z.string().uuid(),
 });
 
+export const FileIdParamSchema = z.object({
+  id: z.string().uuid(),
+  fileId: z.string().min(1).max(64),
+});
+
 export const TransitionBodySchema = z.object({
   actionId: z.string().uuid(),
   remarks: z.string().max(2000).optional(),
   returnToStageId: z.string().uuid().optional(),
   reassignToUserId: z.string().uuid().optional(),
-  reassignToRoleId: z.string().uuid().optional(),
 
   // Phase 3 — approval intercept fields. When the (stage, action) has an
   // ApprovalPolicy, the engine's approval layer reads these:
@@ -81,12 +88,8 @@ export const TransitionBodySchema = z.object({
   //   - 'APPROVED'     → records an APPROVED vote; if the policy is now
   //                      satisfied, falls through to the existing behavior
   //                      dispatch; otherwise returns status='pending_approval'.
-  //   - 'REJECTED'     → records a REJECTED vote. If the policy is now
-  //                      unsatisfiable (ALL_REQUIRED / SEQUENTIAL with one no),
-  //                      the instance flips REJECTED and we return
-  //                      status='approval_rejected'. **Ticket stays in stage**
-  //                      (Q5 signed-off 2026-05-12) — to walk the ticket back,
-  //                      invoke a separate REJECT-behavior action.
+  //   - 'REJECTED'     → records a REJECTED vote and stops the ticket, in every
+  //                      mode. To have it corrected instead: POST /:id/send-back.
   // `approvalComment` is captured on the record. If omitted, `remarks` is
   // used as a fallback so legacy callers don't need to change.
   approvalDecision: z.enum(['APPROVED', 'REJECTED']).optional(),
@@ -105,6 +108,17 @@ export const AssignTicketSchema = z.object({
   assigneeId: z.string().uuid().nullable().optional(),
   note: z.string().max(2000).optional(),
 });
+
+export const SendBackBodySchema = z.object({
+  returnToStageId: z.string().uuid(),
+  reason: z.string().trim().min(1).max(2000),
+  // Password or signature PIN, as for the other approval decisions.
+  credential: z.string().min(1).max(200).optional(),
+  // Only needed when the ticket is on several stages at once.
+  stageId: z.string().uuid().optional(),
+});
+
+export const MyWorkQuerySchema = z.object({ siteId: z.string().uuid().optional() });
 
 export const HoldBodySchema = z.object({
   reason: z.string().min(1).max(2000),
@@ -140,6 +154,7 @@ export type UpdateTicketInput = z.infer<typeof UpdateTicketSchema>;
 export type AssignTicketInput = z.infer<typeof AssignTicketSchema>;
 export type ListTicketsQuery = z.infer<typeof ListTicketsQuerySchema>;
 export type TransitionBody = z.infer<typeof TransitionBodySchema>;
+export type SendBackBody = z.infer<typeof SendBackBodySchema>;
 export type HoldBody = z.infer<typeof HoldBodySchema>;
 export type AddCommentInput = z.infer<typeof AddCommentSchema>;
 export type ListCommentsQuery = z.infer<typeof ListCommentsQuerySchema>;

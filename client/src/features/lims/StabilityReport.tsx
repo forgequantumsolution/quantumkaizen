@@ -196,7 +196,7 @@ export default function StabilityReportSection({ studyId, printedBy, header }: {
             {report.study.proposed_shelf_life_months != null && <span className="text-gray-500"> · proposed {months(report.study.proposed_shelf_life_months)}</span>}
           </div>
         </div>
-        <Button icon={<Printer size={14} />} loading={printing} onClick={() => print(<StabilityReportDocument report={report} org={org} printedBy={printedBy} />, { docNo: `${report.study.code} stability report`, footerRef: `${report.study.code} · Stability report` })}>
+        <Button icon={<Printer size={14} />} loading={printing} onClick={() => print(<StabilityReportDocument report={report} org={org} printedBy={printedBy} />, { docNo: `${report.study.code} stability report`, footerRef: `${report.study.code} · Stability report`, record: { type: 'StabilityStudy', id: studyId } })}>
           Print / Save as PDF
         </Button>
       </div>

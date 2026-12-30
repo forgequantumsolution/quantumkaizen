@@ -13,7 +13,7 @@ export function LifeBar({ label, value, limit, pct, tone, unit }: { label: strin
     <div>
       <div className="flex items-baseline justify-between gap-2 text-[11px]">
         <span className="text-gray-600">{label}</span>
-        <span className="tabular-nums text-gray-700">{value.toLocaleString('en-GB')}{limit ? ` of ${limit.toLocaleString('en-GB')}` : ''} {unit}{pct !== null && <span className={`ml-1.5 font-semibold ${TEXT[tone]}`}>{pct}%</span>}</span>
+        <span className="tabular-nums text-gray-700">{value.toLocaleString('en-IN')}{limit ? ` of ${limit.toLocaleString('en-IN')}` : ''} {unit}{pct !== null && <span className={`ml-1.5 font-semibold ${TEXT[tone]}`}>{pct}%</span>}</span>
       </div>
       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={shown} aria-label={`${label}: ${pct ?? 0}% of the limit`}>
         <div className={`h-full rounded-full ${BAR[tone]}`} style={{ width: `${shown}%` }} />

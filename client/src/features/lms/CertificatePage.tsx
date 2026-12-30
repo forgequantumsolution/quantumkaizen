@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button, Empty, Spin } from 'antd';
 import { QRCodeSVG } from 'qrcode.react';
@@ -38,11 +39,11 @@ export default function CertificatePage() {
         <div className="flex items-end justify-between mt-10">
           <div className="text-left">
             <p className="text-[11px] text-gray-400 uppercase tracking-wide">Issued</p>
-            <p className="text-sm text-gray-800">{new Date(cert.issued_at).toLocaleDateString()}</p>
+            <p className="text-sm text-gray-800">{formatDate(cert.issued_at)}</p>
             {cert.expires_at && (
               <>
                 <p className="text-[11px] text-gray-400 uppercase tracking-wide mt-2">Valid until</p>
-                <p className={`text-sm ${cert.expired ? 'text-red-600' : 'text-gray-800'}`}>{new Date(cert.expires_at).toLocaleDateString()}</p>
+                <p className={`text-sm ${cert.expired ? 'text-red-600' : 'text-gray-800'}`}>{formatDate(cert.expires_at)}</p>
               </>
             )}
           </div>

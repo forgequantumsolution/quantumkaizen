@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/utils';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { App, Button, DatePicker, Input, InputNumber, Modal, Space, Table } from 'antd';
@@ -104,7 +105,7 @@ export default function QcChartPage() {
       <Table<QcPoint>
         size="small" rowKey="id" loading={isLoading} dataSource={points} pagination={{ pageSize: 20, showSizeChanger: false }}
         columns={[
-          { title: 'Measured', dataIndex: 'measured_at', width: 150, render: (v: string) => new Date(v).toLocaleString() },
+          { title: 'Measured', dataIndex: 'measured_at', width: 150, render: (v: string) => formatDateTime(v) },
           { title: 'Value', dataIndex: 'value', width: 100, render: (v: number) => v },
           { title: 'Z-score', dataIndex: 'z_score', width: 90, render: (v: number | null) => (v != null ? v.toFixed(2) : '—') },
           {

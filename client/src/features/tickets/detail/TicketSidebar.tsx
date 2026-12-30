@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import {
   User,
   Building2,
@@ -6,55 +6,18 @@ import {
   Clock,
   Flag,
   MapPin,
-  Link2,
   GitBranch,
 } from 'lucide-react';
 import { Card } from '@/components/ui';
 import type { TicketDetail } from '@/lib/api/ticket';
-import { useTicketChildren } from '@/lib/api/finding';
 import AssigneeCard from './AssigneeCard';
 import RiskLinkPanel from '@/components/risk/RiskLinkPanel';
 import AssessmentLinkPanel from '@/components/risk/AssessmentLinkPanel';
 import AssessRiskButton from '@/components/risk/AssessRiskButton';
 
-// Child records (CAPA / Deviation raised from this ticket's findings), nested
-// under the parent. One level deep — click a child to see its own children.
-function ChildRecords({ ticketId }: { ticketId: string }) {
-  const { data } = useTicketChildren(ticketId);
-  const children = data?.data ?? [];
-  if (children.length === 0) return null;
-  return (
-    <div className="pt-1">
-      <span className="block text-[11px] uppercase tracking-wide text-gray-500 mb-1.5">
-        Child records ({children.length})
-      </span>
-      <div className="space-y-1.5">
-        {children.map((c) => (
-          <Link
-            key={c.id}
-            to={c.capa_id ? `/audit/capa/${c.capa_id}` : `/tickets/${c.id}`}
-            className="flex items-center gap-2 rounded-lg border border-emerald-100 bg-emerald-50/50 px-3 py-2 text-sm hover:bg-emerald-50"
-          >
-            <GitBranch size={14} className="text-emerald-500 shrink-0" />
-            <span className="min-w-0 flex-1">
-              <span className="font-mono text-emerald-700 truncate block">
-                {c.capa_number ?? c.unique_id}
-              </span>
-              <span className="text-[11px] text-gray-500 truncate block">
-                {c.module}
-                {c.stage ? ` · ${c.stage}` : ''}
-              </span>
-            </span>
-          </Link>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 const fmtDate = (d: string | null | undefined) =>
   d
-    ? new Date(d).toLocaleDateString(undefined, {
+    ? new Date(d).toLocaleDateString('en-GB', {
         day: '2-digit',
         month: 'short',
         year: 'numeric',
@@ -103,6 +66,7 @@ export default function TicketSidebar({
   return (
     <div className="space-y-4">
       <AssigneeCard ticket={ticket} canUpdate={canUpdate} />
+      <ConnectedRecords type="Ticket" id={ticket.id} />
 
       {/* Risk. Change Control, Deviation and every other workflow type gets the
           same treatment: the risks bearing on this ticket, and a way to raise
@@ -128,9 +92,9 @@ export default function TicketSidebar({
       )}
 
       <Card>
-        <h3 className="mb-3 text-sm font-semibold text-gray-900">Metadata</h3>
+        <h3 className="mb-3 text-sm font-semibold text-gray-900">At a glance</h3>
         <div className="space-y-3">
-          <Row icon={<User size={15} />} label="Owner" value={ticket.createdBy?.name ?? '—'} />
+          <Row icon={<User size={15} />} label="Raised by" value={ticket.createdBy?.name ?? '—'} />
           <Row
             icon={<Building2 size={15} />}
             label="Department"
@@ -150,7 +114,7 @@ export default function TicketSidebar({
       </Card>
 
       <Card>
-        <h3 className="mb-3 text-sm font-semibold text-gray-900">Linked Records</h3>
+        <h3 className="mb-3 text-sm font-semibold text-gray-900">Workflow</h3>
         <div className="space-y-2">
           {flow?.workflow && (
             <div className="flex items-center gap-2 rounded-lg border border-gray-100 px-3 py-2 text-sm">
@@ -166,33 +130,11 @@ export default function TicketSidebar({
               </span>
             </div>
           )}
-          {ticket.parentTicket ? (
-            <Link
-              to={`/tickets/${ticket.parentTicket.id}`}
-              className="flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-sm hover:bg-blue-50"
-            >
-              <Link2 size={15} className="text-blue-500 shrink-0" />
-              <span className="min-w-0">
-                <span className="block text-[11px] uppercase tracking-wide text-blue-500">
-                  Parent ticket
-                </span>
-                <span className="font-mono text-blue-700 truncate block">
-                  {ticket.parentTicket.uniqueId}
-                </span>
-              </span>
-            </Link>
-          ) : (
-            <div className="rounded-lg border border-gray-100 px-3 py-2 text-sm text-gray-400">
-              No parent ticket
-            </div>
-          )}
-
-          <ChildRecords ticketId={ticket.id} />
         </div>
       </Card>
 
       <Card>
-        <h3 className="mb-3 text-sm font-semibold text-gray-900">Key Dates</h3>
+        <h3 className="mb-3 text-sm font-semibold text-gray-900">Key dates</h3>
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between">
             <dt className="text-gray-500">Initiated</dt>

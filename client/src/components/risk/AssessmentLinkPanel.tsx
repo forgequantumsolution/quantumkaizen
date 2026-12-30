@@ -21,7 +21,7 @@ import { AssessmentStatusBadge } from '@/features/risk/riskStatusBadge';
 
 const fmtDate = (iso: string | null | undefined) =>
   iso
-    ? new Date(iso).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })
+    ? new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
     : '—';
 
 /** Statuses that satisfy a RISK_ASSESSMENT_APPROVED stage criterion. */

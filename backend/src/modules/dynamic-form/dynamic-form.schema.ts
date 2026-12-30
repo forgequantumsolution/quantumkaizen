@@ -29,12 +29,22 @@ export const FieldSchema: z.ZodType<unknown> = z.lazy(() =>
     auto_generate_mappings: z.record(z.any()).optional().nullable(),
     fields: z.array(FieldSchema).optional(), // for table type
     defaultValues: z.array(z.any()).optional(),
+    helpText: z.string().max(1000).optional().nullable(),
+    placeholder: z.string().max(255).optional().nullable(),
+    settings: z.record(z.any()).optional().nullable(),
+    // Risk scoring has no control in the builder yet. It is carried through so
+    // that publishing does not wipe it.
+    risk_factor_key: z.string().optional().nullable(),
+    risk_rank_map: z.record(z.any()).optional().nullable(),
+    raises_risk: z.boolean().optional(),
+    risk_severity: z.string().optional().nullable(),
   })
 );
 
 export const SectionSchema = z.object({
   section_id: z.string().optional(),
   section_name: z.string(),
+  description: z.string().max(1000).optional().nullable(),
   position: z.number().int().optional(),
   dependency: z.record(z.any()).optional().nullable(),
   fields: z.array(FieldSchema).default([]),
@@ -62,18 +72,26 @@ export const SaveFormFieldsSchema = z.object({
   sections: z.array(SectionSchema).default([]),
   form_details: z
     .object({
-      title: z.string().optional(),
-      description: z.string().optional().nullable(),
+      title: z.string().trim().min(1).max(255).optional(),
+      description: z.string().max(2000).optional().nullable(),
       form_type: z.string().optional().nullable(),
     })
     .optional(),
   version_id: z.string().optional().nullable(),
+  /** Required by the service once the form has been published before. */
+  change_reason: z.string().trim().max(1000).optional().nullable(),
+  base_updated_at: z.string().datetime().optional().nullable(),
 });
 
 export const SaveDraftSchema = z.object({
   draft_data: z.record(z.any()),
   form_details: z.record(z.any()).optional(),
   version_id: z.string().optional().nullable(),
+  /**
+   * `draft_updated_at` of the draft this one was edited from; null when there
+   * was none. A different stored draft is then refused instead of overwritten.
+   */
+  base_updated_at: z.string().datetime().optional().nullable(),
 });
 
 export const ListFormsQuerySchema = z.object({

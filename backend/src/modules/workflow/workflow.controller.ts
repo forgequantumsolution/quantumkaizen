@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { Unauthorized } from '../../lib/httpError';
 import * as service from './workflow.service';
 import { WorkflowValidationError } from './workflow.service';
 import {
@@ -52,20 +53,18 @@ export const create = async (req: Request, res: Response) => {
   res.status(201).json(await service.createShell(body, userId(req)));
 };
 
-export const save = async (req: Request, res: Response) => {
+/** Publishing and submitting report what is wrong with the workflow in the same shape. */
+const reportIssues = async (res: Response, run: () => Promise<unknown>) => {
   try {
-    const result = await service.save(
-      req.params.id as string,
-      req.body as SaveWorkflowBody,
-      userId(req)
-    );
-    res.json(result);
+    res.json(await run());
   } catch (err) {
     if (err instanceof WorkflowValidationError) {
       res.status(400).json({
         status: false,
         msg: 'Workflow validation failed',
         validation_errors: err.errors,
+        /** The same, each with the step it is on. */
+        issues: err.issues,
         error_count: err.errors.length,
         details: 'Please fix the validation errors listed above and try again.',
       });
@@ -73,6 +72,35 @@ export const save = async (req: Request, res: Response) => {
     }
     throw err;
   }
+};
+
+export const save = async (req: Request, res: Response) =>
+  reportIssues(res, () => service.save(req.params.id as string, req.body as SaveWorkflowBody, userId(req)));
+
+export const draftSubmit = async (req: Request, res: Response) => {
+  const uid = userId(req);
+  if (!uid) throw Unauthorized();
+  await reportIssues(res, () => service.submitDraft(req.params.id as string, (req.body as { reason: string }).reason, uid));
+};
+
+export const capabilities = (_req: Request, res: Response) => {
+  res.json(service.capabilities());
+};
+
+export const updateDetails = async (req: Request, res: Response) => {
+  res.json(await service.updateDetails(req.params.id as string, req.body as { name?: string; typeId?: string }));
+};
+
+export const duplicate = async (req: Request, res: Response) => {
+  res.status(201).json(await service.duplicate(req.params.id as string, (req.body as { name: string }).name, userId(req)));
+};
+
+export const versions = async (req: Request, res: Response) => {
+  res.json(await service.versions(req.params.id as string));
+};
+
+export const insights = async (req: Request, res: Response) => {
+  res.json(await service.insights(req.params.id as string));
 };
 
 export const remove = async (req: Request, res: Response) => {

@@ -4,7 +4,7 @@ import { Unauthorized } from '../../lib/httpError';
 import * as svc from './complaint.service';
 import * as analytics from './complaint-analytics.service';
 import { lookupBatches, lookupProducts, lookupRetainedSamples, lookupTickets, lookupUsers } from '../../lib/record-lookups';
-import { downloadRecordFile, listRecordFiles, uploadRecordFile, withdrawRecordFile } from '../../lib/record-files';
+import { downloadRecordFile, listRecordFiles, uploadRecordFile, withdrawRecordFile, downloadType } from '../../lib/record-files';
 import type { AnalyticsInput, ListInput } from './complaint.schema';
 
 const uid = (req: Request): string => {
@@ -44,7 +44,7 @@ export const uploadFile = async (req: Request, res: Response) => {
 export const downloadFile = async (req: Request, res: Response) => {
   await svc.assertReadable(id(req), uid(req));
   const f = await downloadRecordFile(svc.ENTITY, id(req), req.params.fileId as string);
-  res.setHeader('Content-Type', f.mimeType);
+  res.setHeader('Content-Type', downloadType(f.mimeType));
   res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(f.fileName)}"`);
   res.setHeader('X-Content-SHA256', f.sha256);
   res.send(Buffer.from(f.content));

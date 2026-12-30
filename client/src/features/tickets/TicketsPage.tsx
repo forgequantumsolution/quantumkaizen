@@ -14,7 +14,6 @@ import {
   XCircle,
   Filter as FilterIcon,
   X,
-  Network,
   Trash2,
 } from 'lucide-react';
 import {
@@ -32,8 +31,6 @@ import { useHasAnyPermissionMatching } from '@/stores/authStore';
 import {
   useDeleteTicket,
   useTickets,
-  ticketOutcome,
-  isCompletedSuccessfully,
   type ListTicketsQuery,
   type TicketSummary,
 } from '@/lib/api/ticket';
@@ -50,6 +47,7 @@ const STATUS_TABS: { value: StatusFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'open', label: 'Open' },
   { value: 'completed', label: 'Completed' },
+  { value: 'rejected', label: 'Rejected' },
 ];
 
 const computeElapsedSec = (timer: SlaTimer, now = Date.now()) => {
@@ -126,11 +124,12 @@ export default function TicketsPage() {
       search: search || undefined,
       status,
       mine,
+      priorityId: priorityId || undefined,
       workflowId: workflowFilterId || undefined,
       assigneeId: assigneeId || undefined,
       pageSize,
     }),
-    [search, status, mine, workflowFilterId, assigneeId, pageSize],
+    [search, status, mine, priorityId, workflowFilterId, assigneeId, pageSize],
   );
 
   const { data, isLoading, error } = useTickets(filters);
@@ -140,12 +139,7 @@ export default function TicketsPage() {
   const breached = useSlaTimers({ status: 'BREACHED', pageSize: 1 });
   const running = useSlaTimers({ status: 'RUNNING', pageSize: 100 });
 
-  // Client-side priority filter — the API doesn't support it directly today.
-  const items: TicketSummary[] = useMemo(() => {
-    const list = data?.items ?? [];
-    if (!priorityId) return list;
-    return list.filter((t) => t.priority?.id === priorityId);
-  }, [data?.items, priorityId]);
+  const items = data?.items ?? [];
   const totalAll = data?.total ?? 0;
 
   const breachedCount = breached.data?.total ?? 0;
@@ -154,20 +148,8 @@ export default function TicketsPage() {
     [running.data],
   );
 
-  const openCount = useMemo(
-    () => (data?.items ?? []).filter((t) => ticketOutcome(t) === 'open').length,
-    [data?.items],
-  );
-  // Successful finishes only — a rejected flow is also `isCompleted`, and
-  // counting rejections as completions overstates this tile.
-  const completedCount = useMemo(
-    () => (data?.items ?? []).filter(isCompletedSuccessfully).length,
-    [data?.items],
-  );
-  const rejectedCount = useMemo(
-    () => (data?.items ?? []).filter((t) => ticketOutcome(t) === 'rejected').length,
-    [data?.items],
-  );
+  // Counted by the server over everything that matches, not just the rows loaded.
+  const { open: openCount = 0, completed: completedCount = 0, rejected: rejectedCount = 0 } = data?.summary ?? {};
 
   const hasActiveFilters =
     !!search ||
@@ -194,11 +176,11 @@ export default function TicketsPage() {
           <div className="flex items-center gap-2.5">
             <h1 className="text-h1 text-gray-900">Tickets</h1>
             <span className="text-xs font-medium text-[#8A6C18] bg-[#C9A84C]/15 px-2 py-0.5 rounded-full">
-              {totalAll} in scope
+              {totalAll} {totalAll === 1 ? 'ticket' : 'tickets'}
             </span>
           </div>
           <p className="text-sm text-gray-500 mt-0.5">
-            Raise and track tickets against active workflows.
+            Every quality record you can see, across all modules. What needs you is on My work.
           </p>
         </div>
         {canCreate && (
@@ -235,12 +217,14 @@ export default function TicketsPage() {
           icon={XCircle}
           accent="rose"
         />
+        {!breached.isError && (
         <KpiCard
           label={breachedCount > 0 ? 'Breached SLA' : 'At risk'}
           value={breachedCount > 0 ? breachedCount : atRiskCount}
           icon={breachedCount > 0 ? AlertTriangle : TimerReset}
           accent={breachedCount > 0 ? 'rose' : 'amber'}
         />
+        )}
       </div>
 
       {/* ── Filter bar ────────────────────────────────────────────────────── */}
@@ -270,8 +254,8 @@ export default function TicketsPage() {
             <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5">
               {(
                 [
-                  { v: 'false' as const, label: 'All' },
-                  { v: 'true' as const, label: 'Mine' },
+                  { v: 'false' as const, label: 'Everyone' },
+                  { v: 'true' as const, label: 'Raised by me' },
                 ]
               ).map((opt) => (
                 <button
@@ -292,8 +276,8 @@ export default function TicketsPage() {
 
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
-            <div className="relative md:col-span-6">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(220px,1fr)_repeat(3,minmax(150px,180px))]">
+            <div className="relative">
               <Search
                 size={14}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10"
@@ -313,7 +297,7 @@ export default function TicketsPage() {
                 { value: '', label: 'Any priority' },
                 ...priorities.map((p) => ({ value: p.id, label: p.name })),
               ]}
-              className="md:col-span-2"
+              className="w-full"
             />
             <Select
               value={workflowFilterId}
@@ -326,7 +310,7 @@ export default function TicketsPage() {
                   label: displayWorkflowName(w),
                 })),
               ]}
-              className="md:col-span-2"
+              className="w-full"
             />
             <Select
               value={assigneeId}
@@ -340,7 +324,7 @@ export default function TicketsPage() {
                   label: u.name,
                 })),
               ]}
-              className="md:col-span-2"
+              className="w-full"
             />
           </div>
 
@@ -368,7 +352,7 @@ export default function TicketsPage() {
           </div>
         ) : error ? (
           <Card>
-            <p className="text-sm text-red-600">Failed to load tickets.</p>
+            <p className="text-sm text-red-600">The tickets could not be loaded. Refresh the page to try again.</p>
           </Card>
         ) : items.length === 0 ? (
           <Card className="border-dashed">
@@ -413,7 +397,7 @@ export default function TicketsPage() {
           </Card>
         )}
 
-        {!isLoading && totalAll > items.length && !priorityId && (
+        {!isLoading && totalAll > items.length && (
           <div className="mt-4 flex items-center justify-between text-xs text-gray-500">
             <span>
               Showing {items.length} of {totalAll}
@@ -455,39 +439,28 @@ function buildColumns({
       dataIndex: 'title',
       key: 'title',
       ellipsis: true,
-      render: (title: string) => (
-        <span className="text-sm font-semibold text-gray-900">{title}</span>
-      ),
-    },
-    {
-      title: 'Workflow · Stage',
-      key: 'workflow',
-      width: 220,
-      ellipsis: true,
-      render: (_, t) => {
+      render: (title: string, t) => {
         const flow = t.flows[0];
-        if (!flow) return <span className="text-gray-400">—</span>;
         return (
-          <span className="inline-flex items-center gap-1 text-xs text-gray-600">
-            <Network size={11} className="text-gray-400 shrink-0" />
-            <span className="truncate">
-              {displayWorkflowName({
-                id: flow.workflowId,
-                name: flow.workflowName,
-                version: flow.workflowVersion,
-              })}
-            </span>
-            {flow.currentStages[0] && (
-              <>
-                <span className="text-gray-300">·</span>
-                <span className="text-blue-700 truncate">
-                  {flow.currentStages[0].name}
-                </span>
-              </>
+          <span className="block min-w-0">
+            <span className="block truncate text-sm font-semibold text-gray-900">{title}</span>
+            {flow && (
+              <span className="block truncate text-xs text-gray-500">
+                {displayWorkflowName({ id: flow.workflowId, name: flow.workflowName, version: flow.workflowVersion })}
+              </span>
             )}
           </span>
         );
       },
+    },
+    {
+      title: 'Current step',
+      key: 'step',
+      width: 160,
+      ellipsis: true,
+      render: (_, t) => (
+        <span className="text-sm text-gray-700">{t.flows[0]?.currentStages.map((s) => s.name).join(', ') || '—'}</span>
+      ),
     },
     {
       title: 'Priority',

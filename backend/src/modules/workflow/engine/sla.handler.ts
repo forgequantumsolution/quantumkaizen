@@ -16,7 +16,7 @@
  * parent ticket is never auto-moved by SLA.
  */
 import { Prisma } from '@prisma/client';
-import { addBusinessSeconds, type BusinessCalendarRef, type WeeklySchedule } from './calendar';
+import { addBusinessSeconds, elapsedBusinessSeconds, type BusinessCalendarRef, type WeeklySchedule } from './calendar';
 import { emitAuditEvent } from './audit.emitter';
 import type { ActorContext } from './types';
 
@@ -102,7 +102,11 @@ export const onStageEntered = async (
         });
         // Use the parent's uniqueId as a deterministic child suffix so we can
         // see the lineage at a glance. Format: `{parentId}-SLA`.
-        const escUniqueId = `${parent?.uniqueId ?? 'UNKNOWN'}-SLA`;
+        // The second and later ones (another timed stage, or the same stage
+        // again after a return) are numbered: the id is unique.
+        const base = `${parent?.uniqueId ?? 'UNKNOWN'}-SLA`;
+        const taken = await tx.ticket.count({ where: { OR: [{ uniqueId: base }, { uniqueId: { startsWith: `${base}-` } }] } });
+        const escUniqueId = taken === 0 ? base : `${base}-${taken + 1}`;
         const escTicket = await tx.ticket.create({
           data: {
             uniqueId: escUniqueId,
@@ -286,9 +290,10 @@ export const onTicketHeld = async (
 
 /**
  * Resume paused timers. Sets `lastResumedAt = now` and flips status back to
- * RUNNING (or EXTENDED if `extensionCount > 0`). Deadline is NOT touched —
- * the elapsed-time accounting via `elapsedBeforePauseSec + lastResumedAt`
- * already excludes paused periods.
+ * RUNNING (or EXTENDED if `extensionCount > 0`), and moves the deadline on by
+ * the time the timer was paused: what was left at the pause is what is left
+ * now. The deadline is what people see and what the breach sweep compares, so
+ * leaving it where it was made a held ticket overdue on its return.
  */
 export const onTicketResumed = async (
   tx: Tx,
@@ -297,21 +302,33 @@ export const onTicketResumed = async (
 ): Promise<void> => {
   const paused = await tx.slaTimer.findMany({
     where: { ticketId, status: 'PAUSED' },
-    select: { id: true, extensionCount: true },
+    select: {
+      id: true, extensionCount: true, deadline: true,
+      policy: { select: { calendar: { select: { timezone: true, weeklySchedule: true, holidays: true, isActive: true } } } },
+      events: { where: { eventType: 'PAUSED' }, orderBy: { occurredAt: 'desc' }, take: 1, select: { occurredAt: true } },
+    },
   });
   const now = new Date();
   for (const t of paused) {
+    const pausedAt = t.events[0]?.occurredAt ?? null;
+    let deadline = t.deadline;
+    if (pausedAt && pausedAt < t.deadline) {
+      const calendar = toCalendarRef(t.policy.calendar);
+      deadline = addBusinessSeconds(now, elapsedBusinessSeconds(pausedAt, t.deadline, calendar), calendar);
+    }
     await tx.slaTimer.update({
       where: { id: t.id },
       data: {
         status: t.extensionCount > 0 ? 'EXTENDED' : 'RUNNING',
         lastResumedAt: now,
+        deadline,
       },
     });
     await tx.slaTimerEvent.create({
       data: {
         timerId: t.id,
         eventType: 'RESUMED',
+        newDeadline: deadline,
         triggeredById: actor?.id ?? null,
       },
     });

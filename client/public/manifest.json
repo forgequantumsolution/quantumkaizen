@@ -1,7 +1,7 @@
 {
   "name": "Quantum Kairoz",
   "short_name": "Q-Kairoz",
-  "description": "Enterprise Quality Management System",
+  "description": "Pharmaceutical Quality and Laboratory Management System",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",

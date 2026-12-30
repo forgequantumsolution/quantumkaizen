@@ -2,9 +2,10 @@
 // print dialog. Built from the same record as the detail page: nothing is
 // calculated here. A mock recall is headed as an exercise on every copy.
 import { Link, useParams } from 'react-router-dom';
+import { savePrintedReport } from '@/lib/saveReport';
 import { Button } from 'antd';
 import { ArrowLeft, Printer } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import PageContainer from '@/components/layout/PageContainer';
 import { useRecordSignatures } from '@/components/record/recordApi';
 import { ErrorState, Loading, fmtDate, fmtDateTime, fmtQty, words } from '@/components/record/RecordParts';
@@ -26,6 +27,7 @@ const none = (text: string) => <p className="text-[12.5px] text-gray-600">{text}
 
 export default function RecallReportPage() {
   const { id = '' } = useParams<{ id: string }>();
+  const page = useRef<HTMLElement>(null);
   const { data: r, isLoading, isError, error, refetch } = useRecall(id);
   const sigs = useRecordSignatures(`/recalls/${id}`, !!r);
 
@@ -44,10 +46,10 @@ export default function RecallReportPage() {
     <PageContainer maxWidth="5xl">
       <div className="no-print flex flex-wrap items-center justify-between gap-3 print:hidden">
         {back}
-        <Button type="primary" icon={<Printer size={14} />} onClick={() => exportToPrint(`${r.recall_no} ${heading}`)}>Print or save as PDF</Button>
+        <Button type="primary" icon={<Printer size={14} />} onClick={() => { savePrintedReport({ type: 'Recall', id: r.id, name: `${r.recall_no} ${heading}` }, page.current); exportToPrint(`${r.recall_no} ${heading}`); }}>Print or save as PDF</Button>
       </div>
 
-      <article className="space-y-5 rounded-lg border border-gray-200 bg-white p-8 print:border-0 print:p-0">
+      <article ref={page} className="space-y-5 rounded-lg border border-gray-200 bg-white p-8 print:border-0 print:p-0">
         <header className="border-b-2 border-gray-800 pb-3">
           {r.is_mock && <p className="mb-2 border border-gray-800 px-3 py-1.5 text-center text-[13px] font-bold uppercase tracking-wide text-gray-900">Mock recall: exercise only. No product was recalled.</p>}
           <div className="flex flex-wrap items-end justify-between gap-2">

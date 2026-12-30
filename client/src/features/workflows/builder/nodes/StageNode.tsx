@@ -42,7 +42,7 @@ export default function StageNode({ data, selected }: NodeComponentProps<StageNo
           cardBg: '#FFFDF7',
           border: '#E7CE86',
           ring: '0 0 0 6px rgba(201,168,76,0.18), 0 8px 20px rgba(201,168,76,0.24)',
-          label: 'Current Stage',
+          label: 'Current stage',
           Icon: PlayCircle,
         }
       : data.is_initial_stage
@@ -53,7 +53,7 @@ export default function StageNode({ data, selected }: NodeComponentProps<StageNo
             cardBg: '#FFFFFF',
             border: '#BBF7D0',
             ring: selected ? '0 0 0 3px rgba(201,168,76,0.22)' : '0 4px 12px rgba(15,23,42,0.06)',
-            label: 'Initial Stage',
+            label: 'Start',
             Icon: CircleDot,
           }
         : {
@@ -79,8 +79,9 @@ export default function StageNode({ data, selected }: NodeComponentProps<StageNo
         minWidth: 210,
         maxWidth: 264,
         borderRadius: 12,
-        border: `1px solid ${borderColor}`,
-        borderLeft: `4px solid ${theme.accent}`,
+        borderStyle: 'solid',
+        borderWidth: '1px 1px 1px 4px',
+        borderColor: `${borderColor} ${borderColor} ${borderColor} ${theme.accent}`,
         background: theme.cardBg,
         boxShadow: theme.ring,
         overflow: 'hidden',
@@ -107,7 +108,7 @@ export default function StageNode({ data, selected }: NodeComponentProps<StageNo
                 key={`p-${i}`}
                 className="text-[10px] px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-100"
               >
-                {a.stage_status_name ?? a.behavior ?? 'action'}
+                {a.stage_status_name ?? 'Action'}
               </span>
             ))}
             {secondary.map((a, i) => (
@@ -115,7 +116,7 @@ export default function StageNode({ data, selected }: NodeComponentProps<StageNo
                 key={`s-${i}`}
                 className="text-[10px] px-1.5 py-0.5 rounded-md bg-gray-50 text-gray-600 border border-gray-200"
               >
-                {a.stage_status_name ?? a.behavior ?? 'action'}
+                {a.stage_status_name ?? 'Action'}
               </span>
             ))}
           </div>

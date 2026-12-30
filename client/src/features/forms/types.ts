@@ -38,8 +38,9 @@ export interface FormFieldDef {
   auto_generate?: boolean;
   auto_generate_endpoint?: string | null;
   auto_generate_mappings?: Record<string, unknown> | null;
-  helpText?: string;
-  placeholder?: string;
+  helpText?: string | null;
+  placeholder?: string | null;
+  settings?: Record<string, unknown> | null;
   fields?: FormFieldDef[]; // for table type
 }
 
@@ -47,7 +48,7 @@ export interface FormSectionDef {
   section_id?: string;
   section_name: string;
   position?: number;
-  description?: string;
+  description?: string | null;
   dependency?: unknown;
   fields: FormFieldDef[];
 }
@@ -82,6 +83,28 @@ export interface FormDetailResponse {
     workflow_name?: string | null;
     workflow_type?: string | null;
   };
+}
+
+/** What the builder loads: the draft if there is one, else the published form. */
+export interface FormDraftResponse {
+  draft_data: { sections?: FormSectionDef[] };
+  form_details: {
+    title: string;
+    description: string | null;
+    form_type_id: string | null;
+    version: number;
+    version_id: string;
+    kind: FormKind;
+    status: FormListItem['status'];
+  };
+  has_draft: boolean;
+  /** Sent back on save, so a newer draft is refused instead of overwritten. */
+  draft_updated_at: string | null;
+  draft_saved_by: { id: string; name: string } | null;
+  published: boolean;
+  /** Records depend on this version: publishing makes a new one. */
+  used: boolean;
+  latest: { id: string; version: number } | null;
 }
 
 export interface SubmissionListItem {

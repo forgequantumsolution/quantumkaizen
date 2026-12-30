@@ -1,31 +1,41 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Edit3, MousePointerClick, Pause, Trash2, Workflow as WorkflowIcon } from 'lucide-react';
+import { Dropdown, type MenuProps } from 'antd';
+import { ArrowLeft, Clock, Edit3, History, MoreHorizontal, MousePointerClick, Workflow as WorkflowIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Card, Button, Spinner, EmptyState } from '@/components/ui';
 import PageContainer from '@/components/layout/PageContainer';
-import PageHeader from '@/components/layout/PageHeader';
-import { formatDate, displayWorkflowName } from '@/lib/utils';
+import { cn, formatDate, displayWorkflowName } from '@/lib/utils';
 import { useAuthStore } from '@/stores/authStore';
 import {
   useSetWorkflowStatus,
   useSoftDeleteWorkflow,
   useWorkflow,
+  workflowErrorMessage,
   workflowKeys,
 } from '@/lib/api/workflow';
 import { useActionCriteria } from '@/lib/api/workflowLookups';
 import { useConfirmDelete } from '@/components/shared/useConfirmDelete';
 import WorkflowStatusBadge from './shared/WorkflowStatusBadge';
+import WorkflowNameModal, { type NameModalTarget } from './shared/WorkflowNameModal';
+import { StageInsights, VersionHistory } from './WorkflowHistory';
 import WorkflowStageDetails from './WorkflowStageDetails';
-import { deserializeFlow } from './builder/builder.serializer';
+import { deserializeFlow, hasSavedPositions } from './builder/builder.serializer';
 import { layoutGraph } from './builder/layout';
 import JsPlumbCanvas from './builder/JsPlumbCanvas';
+
+const VIEWS = [
+  { id: 'diagram', label: 'Diagram', icon: WorkflowIcon },
+  { id: 'history', label: 'Version history', icon: History },
+  { id: 'insights', label: 'Time per stage', icon: Clock },
+];
 
 export default function WorkflowDetailPage() {
   const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const canUpdate = hasPermission('workflow.update');
+  const canCreate = hasPermission('workflow.create');
   const canDelete = hasPermission('workflow.delete');
 
   const { data, isLoading, error } = useWorkflow(id);
@@ -34,6 +44,8 @@ export default function WorkflowDetailPage() {
   const confirmDelete = useConfirmDelete();
   const { data: criteria } = useActionCriteria();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tab, setTab] = useState('diagram');
+  const [nameModal, setNameModal] = useState<NameModalTarget | null>(null);
 
   const criteriaName = useMemo(() => {
     const map = new Map((criteria ?? []).map((c) => [c.id, c.name]));
@@ -42,11 +54,10 @@ export default function WorkflowDetailPage() {
 
   const flowJson = useMemo(() => data?.flow_json ?? { nodes: [], edges: [] }, [data]);
 
-  // Apply dagre layout to the deserialised graph — backend no longer stores
-  // positions, so every node arrives at (0,0) and needs computed coordinates.
+  // Older versions were saved without positions and need an automatic layout.
   const { nodes, edges } = useMemo(() => {
     const { nodes: n, edges: e } = deserializeFlow(flowJson.nodes, flowJson.edges);
-    return { nodes: layoutGraph(n, e, { direction: 'TB' }), edges: e };
+    return { nodes: hasSavedPositions(flowJson.nodes) ? n : layoutGraph(n, e, { direction: 'TB' }), edges: e };
   }, [flowJson]);
 
   const handleDelete = () => {
@@ -64,21 +75,12 @@ export default function WorkflowDetailPage() {
     });
   };
 
-  const handleSetStatus = async (next: 'ACTIVE' | 'INACTIVE' | 'DRAFT') => {
+  const toggleOn = async (isOn: boolean) => {
     try {
-      await setStatus.mutateAsync(next);
-      toast.success(
-        next === 'ACTIVE'
-          ? 'Workflow activated'
-          : next === 'INACTIVE'
-            ? 'Workflow deactivated'
-            : 'Workflow returned to draft',
-      );
+      await setStatus.mutateAsync(isOn ? 'INACTIVE' : 'ACTIVE');
+      toast.success(isOn ? 'Turned off. No new tickets can use it.' : 'Turned on');
     } catch (err) {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
-          ?.error?.message ?? 'Failed to change status';
-      toast.error(msg);
+      toast.error(workflowErrorMessage(err, 'Could not change this'));
     }
   };
 
@@ -106,6 +108,34 @@ export default function WorkflowDetailPage() {
   }
 
   const wf = data.workflow;
+  const isOn = wf.workflowStatus === 'ACTIVE';
+  const menu: NonNullable<MenuProps['items']> = [
+    ...(canUpdate
+      ? [{ key: 'rename', label: 'Rename', onClick: () => setNameModal({ mode: 'rename', id: wf.id, name: wf.name }) }]
+      : []),
+    ...(canCreate
+      ? [
+          {
+            key: 'duplicate',
+            label: 'Duplicate',
+            onClick: () => setNameModal({ mode: 'duplicate', id: wf.id, name: wf.name }),
+          },
+        ]
+      : []),
+    ...(canUpdate
+      ? [
+          {
+            key: 'toggle',
+            label: isOn ? 'Turn off' : 'Turn on',
+            disabled: setStatus.isPending || (!isOn && nodes.length === 0),
+            onClick: () => void toggleOn(isOn),
+          },
+        ]
+      : []),
+    ...(canDelete
+      ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, onClick: handleDelete }]
+      : []),
+  ];
   // Canvas nodes drive both the selectable list and the detail panel so ids
   // line up with jsPlumb selection.
   const stageNodes = nodes.filter((n) => n.type === 'stage');
@@ -121,85 +151,76 @@ export default function WorkflowDetailPage() {
 
   return (
     <PageContainer>
-      <Button variant="ghost" size="sm" onClick={() => navigate('/workflows')}>
-        <ArrowLeft size={14} />
-        <span className="ml-1">Workflows</span>
-      </Button>
-
-      <PageHeader
-        title={displayWorkflowName(wf)}
-        description={
-          <span className="flex items-center gap-2 mt-0.5">
+      {/* One row, styled like the module headers: back, name, status, views, controls. */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-l-[3px] border-gray-200/80 border-l-gold-500 bg-white px-2.5 py-2 shadow-sm">
+        <button
+          type="button"
+          onClick={() => navigate('/workflows')}
+          aria-label="Back to workflows"
+          title="Back to workflows"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100"
+        >
+          <ArrowLeft size={17} />
+        </button>
+        <div className="min-w-0 max-w-full">
+          <div className="flex items-center gap-2">
+            <h1 className="truncate text-[15px] font-bold leading-tight tracking-tight text-gray-900">{displayWorkflowName(wf)}</h1>
             <WorkflowStatusBadge status={wf.workflowStatus} />
-            {wf.type && <span className="text-xs text-gray-500">{wf.type.name}</span>}
-            <span className="text-xs text-gray-400">· updated {formatDate(wf.updatedAt)}</span>
-          </span>
-        }
-        actions={
-          <div className="flex gap-2">
-            {canUpdate && wf.workflowStatus !== 'ACTIVE' && (
-              <Button
-                variant="primary"
-                onClick={() => handleSetStatus('ACTIVE')}
-                isLoading={setStatus.isPending}
-                disabled={setStatus.isPending}
-                title={
-                  nodes.length === 0
-                    ? 'Add at least one stage in the builder before activating'
-                    : undefined
-                }
-              >
-                <CheckCircle2 size={16} />
-                <span className="ml-1.5">Activate</span>
-              </Button>
-            )}
-            {canUpdate && wf.workflowStatus === 'ACTIVE' && (
-              <Button
-                variant="outline"
-                onClick={() => handleSetStatus('INACTIVE')}
-                isLoading={setStatus.isPending}
-                disabled={setStatus.isPending}
-              >
-                <Pause size={16} />
-                <span className="ml-1.5">Deactivate</span>
-              </Button>
-            )}
-            {canUpdate && (
-              <Button
-                variant={wf.workflowStatus === 'ACTIVE' ? 'outline' : 'primary'}
-                onClick={() => navigate(`/workflows/${wf.id}/builder`)}
-              >
-                <Edit3 size={16} />
-                <span className="ml-1.5">Edit in builder</span>
-              </Button>
-            )}
-            {canDelete && (
-              <Button
-                variant="ghost"
-                onClick={handleDelete}
-                isLoading={softDelete.isPending}
-                disabled={softDelete.isPending}
-              >
-                <Trash2 size={16} className="text-red-500" />
-              </Button>
-            )}
           </div>
-        }
-      />
+          <p className="mt-0.5 truncate text-xs leading-tight text-gray-500">
+            {[wf.type?.name, `updated ${formatDate(wf.updatedAt)}`].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+        <div className="hidden h-6 w-px shrink-0 bg-gray-200 sm:block" />
+        <nav aria-label="Workflow views" className="flex max-w-full gap-1 overflow-x-auto rounded-lg bg-gray-100/80 p-1 ring-1 ring-inset ring-gray-200/60 scrollbar-none">
+          {VIEWS.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              aria-pressed={tab === v.id}
+              onClick={() => setTab(v.id)}
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-[13px] font-semibold transition-colors',
+                tab === v.id ? 'bg-white text-gold-700 shadow-sm ring-1 ring-gray-200/80' : 'text-gray-500 hover:bg-white/70 hover:text-gray-900',
+              )}
+            >
+              <v.icon size={14} className="shrink-0" />
+              {v.label}
+            </button>
+          ))}
+        </nav>
+        <div className="ml-auto flex shrink-0 items-center gap-2 pr-1.5">
+          {canUpdate && (
+            <Button size="sm" icon={<Edit3 size={14} />} onClick={() => navigate(`/workflows/${wf.id}/builder`)}>Edit</Button>
+          )}
+          {menu.length > 0 && (
+            <Dropdown trigger={['click']} menu={{ items: menu }} placement="bottomRight">
+              <Button size="sm" variant="outline" aria-label="More options" icon={<MoreHorizontal size={15} />} />
+            </Dropdown>
+          )}
+        </div>
+      </header>
 
-      {nodes.length === 0 ? (
+      <WorkflowNameModal target={nameModal} onClose={() => setNameModal(null)} />
+
+      {tab === 'history' ? (
+        <VersionHistory workflowId={wf.id} siteId={wf.site?.id ?? null} />
+      ) : tab === 'insights' ? (
+        <StageInsights workflowId={wf.id} />
+      ) : nodes.length === 0 ? (
         <Card>
           <EmptyState
             icon={WorkflowIcon}
-            title="Workflow has no stages yet"
-            description="Open the builder to design your workflow graph."
-            actionLabel={canUpdate ? 'Open builder' : undefined}
+            title="Nothing published yet"
+            description="Open the workflow to add stages, then publish it."
+            actionLabel={canUpdate ? 'Open' : undefined}
             onAction={canUpdate ? () => navigate(`/workflows/${wf.id}/builder`) : undefined}
           />
         </Card>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4">
-          <Card noPadding className="overflow-hidden" style={{ height: 600 }}>
+        ) : (
+        // Fills the window below the app bar and this page's header (181px with the page's own margins).
+        <div className="grid grid-cols-1 gap-4 lg:h-[calc(100vh-181px)] lg:min-h-[480px] lg:grid-cols-[1fr_340px]">
+          <Card noPadding className="h-[60vh] min-h-[360px] overflow-hidden lg:h-full">
             <JsPlumbCanvas
               nodes={nodes}
               edges={edges}
@@ -212,9 +233,9 @@ export default function WorkflowDetailPage() {
             />
           </Card>
 
-          <div className="space-y-3 overflow-auto" style={{ maxHeight: 600 }}>
+          <div className="flex min-h-0 flex-col gap-4 lg:h-full">
             {/* Stage navigator */}
-            <Card>
+            <Card className="shrink-0 overflow-y-auto lg:max-h-[60%]">
               <h3 className="text-sm font-semibold text-gray-900 mb-3">Stages</h3>
               {stageNodes.length === 0 ? (
                 <p className="text-xs text-gray-500">No stages.</p>
@@ -239,7 +260,7 @@ export default function WorkflowDetailPage() {
                           </span>
                           {d.is_initial_stage && (
                             <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-green-100 text-green-700 shrink-0">
-                              initial
+                              start
                             </span>
                           )}
                         </button>
@@ -251,7 +272,7 @@ export default function WorkflowDetailPage() {
             </Card>
 
             {/* Selected stage details */}
-            <Card>
+            <Card className="min-h-0 flex-1 overflow-y-auto">
               {selectedNode ? (
                 <WorkflowStageDetails
                   node={selectedNode}
@@ -260,10 +281,10 @@ export default function WorkflowDetailPage() {
                   outgoing={outgoing}
                 />
               ) : (
-                <div className="flex flex-col items-center text-center py-6 px-2">
+                <div className="flex h-full flex-col items-center justify-center px-2 py-6 text-center">
                   <MousePointerClick size={22} className="text-gray-300 mb-2" />
                   <p className="text-xs text-gray-500">
-                    Select a stage to see its actions, attached forms, SLA and approval policies.
+                    Select a stage to see its actions, forms, time limit and approvals.
                   </p>
                 </div>
               )}

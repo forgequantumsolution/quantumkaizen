@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { Link, useParams } from 'react-router-dom';
 import { App, Button, DatePicker, Input, InputNumber, Modal, Select, Spin, Table, Tabs, Tooltip } from 'antd';
 import { ArrowLeft, FlaskConical, Thermometer, CalendarClock, Plus, Play, CheckCircle2, Pencil, ShieldCheck, AlertTriangle } from 'lucide-react';
@@ -242,6 +243,8 @@ export default function StabilityDetailPage() {
         <p className="text-sm text-gray-600 mb-3">Activating generates the timepoint pull schedule across all conditions. Pick a start date or leave blank to use today. The protocol cannot be edited afterwards.</p>
         <F label="Start date"><DatePicker value={startDate ?? undefined} onChange={(d) => setStartDate(d ?? null)} className="w-full" /></F>
       </Modal>
+
+      <ConnectedRecords type="StabilityStudy" id={id!} className="mt-4" />
 
       <ReasonDialog
         open={!!latePull}

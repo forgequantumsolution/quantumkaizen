@@ -47,7 +47,7 @@ const messageOf = (err: unknown, fallback: string): string => {
 };
 
 const fmtDate = (iso?: string | null) =>
-  iso ? new Date(iso).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+  iso ? new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
 const copy = async (text: string, what: string) => {
   try {

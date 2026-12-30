@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { App, Button, Drawer, Input, InputNumber, Select, Space, Table } from 'antd';
@@ -113,7 +114,7 @@ export default function EquipmentListPage() {
             render: (_: unknown, r) =>
               r.calibration_due_at ? (
                 <span className="flex items-center gap-1.5">
-                  {new Date(r.calibration_due_at).toLocaleDateString()}
+                  {formatDate(r.calibration_due_at)}
                   {r.calibration_overdue && <span className="text-[10px] font-medium text-red-700 bg-red-50 border border-red-200 px-1.5 py-0.5 rounded">Overdue</span>}
                 </span>
               ) : '—',

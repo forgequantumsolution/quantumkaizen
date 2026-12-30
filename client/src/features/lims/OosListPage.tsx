@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { App, Button, Input, Modal, Select, Table } from 'antd';
@@ -148,7 +149,7 @@ export default function OosListPage() {
           {
             title: 'Opened',
             width: 120,
-            render: (_: unknown, r) => new Date(r.opened_at).toLocaleDateString(),
+            render: (_: unknown, r) => formatDate(r.opened_at),
           },
         ]}
       />

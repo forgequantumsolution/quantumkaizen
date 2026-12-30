@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Drawer, Input, Modal } from 'antd';
@@ -314,7 +315,7 @@ const PROGRAM_COLUMNS: Column<AuditProgram>[] = [
     sortable: false,
     render: (r) =>
       r.register.planned_date
-        ? new Date(r.register.planned_date).toLocaleDateString()
+        ? formatDate(r.register.planned_date)
         : '—',
   },
   {

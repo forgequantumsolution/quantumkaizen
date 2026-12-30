@@ -148,7 +148,7 @@ export default function ColumnFormDrawer({ open, column, onClose, onSaved }: {
 
         {group('Life', 'Either limit ends the life of the column. Left empty, the limits for the stationary phase are used.')}
         <div className={three}>
-          <Form.Item name="max_injections" label="Maximum injections" extra={phaseDefault ? `Default for this phase: ${phaseDefault.maxInjections.toLocaleString('en-GB')}` : undefined}><InputNumber {...full} min={1} precision={0} /></Form.Item>
+          <Form.Item name="max_injections" label="Maximum injections" extra={phaseDefault ? `Default for this phase: ${phaseDefault.maxInjections.toLocaleString('en-IN')}` : undefined}><InputNumber {...full} min={1} precision={0} /></Form.Item>
           <Form.Item name="max_age_months" label="Maximum age (months)" extra={phaseDefault ? `Default for this phase: ${phaseDefault.maxAgeMonths}` : undefined}><InputNumber {...full} min={1} max={240} precision={0} /></Form.Item>
           {!column && <Form.Item name="opening_injections" label="Injections already on the column" tooltip="For a column that was in use before it was registered here"><InputNumber {...full} min={0} precision={0} /></Form.Item>}
         </div>

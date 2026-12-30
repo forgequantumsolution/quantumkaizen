@@ -11,18 +11,17 @@
  * `node.data.formBindings` via `onChange`. No POST happens here; the binding
  * (and its access lists) materialise as a `StageFormBinding` row on Publish.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Select as AntSelect, Spin } from 'antd';
-import { Button, Input, Modal, Select } from '@/components/ui';
+import { Button, Modal, Select } from '@/components/ui';
 import type {
   EmbeddedFormBinding,
   FormAccessRef,
   FormFillMode,
 } from '../builder.types';
 import { useForms } from '@/features/forms/hooks';
-import { useRoleDirectory } from '@/features/admin/roles/hooks';
-import { useUserDirectory } from '@/features/admin/users/hooks';
+import { RoleMultiSelect, UserMultiSelect } from './pickers';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 
 interface Props {
@@ -45,117 +44,6 @@ interface FormListItem {
   status: string;
 }
 
-// ─── Reusable role / user multiselects ─────────────────────────────────────
-// Both report resolved id→name labels up so the parent can denormalise them
-// onto the binding (mirrors formTitle) for display without a later lookup.
-
-function RoleMultiSelect({
-  value,
-  onChange,
-  onLabels,
-  placeholder,
-  siteId,
-}: {
-  value: string[];
-  onChange: (ids: string[]) => void;
-  onLabels: (map: Record<string, string>) => void;
-  placeholder: string;
-  siteId?: string | null;
-}) {
-  // Site-scoped role directory (workflow-site-ownership Phase D/E). Bounded set →
-  // AntSelect filters client-side.
-  const { data, isFetching } = useRoleDirectory(siteId || undefined);
-  const roles = data?.items ?? [];
-  const [cache, setCache] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    if (roles.length === 0) return;
-    const map: Record<string, string> = {};
-    for (const r of roles) map[r.id] = r.name;
-    setCache((prev) => ({ ...prev, ...map }));
-    onLabels(map);
-  }, [roles]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const options = useMemo(
-    () => [
-      ...roles.map((r) => ({ value: r.id, label: r.name })),
-      ...value
-        .filter((id) => !roles.some((r) => r.id === id))
-        .map((id) => ({ value: id, label: cache[id] ?? id })),
-    ],
-    [roles, value, cache],
-  );
-
-  return (
-    <AntSelect
-      mode="multiple"
-      allowClear
-      showSearch
-      style={{ width: '100%' }}
-      placeholder={placeholder}
-      value={value}
-      onChange={(vals: string[]) => onChange(vals)}
-      optionFilterProp="label"
-      notFoundContent={isFetching ? <Spin size="small" /> : <span>No roles match</span>}
-      options={options}
-      maxTagCount="responsive"
-    />
-  );
-}
-
-function UserMultiSelect({
-  value,
-  onChange,
-  onLabels,
-  placeholder,
-  siteId,
-}: {
-  value: string[];
-  onChange: (ids: string[]) => void;
-  onLabels: (map: Record<string, string>) => void;
-  placeholder: string;
-  siteId?: string | null;
-}) {
-  // Site-scoped people directory (workflow-site-ownership Phase D/E).
-  const { data, isFetching } = useUserDirectory(siteId || undefined);
-  const users = data?.items ?? [];
-  const [cache, setCache] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    if (users.length === 0) return;
-    const map: Record<string, string> = {};
-    for (const u of users) map[u.id] = `${u.name} (${u.email})`;
-    setCache((prev) => ({ ...prev, ...map }));
-    onLabels(map);
-  }, [users]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const options = useMemo(
-    () => [
-      ...users.map((u) => ({ value: u.id, label: `${u.name} (${u.email})` })),
-      ...value
-        .filter((id) => !users.some((u) => u.id === id))
-        .map((id) => ({ value: id, label: cache[id] ?? id })),
-    ],
-    [users, value, cache],
-  );
-
-  return (
-    <AntSelect
-      mode="multiple"
-      allowClear
-      showSearch
-      style={{ width: '100%' }}
-      placeholder={placeholder}
-      value={value}
-      onChange={(vals: string[]) => onChange(vals)}
-      optionFilterProp="label"
-      notFoundContent={isFetching ? <Spin size="small" /> : <span>No users match</span>}
-      options={options}
-      maxTagCount="responsive"
-    />
-  );
-}
-
 const toRefs = (ids: string[], labels: Record<string, string>): FormAccessRef[] =>
   ids.map((id) => ({ id, name: labels[id] ?? id }));
 
@@ -173,7 +61,6 @@ export default function StageFormBindingEditor({
 
   const [formId, setFormId] = useState<string | null>(null);
   const [isRequired, setIsRequired] = useState(true);
-  const [position, setPosition] = useState('0');
   const [fillMode, setFillMode] = useState<FormFillMode>('ANYONE');
   const [fillRoleIds, setFillRoleIds] = useState<string[]>([]);
   const [fillUserIds, setFillUserIds] = useState<string[]>([]);
@@ -199,7 +86,8 @@ export default function StageFormBindingEditor({
     existing.filter((_, i) => i !== editIndex).map((b) => b.formId),
   );
   const allForms = ((data?.forms ?? []) as unknown as FormListItem[]).filter(
-    (f) => !excludedIds.has(f.id),
+    // A form that was never published has nothing to fill in yet.
+    (f) => !excludedIds.has(f.id) && f.status !== 'DRAFT',
   );
 
   useEffect(() => {
@@ -207,7 +95,6 @@ export default function StageFormBindingEditor({
     if (editing) {
       setFormId(editing.formId);
       setIsRequired(editing.isRequired);
-      setPosition(String(editing.position));
       setFillMode(editing.fillMode ?? 'ANYONE');
       setFillRoleIds(editing.fillRoleIds ?? []);
       setFillUserIds(editing.fillUserIds ?? []);
@@ -226,7 +113,6 @@ export default function StageFormBindingEditor({
     } else {
       setFormId(null);
       setIsRequired(true);
-      setPosition(String(existing.length));
       setFillMode('ANYONE');
       setFillRoleIds([]);
       setFillUserIds([]);
@@ -240,16 +126,11 @@ export default function StageFormBindingEditor({
 
   const handleSave = () => {
     if (!formId) {
-      toast.error('Pick a form to attach');
-      return;
-    }
-    const positionNum = Number(position);
-    if (!Number.isFinite(positionNum) || positionNum < 0) {
-      toast.error('Position must be a non-negative integer');
+      toast.error('Choose a form');
       return;
     }
     if (fillRoleIds.length === 0) {
-      toast.error('Pick at least one role that can fill this form');
+      toast.error('Choose at least one role that can fill this form');
       return;
     }
     const picked = allForms.find((f) => f.id === formId);
@@ -259,7 +140,8 @@ export default function StageFormBindingEditor({
       {
         formId,
         isRequired,
-        position: positionNum,
+        // Order is set by dragging in the list; a new form goes last.
+        position: editing?.position ?? existing.length,
         formTitle,
         formVersion,
         fillMode,
@@ -274,7 +156,7 @@ export default function StageFormBindingEditor({
       },
       editIndex,
     );
-    toast.success(isEdit ? 'Form access updated' : 'Form attached');
+    toast.success(isEdit ? 'Form updated' : 'Form added');
     onClose();
   };
 
@@ -283,7 +165,7 @@ export default function StageFormBindingEditor({
       isOpen={isOpen}
       onClose={onClose}
       size="lg"
-      title={`${isEdit ? 'Edit form access' : 'Attach form'} — ${stageName}`}
+      title={`${isEdit ? 'Edit form' : 'Add a form'} — ${stageName}`}
     >
       <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
         <div>
@@ -316,36 +198,16 @@ export default function StageFormBindingEditor({
                   }))
             }
           />
-          {isEdit && (
-            <p className="text-[11px] text-gray-500 mt-1">
-              Editing access creates a new workflow version on publish.
-            </p>
-          )}
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-xs font-medium text-gray-700 mb-1 block">Position</label>
-            <Input
-              type="number"
-              min="0"
-              value={position}
-              onChange={(e) => setPosition(e.target.value)}
-            />
-            <p className="text-[11px] text-gray-500 mt-1">Lower numbers render first.</p>
-          </div>
-          <div>
-            <label className="text-xs font-medium text-gray-700 mb-1 block">Type</label>
-            <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer h-9">
-              <input
-                type="checkbox"
-                checked={isRequired}
-                onChange={(e) => setIsRequired(e.target.checked)}
-              />
-              <span>Required to transition out</span>
-            </label>
-          </div>
-        </div>
+        <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isRequired}
+            onChange={(e) => setIsRequired(e.target.checked)}
+          />
+          <span>Must be filled before the ticket can move on</span>
+        </label>
 
         {/* ── Fill access ──────────────────────────────────────────────── */}
         <div className="border-t pt-3 space-y-3">
@@ -354,7 +216,7 @@ export default function StageFormBindingEditor({
           </h5>
           <div>
             <label className="text-xs font-medium text-gray-700 mb-1 block">
-              Fill roles <span className="text-red-500">*</span>
+              Roles <span className="text-red-500">*</span>
             </label>
             <RoleMultiSelect
               value={fillRoleIds}
@@ -366,7 +228,7 @@ export default function StageFormBindingEditor({
           </div>
           <div>
             <label className="text-xs font-medium text-gray-700 mb-1 block">
-              Fill users <span className="text-gray-400">(optional)</span>
+              People <span className="text-gray-400">(optional)</span>
             </label>
             <UserMultiSelect
               value={fillUserIds}
@@ -377,19 +239,19 @@ export default function StageFormBindingEditor({
             />
           </div>
           <div>
-            <label className="text-xs font-medium text-gray-700 mb-1 block">Fill mode</label>
+            <label className="text-xs font-medium text-gray-700 mb-1 block">Copies</label>
             <Select
               value={fillMode}
               onChange={(e) => setFillMode(e.target.value as FormFillMode)}
               options={[
-                { value: 'ANYONE', label: 'Anyone — one shared copy' },
-                { value: 'EACH', label: 'Each one — a copy per person' },
+                { value: 'ANYONE', label: 'One shared copy' },
+                { value: 'EACH', label: 'One copy per person' },
               ]}
             />
             <p className="text-[11px] text-gray-500 mt-1">
               {fillMode === 'ANYONE'
                 ? 'One shared copy. Any of the people above can fill it.'
-                : 'A separate copy for each person (every member of the selected roles, plus named users). The stage won’t advance until everyone has submitted.'}
+                : 'A separate copy for each person (every member of the selected roles, plus named users). The ticket waits until everyone has submitted.'}
             </p>
           </div>
         </div>
@@ -397,11 +259,11 @@ export default function StageFormBindingEditor({
         {/* ── View-only access ─────────────────────────────────────────── */}
         <div className="border-t pt-3 space-y-3">
           <h5 className="text-xs font-semibold text-gray-700 uppercase tracking-wide">
-            Who can view only
+            Who can only read it
           </h5>
           <div>
             <label className="text-xs font-medium text-gray-700 mb-1 block">
-              View-only roles <span className="text-gray-400">(optional)</span>
+              Roles <span className="text-gray-400">(optional)</span>
             </label>
             <RoleMultiSelect
               value={viewRoleIds}
@@ -413,7 +275,7 @@ export default function StageFormBindingEditor({
           </div>
           <div>
             <label className="text-xs font-medium text-gray-700 mb-1 block">
-              View-only users <span className="text-gray-400">(optional)</span>
+              People <span className="text-gray-400">(optional)</span>
             </label>
             <UserMultiSelect
               value={viewUserIds}
@@ -434,7 +296,7 @@ export default function StageFormBindingEditor({
             Cancel
           </Button>
           <Button variant="primary" onClick={handleSave}>
-            {isEdit ? 'Save' : 'Attach'}
+            {isEdit ? 'Save' : 'Add form'}
           </Button>
         </div>
       </div>

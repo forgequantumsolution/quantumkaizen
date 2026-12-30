@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, App, Button, Descriptions, Empty, Input, Modal, Space, Spin, Table, Tabs, Tag, Tooltip } from 'antd';
 import { ArrowLeft, Ruler, Play, Ban, RotateCcw, Archive, QrCode, TrendingUp, Printer } from 'lucide-react';
@@ -410,6 +411,7 @@ export default function InstrumentDetailPage() {
       />
 
       <LabelModal open={labelOpen} onClose={() => setLabelOpen(false)} instrumentId={inst.id} />
+      <ConnectedRecords type="CalibrationInstrument" id={id!} />
     </PageContainer>
   );
 }

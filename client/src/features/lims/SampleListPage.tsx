@@ -98,7 +98,7 @@ export default function SampleListPage() {
               ? <span className={isSampleOverdue(r) ? 'text-red-600 font-medium' : 'text-gray-700'}>{formatDate(r.due_at)}</span>
               : '—',
           },
-          { title: 'Registered', width: 120, render: (_: unknown, r) => new Date(r.created_at).toLocaleDateString() },
+          { title: 'Registered', width: 120, render: (_: unknown, r) => formatDate(r.created_at) },
         ]}
       />
 

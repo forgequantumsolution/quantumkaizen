@@ -34,7 +34,8 @@ export const createForm = async (req: Request, res: Response) => {
 export const saveFormFields = async (req: Request, res: Response) => {
   const result = await service.saveFormFields(
     req.params.id as string,
-    req.body as SaveFormFieldsInput
+    req.body as SaveFormFieldsInput,
+    req.user?.userId
   );
   const msg = result.version_bumped
     ? `Form saved as v${result.version}`
@@ -43,12 +44,17 @@ export const saveFormFields = async (req: Request, res: Response) => {
 };
 
 export const saveDraft = async (req: Request, res: Response) => {
-  await service.saveDraft(
+  const result = await service.saveDraft(
     req.params.id as string,
     req.body as SaveDraftInput,
     req.user?.userId
   );
-  success(res, 'Draft saved');
+  success(res, 'Draft saved', result);
+};
+
+export const deleteDraft = async (req: Request, res: Response) => {
+  await service.deleteDraft(req.params.id as string);
+  success(res, 'Draft discarded');
 };
 
 export const deleteForm = async (req: Request, res: Response) => {

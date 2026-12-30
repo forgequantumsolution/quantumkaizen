@@ -1,21 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   Drawer,
-  Steps,
   Input as AntInput,
   Select as AntSelect,
   Button as AntButton,
   DatePicker as AntDatePicker,
-  Space,
-  Tag,
   Tooltip,
 } from 'antd';
 import {
-  ArrowRight,
   ArrowLeft as ArrowLeftIcon,
   CheckCircle2,
+  ChevronRight,
+  Search,
+  UserCheck,
+  X,
   Paperclip,
   Flag,
   AlertOctagon,
@@ -34,6 +34,11 @@ import { useWorkflowDirectory } from '@/lib/api/workflow';
 import { usePriorities, useSeverities } from '@/lib/api/workflowLookups';
 import { useSites } from '@/lib/api/sites';
 import { useSiteStore } from '@/stores/siteStore';
+import { useUserDirectory } from '@/features/admin/users/hooks';
+import { apiError, fileToBase64 } from '@/components/record/recordApi';
+import { api } from '@/lib/api';
+import { useAuthStore } from '@/stores/authStore';
+import { clearDraft, loadDraft, saveDraft } from './raiseDraft';
 import { useDepartments } from '@/features/admin/departments/hooks';
 import { displayWorkflowName } from '@/lib/utils';
 
@@ -71,6 +76,8 @@ interface Props {
   priorityHint?: React.ReactNode;
 }
 
+const MAX_FILE = 10 * 1024 * 1024;
+
 const PRIORITY_TONE: Record<string, string> = {
   critical: '#DC2626',
   high: '#F59E0B',
@@ -91,7 +98,12 @@ export default function RaiseTicketDrawer({
   priorityHint,
 }: Props) {
   const navigate = useNavigate();
-  const [step, setStep] = useState(0);
+  const [workflowSearch, setWorkflowSearch] = useState('');
+  const [assigneeId, setAssigneeId] = useState<string | undefined>(undefined);
+  const [files, setFiles] = useState<File[]>([]);
+  const [sending, setSending] = useState(false);
+  const [restored, setRestored] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [workflowId, setWorkflowId] = useState<string | undefined>(undefined);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -107,22 +119,48 @@ export default function RaiseTicketDrawer({
   const { data: priorities = [] } = usePriorities();
   const { data: severities = [] } = useSeverities();
   const { data: sitesData } = useSites({ isActive: 'true', pageSize: 200 });
-  const sites = sitesData?.items ?? [];
+  // The full site list is for administrators; everyone else has their own sites.
+  const ownSites = useAuthStore((st) => st.user?.allowedSites);
+  const sites = sitesData?.items ?? ownSites ?? [];
   const { data: deptData } = useDepartments({ isActive: true, pageSize: 200 });
   const departments = deptData?.items ?? [];
+  const { data: people } = useUserDirectory(siteId);
   const raise = useRaiseTicket();
+  const busy = raise.isPending || sending;
 
   const activeWorkflows = useMemo(
     () => (workflowsData?.items ?? []).filter((w) => w.workflowStatus === 'ACTIVE'),
     [workflowsData],
   );
 
-  // Auto-select when the type narrows the list to a single workflow.
+  // With one workflow to choose from there is nothing to choose.
+  const onlyOne = activeWorkflows.length === 1;
   useEffect(() => {
-    if (workflowTypeId && activeWorkflows.length === 1 && !workflowId) {
-      setWorkflowId(activeWorkflows[0].id);
-    }
-  }, [workflowTypeId, activeWorkflows, workflowId]);
+    if (isOpen && onlyOne && !workflowId) setWorkflowId(activeWorkflows[0]!.id);
+  }, [isOpen, onlyOne, activeWorkflows, workflowId]);
+
+  // What was typed is kept in this browser until the ticket is raised, so
+  // closing the drawer or losing the connection does not lose it.
+  const userId = useAuthStore((st) => st.user?.id);
+  const draftKey = userId ? `${userId}:${workflowTypeId ?? 'any'}` : null;
+  useEffect(() => {
+    if (!isOpen || !draftKey) return;
+    const d = loadDraft(draftKey);
+    if (!d) return;
+    setWorkflowId(d.workflowId); setTitle(d.title); setDescription(d.description ?? '');
+    setPriorityId(d.priorityId); setSeverityId(d.severityId); setDepartmentId(d.departmentId);
+    setAssigneeId(d.assigneeId); setClassification(d.classification as TicketClassification | undefined);
+    if (d.siteId) setSiteId(d.siteId);
+    setDueDate(d.dueDate ? dayjs(d.dueDate) : null);
+    setRestored(true);
+  }, [isOpen, draftKey]);
+  useEffect(() => {
+    if (!isOpen || !draftKey || !(title.trim() || description.trim())) return;
+    saveDraft(draftKey, {
+      workflowId, title, description, priorityId, severityId, departmentId, siteId, assigneeId, classification,
+      dueDate: dueDate?.toISOString(),
+    });
+  }, [isOpen, draftKey, workflowId, title, description, priorityId, severityId, departmentId, siteId, assigneeId, classification, dueDate]);
 
   // Default the new ticket's site to the navbar's active site when the drawer
   // opens, so tickets are raised in the site the user is currently viewing.
@@ -137,8 +175,11 @@ export default function RaiseTicketDrawer({
   );
 
   const reset = () => {
-    setStep(0);
     setWorkflowId(undefined);
+    setWorkflowSearch('');
+    setAssigneeId(undefined);
+    setFiles([]);
+    setRestored(false);
     setTitle('');
     setDescription('');
     setPriorityId(undefined);
@@ -150,12 +191,29 @@ export default function RaiseTicketDrawer({
   };
 
   const handleClose = () => {
-    if (raise.isPending) return;
+    if (busy) return;
     reset();
     onClose();
   };
 
-  const canAdvance = !!workflowId;
+  const discard = () => {
+    if (draftKey) clearDraft(draftKey);
+    reset();
+  };
+
+  const addFiles = (list: FileList | null) => {
+    const chosen = Array.from(list ?? []);
+    const tooBig = chosen.filter((f) => f.size > MAX_FILE);
+    if (tooBig.length) toast.error(`Larger than 10 MB, not added: ${tooBig.map((f) => f.name).join(', ')}`);
+    setFiles((cur) => [...cur, ...chosen.filter((f) => f.size <= MAX_FILE && !cur.some((c) => c.name === f.name && c.size === f.size))]);
+    if (fileInput.current) fileInput.current.value = '';
+  };
+
+  // A kept draft may name a workflow that has since been replaced: choose again then.
+  const step = selectedWorkflow ? 1 : 0;
+  const matching = activeWorkflows.filter((w) =>
+    [w.name, w.type?.name, w.site?.name].some((v) => v?.toLowerCase().includes(workflowSearch.trim().toLowerCase())),
+  );
   const canSubmit =
     !!workflowId &&
     title.trim().length > 0 &&
@@ -170,8 +228,9 @@ export default function RaiseTicketDrawer({
     if (!title.trim()) return toast.error('Title is required');
     if (requireSeverity && !severityId) return toast.error('Severity is required');
     if (requireClassification && !classification) return toast.error('Classification is required');
+    let result: Awaited<ReturnType<typeof raise.mutateAsync>>;
     try {
-      const result = await raise.mutateAsync({
+      result = await raise.mutateAsync({
         workflowId,
         title: title.trim(),
         description: description.trim() || undefined,
@@ -181,107 +240,198 @@ export default function RaiseTicketDrawer({
         severityId: severityId || null,
         dueDate: dueDate ? dueDate.toISOString() : null,
         classification: classification ?? null,
+        ...(assigneeId ? { assigneeId } : {}),
       });
-      toast.success(`Ticket ${result.uniqueId} raised`);
-      reset();
-      onClose();
-      navigate(`/tickets/${result.ticketId}`);
     } catch (err) {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
-          ?.error?.message ?? 'Failed to raise ticket';
-      toast.error(msg);
+      toast.error(apiError(err, 'The ticket could not be raised.'));
+      return;
     }
+    // The ticket exists from here on: a file that fails must not look like a
+    // failed ticket, or it would be raised twice.
+    if (draftKey) clearDraft(draftKey);
+    setSending(true);
+    const failed: string[] = [];
+    for (const f of files) {
+      try {
+        await api.post(`/tickets/${result.ticketId}/files`, { file_name: f.name, mime_type: f.type || 'application/octet-stream', content_base64: await fileToBase64(f) });
+      } catch (err) {
+        failed.push(`${f.name} (${apiError(err, 'could not be sent')})`);
+      }
+    }
+    setSending(false);
+    toast.success(`${result.uniqueId} raised`);
+    if (failed.length) toast.error(`Not attached: ${failed.join(', ')}. Add them again from the Files tab.`, { duration: 10_000 });
+    reset();
+    onClose();
+    navigate(`/tickets/${result.ticketId}`);
   };
 
   return (
     <Drawer
-      title={
-        <div className="flex items-center gap-2">
-          <span className="text-base font-semibold">{drawerTitle}</span>
-          <Tag color="gold" style={{ marginInlineEnd: 0 }}>
-            Step {step + 1} / 2
-          </Tag>
-        </div>
-      }
+      title={<span className="text-base font-semibold">{drawerTitle}</span>}
       open={isOpen}
       onClose={handleClose}
-      width={560}
+      width={600}
       placement="right"
       destroyOnClose
-      maskClosable={!raise.isPending}
+      maskClosable={!busy}
       footer={
         <div className="flex items-center justify-between gap-2">
-          <AntButton onClick={handleClose} disabled={raise.isPending}>
-            Cancel
-          </AntButton>
-          <Space>
-            {step === 1 && (
-              <AntButton
-                icon={<ArrowLeftIcon size={14} />}
-                onClick={() => setStep(0)}
-                disabled={raise.isPending}
-              >
-                Back
-              </AntButton>
-            )}
-            {step === 0 ? (
-              <AntButton
-                type="primary"
-                onClick={() => canAdvance && setStep(1)}
-                disabled={!canAdvance}
-              >
-                Continue
-                <ArrowRight size={14} style={{ marginLeft: 6 }} />
-              </AntButton>
-            ) : (
-              <AntButton
-                type="primary"
-                onClick={handleSubmit}
-                loading={raise.isPending}
-                disabled={!canSubmit}
-                icon={<CheckCircle2 size={14} />}
-              >
-                {submitLabel}
-              </AntButton>
-            )}
-          </Space>
+          <AntButton onClick={handleClose} disabled={busy}>Cancel</AntButton>
+          {step === 1 && (
+            <AntButton type="primary" onClick={handleSubmit} loading={busy} disabled={!canSubmit} icon={<CheckCircle2 size={14} />}>
+              {sending ? 'Sending files' : submitLabel}
+            </AntButton>
+          )}
         </div>
       }
     >
-      <div className="pb-2">
-        <Steps
-          size="small"
-          current={step}
-          items={[
-            { title: 'Workflow & context' },
-            { title: 'Details' },
-          ]}
-        />
-      </div>
-
       {step === 0 && (
-        <div className="mt-6 space-y-5">
-          <Field
-            label="Workflow"
-            required
-            help="The ticket will be created on the latest active version of this workflow."
-          >
-            <AntSelect
-              value={workflowId}
-              onChange={(v) => setWorkflowId(v)}
-              loading={loadingWorkflows}
-              showSearch
-              optionFilterProp="label"
-              placeholder="Pick an active workflow…"
+        <div className="space-y-3">
+          <h2 className="text-sm font-semibold text-gray-900">What do you want to raise?</h2>
+          {activeWorkflows.length > 6 && (
+            <AntInput
+              size="large" allowClear prefix={<Search size={15} className="text-gray-400" />} aria-label="Search workflows"
+              placeholder="Search" value={workflowSearch} onChange={(e) => setWorkflowSearch(e.target.value)}
+            />
+          )}
+          {loadingWorkflows ? (
+            <p role="status" className="py-8 text-center text-sm text-gray-500">Loading…</p>
+          ) : matching.length === 0 ? (
+            <p className="py-8 text-center text-sm text-gray-600">
+              {activeWorkflows.length === 0 ? 'There is no active workflow you can use here. Ask an administrator to publish one or give you access.' : 'Nothing matches your search.'}
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {matching.map((w) => (
+                <li key={w.id}>
+                  <button
+                    type="button" onClick={() => setWorkflowId(w.id)}
+                    className="flex w-full items-center gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3 text-left transition-colors hover:border-[#C9A84C] hover:bg-[#C9A84C]/5"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold text-gray-900">{displayWorkflowName(w)}</span>
+                      <span className="block truncate text-xs text-gray-600">
+                        {[w.type?.name !== w.name ? w.type?.name : null, w.site?.name, w.steps?.length ? `${w.steps.length} steps` : null].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                    <ChevronRight size={16} className="shrink-0 text-gray-400" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {step === 1 && (
+        <div className="space-y-5">
+          {restored && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+              <span>We kept what you typed last time.{' '}Files need to be chosen again.</span>
+              <button type="button" className="font-medium underline" onClick={discard}>Start again</button>
+            </div>
+          )}
+          {selectedWorkflow && (
+            <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-gray-900">{displayWorkflowName(selectedWorkflow)}</span>
+                {!onlyOne && (
+                  <AntButton size="small" type="link" icon={<ArrowLeftIcon size={13} />} onClick={() => setWorkflowId(undefined)} disabled={busy}>Change</AntButton>
+                )}
+              </div>
+              {!!selectedWorkflow.steps?.length && (
+                <ol aria-label="Steps" className="mt-1 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-gray-600">
+                  {selectedWorkflow.steps.map((name, i) => (
+                    <li key={`${name}${i}`} className="inline-flex items-center gap-1">
+                      {i > 0 && <ChevronRight size={12} className="text-gray-400" />}{name}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          )}
+
+          <Field label="Title" required help={titleHelp}>
+            <AntInput
               size="large"
-              style={{ width: '100%' }}
-              options={activeWorkflows.map((w) => ({
-                value: w.id,
-                label: displayWorkflowName(w),
-              }))}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={250}
+              placeholder={titlePlaceholder}
+              autoFocus
+              showCount
+              status={titleTooShort ? 'warning' : undefined}
+            />
+            {titleTooShort && (
+              <p className="mt-1 text-[11px] text-amber-600">
+                This title looks very short — consider naming the specific product, batch, or
+                parameter involved so it's identifiable in lists and search.
+              </p>
+            )}
+          </Field>
+
+          <Field
+            label={
+              <span>
+                Description <span className="text-gray-400 font-normal">(optional)</span>
+              </span>
+            }
+          >
+            <AntInput.TextArea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              maxLength={5000}
+              rows={5}
+              placeholder="Brief context for reviewers…"
+              showCount
             />
           </Field>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Field
+              label={
+                <span className="flex items-center gap-1.5">
+                  <CalendarDays size={12} className="text-gray-400" />
+                  Due date <span className="text-gray-400 font-normal">(optional)</span>
+                </span>
+              }
+            >
+              <AntDatePicker
+                value={dueDate}
+                onChange={(d) => setDueDate(d)}
+                size="large"
+                style={{ width: '100%' }}
+                format="DD MMM YYYY"
+                disabledDate={(d) => d.isBefore(dayjs().startOf('day'))}
+                placeholder="Pick a target date"
+              />
+            </Field>
+
+            <Field
+              label={
+                <span className="flex items-center gap-1.5">
+                  <TagIcon size={12} className="text-gray-400" />
+                  Classification{' '}
+                  {requireClassification ? (
+                    <span className="text-rose-500">*</span>
+                  ) : (
+                    <span className="text-gray-400 font-normal">(optional)</span>
+                  )}
+                </span>
+              }
+            >
+              <AntSelect
+                value={classification}
+                onChange={(v) => setClassification(v)}
+                allowClear={!requireClassification}
+                placeholder="Uncategorised"
+                size="large"
+                style={{ width: '100%' }}
+                options={CLASSIFICATION_OPTIONS}
+              />
+            </Field>
+          </div>
 
           <div className="grid grid-cols-2 gap-3">
             <Field
@@ -400,151 +550,43 @@ export default function RaiseTicketDrawer({
                 style={{ width: '100%' }}
                 options={sites.map((s) => ({
                   value: s.id,
-                  label: `${s.code} · ${s.name}`,
+                  label: 'code' in s && s.code ? `${s.code} · ${s.name}` : s.name,
                 }))}
               />
             </Field>
           </div>
 
-        </div>
-      )}
-
-      {step === 1 && (
-        <div className="mt-6 space-y-5">
-          <Field label="Title" required help={titleHelp}>
-            <AntInput
-              size="large"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              maxLength={250}
-              placeholder={titlePlaceholder}
-              autoFocus
-              showCount
-              status={titleTooShort ? 'warning' : undefined}
-            />
-            {titleTooShort && (
-              <p className="mt-1 text-[11px] text-amber-600">
-                This title looks very short — consider naming the specific product, batch, or
-                parameter involved so it's identifiable in lists and search.
-              </p>
-            )}
-          </Field>
-
           <Field
             label={
-              <span>
-                Description <span className="text-gray-400 font-normal">(optional)</span>
+              <span className="flex items-center gap-1.5">
+                <UserCheck size={12} className="text-gray-400" />
+                Assign to <span className="text-gray-400 font-normal">(optional)</span>
               </span>
             }
+            help="They are told straight away. Left empty, the workflow's own first owner is used, if it has one."
           >
-            <AntInput.TextArea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              maxLength={5000}
-              rows={5}
-              placeholder="Brief context for reviewers…"
-              showCount
+            <AntSelect
+              value={assigneeId} onChange={(v) => setAssigneeId(v)} allowClear showSearch optionFilterProp="label"
+              placeholder="No one yet" size="large" style={{ width: '100%' }}
+              options={(people?.items ?? []).map((p) => ({ value: p.id, label: p.isAvailable ? p.name : `${p.name} (out of office)` }))}
             />
           </Field>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Field
-              label={
-                <span className="flex items-center gap-1.5">
-                  <CalendarDays size={12} className="text-gray-400" />
-                  Due date <span className="text-gray-400 font-normal">(optional)</span>
-                </span>
-              }
-            >
-              <AntDatePicker
-                value={dueDate}
-                onChange={(d) => setDueDate(d)}
-                size="large"
-                style={{ width: '100%' }}
-                format="DD MMM YYYY"
-                disabledDate={(d) => d.isBefore(dayjs().startOf('day'))}
-                placeholder="Pick a target date"
-              />
-            </Field>
-
-            <Field
-              label={
-                <span className="flex items-center gap-1.5">
-                  <TagIcon size={12} className="text-gray-400" />
-                  Classification{' '}
-                  {requireClassification ? (
-                    <span className="text-rose-500">*</span>
-                  ) : (
-                    <span className="text-gray-400 font-normal">(optional)</span>
-                  )}
-                </span>
-              }
-            >
-              <AntSelect
-                value={classification}
-                onChange={(v) => setClassification(v)}
-                allowClear={!requireClassification}
-                placeholder="Uncategorised"
-                size="large"
-                style={{ width: '100%' }}
-                options={CLASSIFICATION_OPTIONS}
-              />
-            </Field>
-          </div>
-
-          <Field label="Attachments">
-            <Tooltip title="Add files after the ticket is raised, from the Documents tab.">
-              <AntButton disabled icon={<Paperclip size={14} />}>
-                Available after creation
-              </AntButton>
-            </Tooltip>
+          <Field label={<span>Files <span className="text-gray-400 font-normal">(optional, up to 10 MB each)</span></span>}>
+            <input ref={fileInput} type="file" multiple className="hidden" aria-label="Choose files" onChange={(e) => addFiles(e.target.files)} />
+            {files.length > 0 && (
+              <ul className="mb-2 space-y-1">
+                {files.map((f, i) => (
+                  <li key={`${f.name}${f.size}`} className="flex items-center gap-2 rounded-md bg-gray-50 px-3 py-1.5 text-sm text-gray-800">
+                    <Paperclip size={13} className="shrink-0 text-gray-400" />
+                    <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                    <button type="button" aria-label={`Remove ${f.name}`} disabled={busy} className="text-gray-400 hover:text-red-600" onClick={() => setFiles((cur) => cur.filter((_, x) => x !== i))}><X size={14} /></button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <AntButton icon={<Paperclip size={14} />} onClick={() => fileInput.current?.click()} disabled={busy}>Add files</AntButton>
           </Field>
-
-          {selectedWorkflow && (
-            <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 space-y-0.5">
-              <div className="font-medium text-gray-800 mb-0.5">Summary</div>
-              <div>
-                <span className="text-gray-500">Workflow:</span>{' '}
-                <span className="font-medium">{displayWorkflowName(selectedWorkflow)}</span>
-              </div>
-              {priorityId && (
-                <div>
-                  <span className="text-gray-500">Priority:</span>{' '}
-                  {priorities.find((p) => p.id === priorityId)?.name ?? '—'}
-                </div>
-              )}
-              {severityId && (
-                <div>
-                  <span className="text-gray-500">Severity:</span>{' '}
-                  {severities.find((s) => s.id === severityId)?.name ?? '—'}
-                </div>
-              )}
-              {departmentId && (
-                <div>
-                  <span className="text-gray-500">Department:</span>{' '}
-                  {departments.find((d) => d.id === departmentId)?.name ?? '—'}
-                </div>
-              )}
-              {siteId && (
-                <div>
-                  <span className="text-gray-500">Site:</span>{' '}
-                  {sites.find((s) => s.id === siteId)?.name ?? '—'}
-                </div>
-              )}
-              {dueDate && (
-                <div>
-                  <span className="text-gray-500">Due:</span>{' '}
-                  {dueDate.format('DD MMM YYYY')}
-                </div>
-              )}
-              {classification && (
-                <div>
-                  <span className="text-gray-500">Classification:</span>{' '}
-                  {CLASSIFICATION_OPTIONS.find((o) => o.value === classification)?.label}
-                </div>
-              )}
-            </div>
-          )}
         </div>
       )}
     </Drawer>

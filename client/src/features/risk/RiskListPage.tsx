@@ -73,7 +73,7 @@ interface RiskFormValues {
 }
 
 const fmtDate = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+  iso ? new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
 const extractErr = (err: unknown): string =>
   (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error

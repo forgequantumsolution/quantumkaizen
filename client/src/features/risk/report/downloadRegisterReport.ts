@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { deliverReport } from '@/lib/saveReport';
 import { assembleRegisterReportData } from './assembleRegisterReportData';
 
 /**
@@ -20,12 +21,5 @@ export async function downloadRegisterReport(
   const element = createElement(RiskRegisterReportDocument, data) as Parameters<typeof pdf>[0];
   const blob = await pdf(element).toBlob();
 
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${registerNumber}-register-report.pdf`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  deliverReport(blob, `${registerNumber}-register-report.pdf`, { type: 'RiskRegister', id: registerId, name: `${registerNumber} register report` });
 }

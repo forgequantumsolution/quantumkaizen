@@ -1,14 +1,4 @@
-/**
- * Canvas-state child-workflow trigger editor (Phase 6).
- *
- * Picks a child workflow to allow raising from this stage, plus two toggles:
- *   - Allow multiple — can more than one child of this workflow be raised here.
- *   - Blocking — (config only for now) marks the child as gating stage completion.
- *
- * Calls `onSave(trigger, editIndex)` — the parent updates `node.data.childTriggers`
- * via `onChange`. No POST happens here; triggers materialise as
- * `ChildWorkflowTrigger` rows on Publish (workflow.builder.buildWorkflowGraph).
- */
+/** Allow a child ticket to be raised from a stage. Changes stay in the draft. */
 import { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Select as AntSelect, Spin } from 'antd';
@@ -78,7 +68,7 @@ export default function ChildTriggerEditor({
 
   const submit = () => {
     if (!childWorkflowId) {
-      toast.error('Pick a child workflow');
+      toast.error('Choose a workflow');
       return;
     }
     onSave(
@@ -104,13 +94,13 @@ export default function ChildTriggerEditor({
     >
       <div className="space-y-4">
         <p className="text-[12px] text-gray-500">
-          From <span className="font-medium text-gray-700">{stageName}</span>, a user can raise a
-          child ticket of the selected workflow. It will nest under the parent.
+          At <span className="font-medium text-gray-700">{stageName}</span>, people can raise
+          a linked ticket that follows another workflow.
         </p>
 
         <div>
           <label className="text-[12px] font-medium text-gray-700 mb-1 block">
-            Child workflow <span className="text-red-500">*</span>
+            Workflow for the child ticket <span className="text-red-500">*</span>
           </label>
           {isLoading ? (
             <Spin size="small" />
@@ -125,7 +115,7 @@ export default function ChildTriggerEditor({
               disabled={editIndex != null}
               showSearch
               optionFilterProp="label"
-              placeholder="Select a workflow to allow"
+              placeholder="Choose a workflow"
               options={options}
               className="w-full"
               notFoundContent={options.length === 0 ? 'No other workflows available' : undefined}
@@ -143,7 +133,7 @@ export default function ChildTriggerEditor({
           <span>
             <span className="text-[13px] font-medium text-gray-800">Allow multiple</span>
             <span className="block text-[11px] text-gray-500">
-              Raise more than one child of this workflow from this stage. Off = one only.
+              Several child tickets of this type can be raised here. Off means only one.
             </span>
           </span>
         </label>
@@ -156,9 +146,9 @@ export default function ChildTriggerEditor({
             className="mt-0.5"
           />
           <span>
-            <span className="text-[13px] font-medium text-gray-800">Blocking</span>
+            <span className="text-[13px] font-medium text-gray-800">Must be finished first</span>
             <span className="block text-[11px] text-gray-500">
-              Mark the child as gating this stage. (Recorded now; enforcement is a later phase.)
+              The ticket cannot leave this stage until these child tickets are closed.
             </span>
           </span>
         </label>

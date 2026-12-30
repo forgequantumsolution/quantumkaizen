@@ -111,11 +111,14 @@ const PCT_SPAN: ToleranceType = 'PERCENT_OF_SPAN';
 const PHARMA: IndustryPack = {
   key: 'PHARMA',
   label: 'Pharmaceuticals (GxP)',
-  standards: ['21 CFR Part 11', 'EU GMP Annex 11', 'EU GMP Annex 15', 'USP <1058>', 'GAMP 5', 'ICH Q7 §5.3'],
+  standards: ['Schedule M', 'WHO-GMP', '21 CFR Part 11', 'EU GMP Annex 11', 'EU GMP Annex 15', 'USP <1058>', 'GAMP 5', 'ICH Q7 §5.3'],
   summary:
     'Three-signature records, mandatory out-of-tolerance impact assessment back to the ' +
     'previous calibration, competency-gated execution, and AIQ group classification.',
-  suggestedFor: ['Pharmaceuticals', 'Biotechnology', 'Medical Devices'],
+  suggestedFor: [
+    'Pharmaceuticals', 'API / Bulk Drugs', 'Biotechnology & Vaccines', 'Contract Manufacturing (CDMO)',
+    'Contract Testing Laboratory', 'Medical Devices', 'AYUSH / Herbal',
+  ],
   config: {
     dueSoonWindowDays: 30,
     autoSpawnLeadDays: 21,
@@ -636,12 +639,18 @@ export const INDUSTRY_PACKS: Record<PackKey, IndustryPack> = {
 
 export const PACK_KEYS = Object.keys(INDUSTRY_PACKS) as PackKey[];
 
+/**
+ * Packs shown in the catalogue. The others stay defined, so a site already
+ * running one keeps working, but they are not offered in the pharma product.
+ */
+export const OFFERED_PACK_KEYS: PackKey[] = ['PHARMA'];
+
 export const isPackKey = (k: string): k is PackKey => (PACK_KEYS as string[]).includes(k);
 
 /** Pack suggested by the tenant's `Organization.industry`, or null. */
 export const suggestPack = (industry?: string | null): PackKey | null => {
   if (!industry) return null;
-  const hit = PACK_KEYS.find((k) =>
+  const hit = OFFERED_PACK_KEYS.find((k) =>
     INDUSTRY_PACKS[k].suggestedFor.some((i) => i.toLowerCase() === industry.toLowerCase()),
   );
   return hit ?? null;

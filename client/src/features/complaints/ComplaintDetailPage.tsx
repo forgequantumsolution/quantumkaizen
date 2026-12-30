@@ -2,6 +2,7 @@
 // stepper; then Details, Investigation, Linked records, Attachments,
 // Signatures and History.
 import { useState } from 'react';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Tabs } from 'antd';
 import toast from 'react-hot-toast';
@@ -205,11 +206,14 @@ export default function ComplaintDetailPage() {
           {
             key: 'links', label: `Linked records${c.links.length ? ` (${c.links.length})` : ''}`,
             children: (
+              <div className="space-y-4">
               <LinkedRecordsPanel
                 links={c.links} kinds={linkKinds} canEdit={c.editable.links} busy={action.isPending}
                 onAdd={(v, done) => run({ method: 'post', path: '/links', body: v }, 'Record linked', done)}
                 onRemove={(l) => run({ method: 'delete', path: `/links/${l.id}` }, 'Record unlinked')}
               />
+              <ConnectedRecords type="Complaint" id={c.id} />
+              </div>
             ),
           },
           { key: 'attachments', label: 'Attachments', children: <AttachmentsPanel base={base} canEdit={open && hasPermission('complaint.update')} /> },

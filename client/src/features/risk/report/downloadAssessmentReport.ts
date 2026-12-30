@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { deliverReport } from '@/lib/saveReport';
 import { assembleAssessmentReportData } from './assembleAssessmentReportData';
 
 /**
@@ -21,12 +22,5 @@ export async function downloadAssessmentReport(
   const element = createElement(RiskAssessmentReportDocument, data) as Parameters<typeof pdf>[0];
   const blob = await pdf(element).toBlob();
 
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${assessmentNumber}-assessment-report.pdf`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  deliverReport(blob, `${assessmentNumber}-assessment-report.pdf`, { type: 'RiskAssessment', id: assessmentId, name: `${assessmentNumber} assessment report` });
 }

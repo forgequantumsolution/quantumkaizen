@@ -6,7 +6,7 @@ import { useAddComment, useDeleteComment, useTicketComments } from '@/lib/api/ti
 import { useAuthStore } from '@/stores/authStore';
 
 const formatDateTime = (iso: string) =>
-  new Date(iso).toLocaleString('en-US', {
+  new Date(iso).toLocaleString('en-GB', {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',

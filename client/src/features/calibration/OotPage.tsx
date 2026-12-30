@@ -278,7 +278,7 @@ export function OotDetailPage() {
           showIcon
           className="mb-4"
           message="Customer notification required"
-          description="IATF 16949 §7.1.5.2.1 — suspect product may already have shipped. Confirmed impact cannot be approved until notification is recorded."
+          description="An affected batch may already have been released. Confirmed impact cannot be approved until notification is recorded."
           action={
             canNotify && (
               <Button size="small" icon={<Bell size={12} />} onClick={() => promptRef('Record customer notification', 'Notification reference', (r) => notify.mutateAsync({ id: oot.id, body: { reference: r } }))}>

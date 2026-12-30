@@ -1,4 +1,9 @@
 import type { WorkflowEdge, WorkflowNode } from './workflow.schema';
+import { isReadableCondition } from './engine/decision.layer';
+import { reachable } from './engine/parallel.handler';
+
+/** A problem, and the step it is on (null when it concerns the whole workflow). */
+export interface WorkflowIssue { nodeId: string | null; message: string }
 
 const STRUCTURAL_NODE_TYPES = new Set(['fork', 'join', 'decision']);
 
@@ -8,15 +13,17 @@ const getNodeType = (node: WorkflowNode): string =>
 const getNodeLabel = (node: WorkflowNode): string =>
   node.data.label?.trim() || node.id;
 
-export const validateWorkflowStructure = (
-  nodes: WorkflowNode[],
-  edges: WorkflowEdge[]
-): string[] => {
-  const errors: string[] = [];
+export const validateWorkflowStructure = (nodes: WorkflowNode[], edges: WorkflowEdge[]): string[] =>
+  findWorkflowIssues(nodes, edges).map((i) => i.message);
+
+/** Everything that must be put right before the workflow can be published. */
+export const findWorkflowIssues = (nodes: WorkflowNode[], edges: WorkflowEdge[]): WorkflowIssue[] => {
+  const issues: WorkflowIssue[] = [];
+  const errors = { push: (message: string, nodeId: string | null = null) => issues.push({ nodeId, message }) };
 
   if (!nodes || nodes.length === 0) {
     errors.push('Workflow must have at least one stage');
-    return errors;
+    return issues;
   }
 
   const nodesById = new Map<string, WorkflowNode>();
@@ -57,10 +64,10 @@ export const validateWorkflowStructure = (
       if (isInitial) {
         const hasOutgoing = edges.some((e) => e.source === node.id);
         if (!hasOutgoing) {
-          errors.push(`Initial stage '${label}' has no outgoing connections`);
+          errors.push(`Initial stage '${label}' has no outgoing connections`, node.id);
         }
       } else if (!connected.has(node.id)) {
-        errors.push(`Stage '${label}' is not connected to workflow`);
+        errors.push(`Stage '${label}' is not connected to workflow`, node.id);
       }
     }
   }
@@ -70,25 +77,26 @@ export const validateWorkflowStructure = (
     const nodeType = getNodeType(node);
     const label = getNodeLabel(node);
     const cfg = node.data.parallelConfig ?? {};
-    const branchCount = cfg.branchCount ?? 0;
+    // Not stored with the workflow, so a published one read back does not have it:
+    // then the connections say how many branches there are.
+    const branchCount = cfg.branchCount
+      ?? edges.filter((e) => (nodeType === 'join' ? e.target : e.source) === node.id).length;
 
     if (nodeType === 'fork') {
       if (!branchCount || branchCount < 2) {
-        errors.push(`Fork node '${label}' must have at least 2 branches configured`);
+        errors.push(`Fork node '${label}' must have at least 2 branches configured`, node.id);
       }
 
       const incoming = edges.filter((e) => e.target === node.id);
       if (incoming.length !== 1) {
         errors.push(
-          `Fork node '${label}' must have exactly 1 incoming connection (found ${incoming.length})`
-        );
+          `Fork node '${label}' must have exactly 1 incoming connection (found ${incoming.length})`, node.id);
       }
 
       const outgoing = edges.filter((e) => e.source === node.id);
       if (branchCount && outgoing.length !== branchCount) {
         errors.push(
-          `Fork node '${label}' must have ${branchCount} outgoing connections (found ${outgoing.length})`
-        );
+          `Fork node '${label}' must have ${branchCount} outgoing connections (found ${outgoing.length})`, node.id);
       }
 
       const usedHandles = new Set<string>();
@@ -103,21 +111,19 @@ export const validateWorkflowStructure = (
         const missing = [...expected].filter((h) => !usedHandles.has(h));
         if (missing.length) {
           errors.push(
-            `Fork node '${label}' missing connections for branches: ${missing.sort().join(', ')}`
-          );
+            `Fork node '${label}' missing connections for branches: ${missing.sort().join(', ')}`, node.id);
         }
       }
     } else if (nodeType === 'join') {
       const joinType = cfg.joinType ?? 'AND';
       if (!branchCount || branchCount < 2) {
-        errors.push(`Join node '${label}' must have at least 2 branches configured`);
+        errors.push(`Join node '${label}' must have at least 2 branches configured`, node.id);
       }
 
       const incoming = edges.filter((e) => e.target === node.id);
       if (branchCount && incoming.length !== branchCount) {
         errors.push(
-          `Join node '${label}' must have ${branchCount} incoming connections (found ${incoming.length})`
-        );
+          `Join node '${label}' must have ${branchCount} incoming connections (found ${incoming.length})`, node.id);
       }
 
       const usedHandles = new Set<string>();
@@ -132,20 +138,18 @@ export const validateWorkflowStructure = (
         const missing = [...expected].filter((h) => !usedHandles.has(h));
         if (missing.length) {
           errors.push(
-            `Join node '${label}' missing connections for branches: ${missing.sort().join(', ')}`
-          );
+            `Join node '${label}' missing connections for branches: ${missing.sort().join(', ')}`, node.id);
         }
       }
 
       const outgoing = edges.filter((e) => e.source === node.id);
       if (outgoing.length !== 1) {
         errors.push(
-          `Join node '${label}' must have exactly 1 outgoing connection (found ${outgoing.length})`
-        );
+          `Join node '${label}' must have exactly 1 outgoing connection (found ${outgoing.length})`, node.id);
       }
 
       if (joinType !== 'AND' && joinType !== 'OR') {
-        errors.push(`Join node '${label}' has invalid join type '${joinType}'`);
+        errors.push(`Join node '${label}' has invalid join type '${joinType}'`, node.id);
       }
     }
   }
@@ -201,18 +205,91 @@ export const validateWorkflowStructure = (
     if (STRUCTURAL_NODE_TYPES.has(nodeType)) continue;
     const name = (node.data.label ?? '').trim();
     if (!name) {
-      errors.push(`Stage ${node.id} has no name — every stage must have a name`);
+      errors.push(`Stage ${node.id} has no name — every stage must have a name`, node.id);
       continue;
     }
     const key = name.toLowerCase();
     if (seenNames.has(key)) {
       errors.push(
-        `Duplicate stage name '${name}' — stage names must be unique within a workflow`
+        `Duplicate stage name '${name}' — stage names must be unique within a workflow`,
+        node.id,
       );
     } else {
       seenNames.set(key, node.id);
     }
   }
 
-  return errors;
+  issues.push(...ruleIssues(nodes, edges));
+  return issues;
+};
+
+/** What the engine needs to be able to run the workflow as drawn. */
+const ruleIssues = (nodes: WorkflowNode[], edges: WorkflowEdge[]): WorkflowIssue[] => {
+  const issues: WorkflowIssue[] = [];
+  const add = (node: WorkflowNode, message: string) => issues.push({ nodeId: node.id, message });
+  const graph = new Map<string, string[]>();
+  for (const e of edges) graph.set(e.source, [...(graph.get(e.source) ?? []), e.target]);
+
+  const start = nodes.find((n) => n.data.basic_details?.is_initial_stage === true);
+  const reached = new Set(start ? reachable(graph, start.id, null) : nodes.map((n) => n.id));
+
+  for (const node of nodes) {
+    const type = getNodeType(node);
+    const label = getNodeLabel(node);
+    const out = edges.filter((e) => e.source === node.id);
+
+    if (!reached.has(node.id) && edges.some((e) => e.source === node.id || e.target === node.id)) {
+      add(node, `'${label}' can never be reached from the first stage`);
+    }
+    if (!STRUCTURAL_NODE_TYPES.has(type) && out.length > 1) {
+      add(node, `Stage '${label}' has ${out.length} ways out. Put a decision (one path) or a split (all paths) after it`);
+    }
+
+    if (type === 'decision') {
+      if (out.length < 2) add(node, `Decision '${label}' needs at least 2 paths out`);
+      const conditional = out.filter((e) => e.branchInfo?.condition?.trim());
+      const otherwise = out.length - conditional.length;
+      if (out.length >= 2 && otherwise !== 1) {
+        add(node, otherwise === 0
+          ? `Decision '${label}' needs one "Otherwise" path, for records that match none of the conditions`
+          : `Decision '${label}' has ${otherwise} paths without a condition; only the "Otherwise" path may have none`);
+      }
+      for (const e of conditional) {
+        if (!isReadableCondition(e.branchInfo!.condition!)) add(node, `Decision '${label}' has a condition that cannot be read: ${e.branchInfo!.condition}`);
+      }
+    }
+
+    if (type === 'fork' && out.length >= 2) {
+      const joinId = node.data.parallelConfig?.joinStageId;
+      const joins = nodes.filter((n) => getNodeType(n) === 'join').map((n) => n.id);
+      const sets = out.map((e) => reachable(graph, e.target, null));
+      const target = joinId && joins.includes(joinId) ? [joinId] : joins;
+      if (joins.length > 0 && !target.some((j) => sets.every((x) => x.includes(j)))) {
+        add(node, `Every branch of '${label}' must lead to the same join`);
+      }
+    }
+
+    const primary = node.data.primary_actions ?? [];
+    const secondary = node.data.secondary_actions ?? [];
+    const used = [...primary, ...secondary].map((a) => a.stage_status_id);
+    if (new Set(used).size < used.length) add(node, `Stage '${label}' has the same action twice`);
+
+    for (const p of node.data.approvalPolicies ?? []) {
+      if (p.isActive === false) continue;
+      const steps = p.approvalSequence ?? [];
+      const listed = p.approverRoleIds.length + p.approverUserIds.length;
+      if (p.mode === 'SEQUENTIAL' ? steps.filter((x) => x.roleId || x.userId).length === 0 : listed === 0) {
+        add(node, `Stage '${label}' has an approval that names nobody`);
+      }
+      if (p.mode === 'SEQUENTIAL') {
+        const people = steps.flatMap((x) => (x.userId ? [x.userId] : []));
+        if (new Set(people).size < people.length) add(node, `Stage '${label}': the same person is in the approval order twice, but can approve only once`);
+        if (new Set(steps.map((x) => x.order)).size < steps.length) add(node, `Stage '${label}': two approval steps have the same position`);
+      }
+      if (p.mode === 'QUORUM' && p.approverRoleIds.length === 0 && listed > 0 && p.requiredCount > listed) {
+        add(node, `Stage '${label}' asks for ${p.requiredCount} approvals but names only ${listed} people`);
+      }
+    }
+  }
+  return issues;
 };

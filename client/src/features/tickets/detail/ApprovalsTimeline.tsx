@@ -1,8 +1,7 @@
 /**
  * Full approval history for a ticket — pending + closed instances.
  *
- * Distinct from `ApprovalAwaitingCard`, which only surfaces PENDING instances
- * with a "Decide" action. This is the reference/audit view: one card per
+ * Distinct from the next-step card (ActionBar), which shows what is waiting now. This is the reference/audit view: one card per
  * `ApprovalInstance`, newest first, with the full records list inside.
  */
 import { Check, X, ShieldCheck, Clock, AlertCircle } from 'lucide-react';
@@ -15,12 +14,20 @@ import {
 } from '@/lib/api/approval';
 import { useTicket } from '@/lib/api/ticket';
 
+const MODE_LABEL: Record<ApprovalInstance['policy']['mode'], string> = {
+  SINGLE: 'One person approves',
+  ANY: 'Any one of the listed people approves',
+  QUORUM: 'A set number must approve',
+  ALL_REQUIRED: 'Everyone listed must approve',
+  SEQUENTIAL: 'One after another',
+};
+
 interface Props {
   ticketId: string;
 }
 
 const formatDateTime = (iso: string) =>
-  new Date(iso).toLocaleString('en-US', {
+  new Date(iso).toLocaleString('en-GB', {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -30,7 +37,7 @@ const formatDateTime = (iso: string) =>
 const statusBadge = (status: ApprovalInstanceStatus) => {
   switch (status) {
     case 'PENDING':
-      return { label: 'Pending', cls: 'bg-amber-100 text-amber-800', Icon: Clock };
+      return { label: 'Waiting', cls: 'bg-amber-100 text-amber-800', Icon: Clock };
     case 'SATISFIED':
       return { label: 'Approved', cls: 'bg-green-100 text-green-800', Icon: Check };
     case 'REJECTED':
@@ -39,7 +46,7 @@ const statusBadge = (status: ApprovalInstanceStatus) => {
       return { label: 'Expired', cls: 'bg-gray-200 text-gray-700', Icon: AlertCircle };
     case 'INVALIDATED':
       return {
-        label: 'Invalidated',
+        label: 'No longer needed',
         cls: 'bg-gray-200 text-gray-700',
         Icon: AlertCircle,
       };
@@ -54,7 +61,7 @@ const InstanceBlock = ({ instance }: { instance: ApprovalInstance }) => {
 
   const approvedCount = instance.records.filter((r) => r.decision === 'APPROVED').length;
   const showCount =
-    instance.policy.mode !== 'SINGLE' && instance.policy.mode !== 'ANY';
+    instance.policy.mode === 'QUORUM';
 
   return (
     <Card className="!p-3 space-y-2">
@@ -74,7 +81,7 @@ const InstanceBlock = ({ instance }: { instance: ApprovalInstance }) => {
 
       <div className="text-xs text-gray-500 flex flex-wrap gap-x-3 gap-y-0.5">
         <span>
-          Mode: <span className="font-medium text-gray-700">{instance.policy.mode}</span>
+          <span className="font-medium text-gray-700">{MODE_LABEL[instance.policy.mode]}</span>
         </span>
         {showCount && (
           <span>

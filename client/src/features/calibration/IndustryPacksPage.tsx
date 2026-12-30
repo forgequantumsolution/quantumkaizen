@@ -73,7 +73,7 @@ export default function IndustryPacksPage() {
   return (
     <PageContainer>
       <CalibrationPageHeader
-        title="Industry Packs"
+        title="Compliance Pack"
         icon={Package}
       />
 

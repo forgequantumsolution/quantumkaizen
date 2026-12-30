@@ -226,4 +226,4 @@ export const useWithdrawConsumable = (sampleTestId: string) => {
 
 /** Tone of the life gauge: red past the end, amber in the warning band. */
 export const lifeTone = (l: Pick<Life, 'exceeded' | 'warning'>): Tone => (l.exceeded ? 'bad' : l.warning ? 'warn' : 'good');
-export const num = (v: number | null | undefined, digits = 2) => (v === null || v === undefined ? '—' : v.toLocaleString('en-GB', { maximumFractionDigits: digits }));
+export const num = (v: number | null | undefined, digits = 2) => (v === null || v === undefined ? '—' : v.toLocaleString('en-IN', { maximumFractionDigits: digits }));

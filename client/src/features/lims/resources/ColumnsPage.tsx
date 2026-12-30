@@ -131,7 +131,7 @@ function LifeBar({ column }: { column: LabColumn }) {
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2 text-[11px]">
-        <span className="text-gray-600 tabular-nums">{column.injections.toLocaleString()} / {column.max_injections.toLocaleString()}</span>
+        <span className="text-gray-600 tabular-nums">{column.injections.toLocaleString('en-IN')} / {column.max_injections.toLocaleString('en-IN')}</span>
         <span className={`font-medium tabular-nums ${text}`}>{pct}%</span>
       </div>
       <div

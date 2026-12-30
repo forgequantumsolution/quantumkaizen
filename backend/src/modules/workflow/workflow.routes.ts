@@ -3,10 +3,13 @@ import * as ctrl from './workflow.controller';
 import {
   CreateWorkflowShellSchema,
   DraftBodySchema,
+  DuplicateWorkflowSchema,
   IdParamSchema,
   ListWorkflowsQuerySchema,
   SaveWorkflowBodySchema,
   SetWorkflowStatusSchema,
+  SubmitDraftSchema,
+  UpdateWorkflowSchema,
 } from './workflow.schema';
 import { validate } from '../../middleware/validate';
 import { requireAuth } from '../../middleware/auth';
@@ -31,6 +34,10 @@ router.get(
 // operational roles. Full definitions stay behind `workflow.read` on GET /:id.
 // MUST precede '/:id' so it isn't captured as an id.
 router.get('/directory', asyncHandler(ctrl.directory));
+
+// What this server can do: whether e-mail is set up, whether publishing needs a
+// second person. Also before '/:id'.
+router.get('/capabilities', requirePermission('workflow.read'), ctrl.capabilities);
 
 router.post(
   '/',
@@ -92,6 +99,45 @@ router.delete(
   requirePermission('workflow.update'),
   validate(IdParamSchema, 'params'),
   asyncHandler(ctrl.draftDelete)
+);
+
+router.post(
+  '/:id/draft/submit',
+  requirePermission('workflow.update'),
+  validate(IdParamSchema, 'params'),
+  validate(SubmitDraftSchema),
+  asyncHandler(ctrl.draftSubmit)
+);
+
+// Name and module. The stages are changed by publishing (PUT).
+router.patch(
+  '/:id',
+  requirePermission('workflow.update'),
+  validate(IdParamSchema, 'params'),
+  validate(UpdateWorkflowSchema),
+  asyncHandler(ctrl.updateDetails)
+);
+
+router.post(
+  '/:id/duplicate',
+  requirePermission('workflow.create'),
+  validate(IdParamSchema, 'params'),
+  validate(DuplicateWorkflowSchema),
+  asyncHandler(ctrl.duplicate)
+);
+
+router.get(
+  '/:id/versions',
+  requirePermission('workflow.read'),
+  validate(IdParamSchema, 'params'),
+  asyncHandler(ctrl.versions)
+);
+
+router.get(
+  '/:id/insights',
+  requirePermission('workflow.read'),
+  validate(IdParamSchema, 'params'),
+  asyncHandler(ctrl.insights)
 );
 
 export default router;

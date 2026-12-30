@@ -96,10 +96,10 @@ function SupplierDrawer({ open, onClose, supplier }: { open: boolean; onClose: (
     <Drawer title={supplier ? `Edit ${supplier.code}` : 'New Supplier'} open={open} onClose={onClose} width={440} destroyOnClose
       footer={<Space className="flex justify-end"><Button onClick={onClose}>Cancel</Button><Button type="primary" onClick={submit} loading={createMut.isPending || updateMut.isPending}>{supplier ? 'Save' : 'Create'}</Button></Space>}>
       <div className="space-y-3">
-        <F label="Name *"><Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Acme Reagents Ltd." /></F>
+        <F label="Name *"><Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. ABC Fine Chemicals Pvt. Ltd." /></F>
         <F label="Contact Name"><Input value={form.contact_name ?? ''} onChange={(e) => set('contact_name', e.target.value)} placeholder="Primary contact" /></F>
         <div className="grid grid-cols-2 gap-3">
-          <F label="Email"><Input value={form.email ?? ''} onChange={(e) => set('email', e.target.value)} placeholder="contact@vendor.com" /></F>
+          <F label="Email"><Input value={form.email ?? ''} onChange={(e) => set('email', e.target.value)} placeholder="contact@vendor.in" /></F>
           <F label="Country"><Input value={form.country ?? ''} onChange={(e) => set('country', e.target.value)} placeholder="e.g. India" /></F>
         </div>
         <div className="flex items-center gap-2"><Switch checked={form.is_active ?? true} onChange={(v) => set('is_active', v)} /><span className="text-sm text-gray-700">Active</span></div>

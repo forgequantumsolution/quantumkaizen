@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { App, Button, Drawer, Input, Modal, Popconfirm, Select, Space, Switch, Table } from 'antd';
@@ -62,8 +63,8 @@ export default function CoaListPage() {
             title: 'Status', width: 110,
             render: (_: unknown, r) => <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${COA_STATUS_BADGE[r.status]}`}>{r.status}</span>,
           },
-          { title: 'Created', width: 120, render: (_: unknown, r) => new Date(r.created_at).toLocaleDateString() },
-          { title: 'Issued', width: 120, render: (_: unknown, r) => (r.issued_at ? new Date(r.issued_at).toLocaleDateString() : '—') },
+          { title: 'Created', width: 120, render: (_: unknown, r) => formatDate(r.created_at) },
+          { title: 'Issued', width: 120, render: (_: unknown, r) => (r.issued_at ? formatDate(r.issued_at) : '—') },
         ]}
       />
 
@@ -195,7 +196,7 @@ function TemplatesDrawer({ open, onClose, canManage }: { open: boolean; onClose:
             <F label="Sections">
               <Select mode="multiple" value={form.sections ?? []} onChange={(v) => set('sections', v)} className="w-full" options={SECTION_OPTIONS} placeholder="Sections to render" />
             </F>
-            <F label="Header HTML"><Input.TextArea rows={2} value={form.header_html ?? ''} onChange={(e) => set('header_html', e.target.value)} placeholder="e.g. <h2>Acme Pharma Ltd</h2> — rendered above the certificate" /></F>
+            <F label="Header HTML"><Input.TextArea rows={2} value={form.header_html ?? ''} onChange={(e) => set('header_html', e.target.value)} placeholder="e.g. <h2>Your Company Pharma Ltd.</h2> — rendered above the certificate" /></F>
             <F label="Footer HTML"><Input.TextArea rows={2} value={form.footer_html ?? ''} onChange={(e) => set('footer_html', e.target.value)} placeholder="e.g. address / disclaimer — rendered below the certificate" /></F>
             <div className="flex items-center gap-2">
               <Switch checked={form.is_active ?? true} onChange={(v) => set('is_active', v)} size="small" />

@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/utils';
 import { useState } from 'react';
 import { App, Button, Empty, Input, InputNumber, Modal, Spin, Table, Tag } from 'antd';
 import { ClipboardCheck, Search } from 'lucide-react';
@@ -75,7 +76,7 @@ export default function GradingPage() {
     { title: 'Exam', dataIndex: 'assessment_title' },
     { title: 'Learner', dataIndex: 'user_name', render: (n: string | null) => n ?? '—' },
     { title: 'Attempt', dataIndex: 'attempt_no', width: 90, render: (n: number) => `#${n}` },
-    { title: 'Submitted', dataIndex: 'submitted_at', width: 160, render: (d: string | null) => d ? new Date(d).toLocaleString() : '—' },
+    { title: 'Submitted', dataIndex: 'submitted_at', width: 160, render: (d: string | null) => d ? formatDateTime(d) : '—' },
     {
       title: '', width: 100,
       render: (_: unknown, r: GradingQueueItem) => <Button size="small" type="primary" onClick={() => setGrading(r.attempt_id)}>Grade</Button>,

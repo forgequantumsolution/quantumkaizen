@@ -14,6 +14,7 @@
  * Renders nothing when the risk's level does not demand approval and no request
  * has ever been raised, so ordinary risks are unaffected.
  */
+import { formatDateTime } from '@/lib/utils';
 import { useState } from 'react';
 import { Button, Form, Input, Tooltip, message } from 'antd';
 import { BadgeCheck, ShieldQuestion, X } from 'lucide-react';
@@ -33,7 +34,7 @@ const extractErr = (err: unknown): string => {
   return res?.error?.message ?? res?.message ?? (err as { message?: string })?.message ?? 'Operation failed';
 };
 
-const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '—');
+const fmt = (iso: string | null) => (iso ? formatDateTime(iso) : '—');
 
 const STATUS_STYLE: Record<string, string> = {
   PENDING: 'bg-amber-50 text-amber-700 border-amber-200',

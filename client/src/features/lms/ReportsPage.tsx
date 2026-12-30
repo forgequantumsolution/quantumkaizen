@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useMemo, useState } from 'react';
 import { Button, DatePicker, Empty, Progress, Segmented, Select, Spin, Table, Tag } from 'antd';
 import { BarChart3, Download, FileText, RotateCcw } from 'lucide-react';
@@ -88,10 +89,10 @@ export default function ReportsPage() {
       ['Code', 'Course', 'Status', 'Score', 'Assigned', 'Completed', 'Certificate', 'Cert expires'],
       ...t.items.map((i) => [
         i.course_code, i.course_title, i.status, i.score ?? '',
-        new Date(i.assigned_at).toLocaleDateString(),
-        i.completed_at ? new Date(i.completed_at).toLocaleDateString() : '',
+        formatDate(i.assigned_at),
+        i.completed_at ? formatDate(i.completed_at) : '',
         i.certificate_serial ?? '',
-        i.certificate_expires_at ? new Date(i.certificate_expires_at).toLocaleDateString() : '',
+        i.certificate_expires_at ? formatDate(i.certificate_expires_at) : '',
       ]),
     ]);
   };
@@ -224,7 +225,7 @@ export default function ReportsPage() {
                   { title: 'Serial', dataIndex: 'serial', render: (s: string) => <span className="font-mono text-xs">{s}</span> },
                   { title: 'Course', dataIndex: 'course_title' },
                   { title: 'Holder', dataIndex: 'holder_name', render: (n: string | null) => n ?? '—' },
-                  { title: 'Expires', dataIndex: 'expires_at', width: 130, render: (d: string | null) => d ? <Tag color="gold">{new Date(d).toLocaleDateString()}</Tag> : '—' },
+                  { title: 'Expires', dataIndex: 'expires_at', width: 130, render: (d: string | null) => d ? <Tag color="gold">{formatDate(d)}</Tag> : '—' },
                 ]}
               />
             )}
@@ -253,7 +254,7 @@ export default function ReportsPage() {
                   { title: 'Course', dataIndex: 'course_title' },
                   { title: 'Status', dataIndex: 'status', width: 120, render: (s: string) => <Tag>{s.replace('_', ' ')}</Tag> },
                   { title: 'Score', dataIndex: 'score', width: 80, render: (s: number | null) => s != null ? `${s}%` : '—' },
-                  { title: 'Completed', dataIndex: 'completed_at', width: 120, render: (d: string | null) => d ? new Date(d).toLocaleDateString() : '—' },
+                  { title: 'Completed', dataIndex: 'completed_at', width: 120, render: (d: string | null) => d ? formatDate(d) : '—' },
                   { title: 'Certificate', dataIndex: 'certificate_serial', width: 150, render: (s: string | null) => s ? <span className="font-mono text-xs">{s}</span> : '—' },
                 ]}
               />

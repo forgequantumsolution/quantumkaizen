@@ -134,5 +134,12 @@ export const validateField = (field: FormFieldDef, value: unknown): string | nul
     }
   }
 
+  if (type === 'table' && Array.isArray(value)) {
+    for (const col of (field.fields ?? []).filter((c) => c.required)) {
+      const row = value.findIndex((r) => isEmpty((r as Record<string, unknown> | null)?.[col.name]));
+      if (row >= 0) return `${field.label}: ${col.label} is required in row ${row + 1}`;
+    }
+  }
+
   return null;
 };

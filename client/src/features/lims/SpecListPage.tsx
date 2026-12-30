@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Input, Select, Table } from 'antd';
@@ -51,7 +52,7 @@ export default function SpecListPage() {
             title: 'Status', width: 110,
             render: (_: unknown, r) => <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${STATUS_BADGE[r.status]}`}>{r.status}</span>,
           },
-          { title: 'Effective', width: 110, render: (_: unknown, r) => (r.effective_date ? new Date(r.effective_date).toLocaleDateString() : '—') },
+          { title: 'Effective', width: 110, render: (_: unknown, r) => (r.effective_date ? formatDate(r.effective_date) : '—') },
         ]}
       />
     </PageContainer>

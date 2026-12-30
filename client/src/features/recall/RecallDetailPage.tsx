@@ -2,6 +2,7 @@
 // stepper; then Details, Batches & distribution, Linked records, Attachments,
 // Signatures and History. A mock recall is the same page, labelled as an exercise.
 import { useState } from 'react';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Empty, Popconfirm, Table, Tabs } from 'antd';
 import toast from 'react-hot-toast';
@@ -298,12 +299,15 @@ export default function RecallDetailPage() {
           {
             key: 'links', label: `Linked records${r.links.length ? ` (${r.links.length})` : ''}`,
             children: (
+              <div className="space-y-4">
               <LinkedRecordsPanel
                 links={r.links} kinds={linkKinds} canEdit={r.editable.links} busy={action.isPending}
                 onAdd={(v, done) => run({ method: 'post', path: '/links', body: v }, 'Record linked', done)}
                 onRemove={(l) => run({ method: 'delete', path: `/links/${l.id}` }, 'Record unlinked')}
                 canRemove={(l) => l.entity_type !== 'COMPLAINT'}
               />
+              <ConnectedRecords type="Recall" id={r.id} />
+              </div>
             ),
           },
           { key: 'attachments', label: 'Attachments', children: <AttachmentsPanel base={base} canEdit={open && hasPermission('recall.update')} /> },

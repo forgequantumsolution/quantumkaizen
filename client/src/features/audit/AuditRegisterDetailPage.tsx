@@ -1,3 +1,5 @@
+import { formatDate, formatDateTime } from '@/lib/utils';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button, Input, Modal, Spin, message } from 'antd';
@@ -173,7 +175,7 @@ export default function AuditRegisterDetailPage() {
           />
           <Field
             label="Planned Date"
-            value={r.planned_date ? new Date(r.planned_date).toLocaleDateString() : '—'}
+            value={r.planned_date ? formatDate(r.planned_date) : '—'}
           />
           <Field label="Financial Year" value={r.financial_year ?? '—'} />
           <Field label="Plant" value={r.plant ?? '—'} />
@@ -214,7 +216,7 @@ export default function AuditRegisterDetailPage() {
             {r.submitted_at && (
               <li>
                 <span className="text-gray-500">Submitted:</span>{' '}
-                {new Date(r.submitted_at).toLocaleString()}
+                {formatDateTime(r.submitted_at)}
               </li>
             )}
             {r.approved_at && (
@@ -223,7 +225,7 @@ export default function AuditRegisterDetailPage() {
                   {r.status === 'REJECTED' ? 'Rejected' : 'Approved'} by:
                 </span>{' '}
                 {r.approved_by?.name ?? '—'} on{' '}
-                {new Date(r.approved_at).toLocaleString()}
+                {formatDateTime(r.approved_at)}
               </li>
             )}
             {r.rejection_reason && (
@@ -254,6 +256,8 @@ export default function AuditRegisterDetailPage() {
           uniqueId={r.workflow_ticket_unique_id}
         />
       )}
+
+      <ConnectedRecords type="AuditRegister" id={r.id} />
 
       {r.checklist_form && (
         <div className="bg-white rounded-xl border border-gray-200 p-5">

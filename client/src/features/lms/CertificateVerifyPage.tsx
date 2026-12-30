@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Spin } from 'antd';
@@ -40,8 +41,8 @@ export default function CertificateVerifyPage() {
               <Row label="Serial" value={data.serial} mono />
               <Row label="Course" value={data.course_title} />
               <Row label="Holder" value={data.holder_name ?? '—'} />
-              <Row label="Issued" value={data.issued_at ? new Date(data.issued_at).toLocaleDateString() : '—'} />
-              <Row label="Expires" value={data.expires_at ? new Date(data.expires_at).toLocaleDateString() : 'No expiry'} />
+              <Row label="Issued" value={data.issued_at ? formatDate(data.issued_at) : '—'} />
+              <Row label="Expires" value={data.expires_at ? formatDate(data.expires_at) : 'No expiry'} />
             </dl>
           </div>
         ) : (

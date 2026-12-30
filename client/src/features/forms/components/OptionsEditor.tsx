@@ -1,7 +1,8 @@
 // Editable list of {label, value} options for select/radio/checkbox fields.
 // Auto-derives `value` from `label` when the user hasn't customised it.
-import { GripVertical, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import { Button as AntButton, Input as AntInput } from 'antd';
+import { unique } from '../lib/formOps';
 import type { FieldOption } from '../types';
 
 interface Props {
@@ -25,7 +26,7 @@ export default function OptionsEditor({ value, onChange }: Props) {
   };
   const add = () => {
     const n = value.length + 1;
-    onChange([...value, { label: `Option ${n}`, value: `option_${n}` }]);
+    onChange([...value, { label: `Option ${n}`, value: unique(`option_${n}`, value.map((o) => String(o.value))) }]);
   };
 
   return (
@@ -42,13 +43,18 @@ export default function OptionsEditor({ value, onChange }: Props) {
       {value.map((opt, idx) => (
         <div key={idx} className="grid grid-cols-12 gap-2 items-center">
           <div className="col-span-1 flex flex-col items-center">
-            <AntButton
-              type="text"
-              size="small"
-              icon={<GripVertical className="h-4 w-4" />}
-              onClick={() => move(idx, -1)}
-              aria-label="Move up"
-            />
+            {([-1, 1] as const).map((dir) => (
+              <button
+                key={dir}
+                type="button"
+                onClick={() => move(idx, dir)}
+                disabled={dir === -1 ? idx === 0 : idx === value.length - 1}
+                aria-label={dir === -1 ? `Move ${opt.label} up` : `Move ${opt.label} down`}
+                className="text-gray-500 hover:text-gray-900 disabled:opacity-30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-500"
+              >
+                {dir === -1 ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              </button>
+            ))}
           </div>
           <div className="col-span-5">
             <AntInput

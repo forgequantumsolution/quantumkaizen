@@ -12,6 +12,8 @@
  * state machine and its 400 spells out which moves are legal from here. Mirroring
  * that map in the browser would rot; surfacing the server's own sentence does not.
  */
+import { formatDateTime } from '@/lib/utils';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -138,10 +140,10 @@ const LINK_RELATIONS = ['CAUSED_BY', 'MITIGATED_BY', 'APPLIES_TO', 'EVIDENCE', '
 
 const fmtDate = (iso: string | null | undefined) =>
   iso
-    ? new Date(iso).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })
+    ? new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
     : '—';
 
-const fmtDateTime = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : '—');
+const fmtDateTime = (iso: string | null | undefined) => (iso ? formatDateTime(iso) : '—');
 
 /**
  * The risk API returns actionable prose in its 400s — the legal transitions, the
@@ -354,7 +356,12 @@ export default function RiskDetailPage() {
         <ScoringTab risk={risk} framework={framework} history={history} canUpdate={canUpdate} />
       )}
       {tab === 'controls' && canReadControls && <ControlsTab riskId={risk.id} controls={controls} />}
-      {tab === 'links' && <LinksTab risk={risk} canUpdate={canUpdate} />}
+      {tab === 'links' && (
+        <div className="space-y-4">
+          <LinksTab risk={risk} canUpdate={canUpdate} />
+          <ConnectedRecords type="Risk" id={risk.id} />
+        </div>
+      )}
       {tab === 'reviews' && canReadReviews && <ReviewsTab riskId={risk.id} reviews={reviews} />}
       {tab === 'trail' && <TrailTab entries={trail} isLoading={trailLoading} />}
     </div>
@@ -660,7 +667,7 @@ function ScoringTab({
       [...history]
         .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
         .map((h) => ({
-          point: new Date(h.created_at).toLocaleDateString(undefined, {
+          point: new Date(h.created_at).toLocaleDateString('en-GB', {
             day: '2-digit',
             month: 'short',
           }),

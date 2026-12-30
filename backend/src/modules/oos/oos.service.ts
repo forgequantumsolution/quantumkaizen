@@ -80,11 +80,13 @@ const get = async (id: string) => {
 // cross-module reads) so the LIMS UI can show labels + links in one call.
 const withCapa = async (o: Prisma.OosInvestigationGetPayload<object>) => {
   const base = serialize(o);
+  const sample = o.sampleId ? await prisma.sample.findUnique({ where: { id: o.sampleId }, select: { sampleNumber: true } }) : null;
   const capa = o.capaId
     ? await prisma.capa.findUnique({ where: { id: o.capaId }, select: { id: true, capaNumber: true, status: true } })
     : null;
   return {
     ...base,
+    sample_number: sample?.sampleNumber ?? null,
     capa: capa ? { id: capa.id, capa_number: capa.capaNumber, status: capa.status } : null,
     capa_ticket: o.capaTicketId ? { id: o.capaTicketId, unique_id: o.capaTicketUniqueId } : null,
   };

@@ -1,23 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Loader2, Workflow as WorkflowIcon } from 'lucide-react';
+import { Check, Loader2, Undo2, X } from 'lucide-react';
 import { Card } from '@/components/ui';
-import { useWorkflow } from '@/lib/api/workflow';
-import { deserializeFlow } from '@/features/workflows/builder/builder.serializer';
-import { layoutGraph } from '@/features/workflows/builder/layout';
-import type { StageNodeData } from '@/features/workflows/builder/builder.types';
+import { useTicketSteps, type TicketStep, type TrackingRow } from '@/lib/api/ticket';
+import { formatDate } from '@/lib/utils';
 import type { SelectedStageInfo } from './TicketFlowCanvas';
+import { stepStates, type StepState } from './stepStates';
 
-const EMPTY_IDS: string[] = [];
+const EMPTY_TRACK: TrackingRow[] = [];
 
-type StageStatus = 'done' | 'current' | 'upcoming' | 'rejected';
+type StageStatus = StepState | 'current';
 
 interface StageTab extends SelectedStageInfo {
   order: number;
   status: StageStatus;
+  by: string | null;
+  at: string | null;
 }
 
 interface Props {
-  workflowId: string;
+  ticketId: string;
   /** Stage canonical IDs the ticket is currently parked on. */
   currentStageIds?: string[];
   /** Stage persisted IDs (UUIDs) — used as a fallback match. */
@@ -30,10 +31,8 @@ interface Props {
    * ticket never reached, renders green.
    */
   isRejected?: boolean;
-  /** Persisted stage IDs the ticket actually entered, from its tracking rows. */
-  visitedPersistedStageIds?: string[];
-  /** Persisted stage IDs the ticket was parked on when it was rejected. */
-  rejectedAtPersistedStageIds?: string[];
+  /** The ticket's own history: which steps it was really on, when, and who moved it on. */
+  track?: TrackingRow[];
   /** Canonical id of the tab currently selected by the parent. */
   selectedCanonicalId?: string | null;
   /** Fired when the user clicks a stage tab. */
@@ -41,96 +40,48 @@ interface Props {
 }
 
 export default function StageTabs({
-  workflowId,
+  ticketId,
   currentStageIds = [],
   currentPersistedStageIds = [],
   isCompleted = false,
   isRejected = false,
-  visitedPersistedStageIds = EMPTY_IDS,
-  rejectedAtPersistedStageIds = EMPTY_IDS,
+  track = EMPTY_TRACK,
   selectedCanonicalId = null,
   onStageSelect,
 }: Props) {
-  const { data, isLoading, error } = useWorkflow(workflowId);
-
-  const flowJson = useMemo(
-    () => data?.flow_json ?? { nodes: [], edges: [] },
-    [data],
-  );
+  const { data, isLoading, error } = useTicketSteps(ticketId);
 
   const currentIdSet = useMemo(() => new Set(currentStageIds), [currentStageIds]);
   const currentPersistedSet = useMemo(
     () => new Set(currentPersistedStageIds),
     [currentPersistedStageIds],
   );
-  const visitedSet = useMemo(
-    () => new Set(visitedPersistedStageIds),
-    [visitedPersistedStageIds],
-  );
-  const rejectedAtSet = useMemo(
-    () => new Set(rejectedAtPersistedStageIds),
-    [rejectedAtPersistedStageIds],
-  );
+  const states = useMemo(() => stepStates(track, isRejected), [track, isRejected]);
 
   const stages = useMemo<StageTab[]>(() => {
-    const { nodes: rawNodes, edges: rawEdges } = deserializeFlow(
-      flowJson.nodes,
-      flowJson.edges,
-    );
-    // Lay out left-to-right so node x-positions give us a stable flow order.
-    const laidOut = layoutGraph(rawNodes, rawEdges, { direction: 'LR' });
-
-    const stageNodes = laidOut
-      .filter((n) => n.type === 'stage')
-      .sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y);
-
-    const isCurrentOf = (n: (typeof stageNodes)[number]) => {
-      const d = n.data as StageNodeData;
-      return (
-        currentIdSet.has(n.id) ||
-        (d.persistedStageId ? currentPersistedSet.has(d.persistedStageId) : false)
-      );
-    };
-
-    // First current stage in flow order splits "done" from "upcoming".
-    const firstCurrentIdx = stageNodes.findIndex(isCurrentOf);
-
-    return stageNodes.map((n, idx) => {
-      const d = n.data as StageNodeData;
+    const isCurrentOf = (n: TicketStep) => currentIdSet.has(n.canonicalId) || currentPersistedSet.has(n.id);
+    return (data?.items ?? []).map((n, idx) => {
       const current = isCurrentOf(n);
-      const pid = d.persistedStageId;
-      let status: StageStatus;
-      if (isRejected) {
-        // A rejection stops the ticket where it stood: the stages it was parked
-        // on are the rejection point, everything it actually worked through
-        // stays done, and anything it never reached stays upcoming. Blanket
-        // "done" here is what made a rejected ticket look fully completed.
-        if (pid && rejectedAtSet.has(pid)) status = 'rejected';
-        else if (pid && visitedSet.has(pid)) status = 'done';
-        else status = 'upcoming';
-      } else if (isCompleted) status = 'done';
-      else if (current) status = 'current';
-      else if (firstCurrentIdx !== -1 && idx < firstCurrentIdx) status = 'done';
-      else status = 'upcoming';
-
+      const state = states.get(n.id);
       return {
-        canonicalId: n.id,
-        persistedId: pid,
-        name: d.label || 'Untitled stage',
+        canonicalId: n.canonicalId,
+        persistedId: n.id,
+        name: n.name,
         isCurrent: !isCompleted && !isRejected && current,
-        isInitial: d.is_initial_stage === true,
+        isInitial: n.isInitial,
         order: idx,
-        status,
+        status: !isCompleted && current ? 'current' : state?.state ?? (isCompleted ? 'skipped' : 'upcoming'),
+        by: state?.by ?? null,
+        at: state?.at ?? null,
       };
     });
   }, [
-    flowJson,
+    data,
     currentIdSet,
     currentPersistedSet,
     isCompleted,
     isRejected,
-    visitedSet,
-    rejectedAtSet,
+    states,
   ]);
 
   // Default selection follows the current (or last) stage until the user picks.
@@ -159,21 +110,8 @@ export default function StageTabs({
     );
   }
 
-  if (error || !data || stages.length === 0) {
-    return (
-      <Card noPadding>
-        <div className="flex flex-col items-center justify-center gap-1.5 py-8 px-6 text-center text-gray-500">
-          <WorkflowIcon size={24} className="text-gray-300" />
-          <span className="text-sm font-medium text-gray-700">No stages to show</span>
-          <span className="text-xs text-gray-500 max-w-xs">
-            {error
-              ? "Couldn't load this workflow."
-              : 'This workflow has no stages published yet.'}
-          </span>
-        </div>
-      </Card>
-    );
-  }
+  // The next-step card still says where the ticket stands.
+  if (error || stages.length === 0) return null;
 
   const handleSelect = (s: StageTab) => {
     setInternalSelected(s.canonicalId);
@@ -187,78 +125,44 @@ export default function StageTabs({
   };
 
   return (
-    <Card>
-      <div
-        role="tablist"
-        aria-label="Workflow stages"
-        className="flex items-stretch gap-2"
-      >
-        {stages.map((s) => (
-          <StageStep
-            key={s.canonicalId}
-            stage={s}
-            isActive={activeId === s.canonicalId}
-            onSelect={() => handleSelect(s)}
-          />
+    <Card className="!p-3">
+      <ol aria-label="Steps" className="flex gap-1 overflow-x-auto pb-1">
+        {stages.map((s, i) => (
+          <StageStep key={s.canonicalId} stage={s} number={i + 1} isActive={activeId === s.canonicalId} onSelect={() => handleSelect(s)} />
         ))}
-      </div>
+      </ol>
     </Card>
   );
 }
 
-interface StepProps {
-  stage: StageTab;
-  isActive: boolean;
-  onSelect: () => void;
-}
+const LOOK: Record<StageStatus, { label: string; dot: string; name: string; Icon?: React.ElementType }> = {
+  done: { label: 'Done', dot: 'bg-emerald-600 text-white', name: 'text-gray-900', Icon: Check },
+  current: { label: 'Now', dot: 'bg-[#8A6C18] text-white', name: 'text-gray-900 font-semibold' },
+  returned: { label: 'To be done again', dot: 'bg-amber-100 text-amber-800', name: 'text-gray-700', Icon: Undo2 },
+  rejected: { label: 'Rejected here', dot: 'bg-red-600 text-white', name: 'text-red-700 font-semibold', Icon: X },
+  skipped: { label: 'Not needed', dot: 'bg-gray-100 text-gray-500', name: 'text-gray-500' },
+  upcoming: { label: 'Not started', dot: 'bg-gray-100 text-gray-600', name: 'text-gray-600' },
+};
 
-function StageStep({ stage, isActive, onSelect }: StepProps) {
-  const { status } = stage;
-
-  const bar =
-    status === 'rejected'
-      ? 'bg-red-500'
-      : status === 'done'
-        ? 'bg-emerald-500'
-        : status === 'current'
-          ? 'bg-blue-500'
-          : 'bg-gray-200';
-
-  const label =
-    status === 'rejected'
-      ? 'text-red-600 font-semibold'
-      : status === 'done'
-        ? 'text-emerald-600'
-        : status === 'current'
-          ? 'text-blue-600 font-semibold'
-          : 'text-gray-400';
-
-  const statusLabel =
-    status === 'rejected'
-      ? 'Rejected here'
-      : status === 'current'
-        ? 'Current'
-        : status === 'done'
-          ? 'Completed'
-          : 'Upcoming';
-
+function StageStep({ stage, number, isActive, onSelect }: { stage: StageTab; number: number; isActive: boolean; onSelect: () => void }) {
+  const look = LOOK[stage.status];
+  const note = (stage.status === 'done' || stage.status === 'rejected') && stage.at
+    ? `${stage.by ? `${stage.by}, ` : ''}${formatDate(stage.at)}`
+    : look.label;
   return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={isActive}
-      onClick={onSelect}
-      title={`${stage.name} — ${statusLabel}`}
-      className="group flex min-w-0 flex-1 flex-col items-center gap-2 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-slate-50/70"
-    >
-      <span className={`h-1.5 w-full rounded-full transition-colors ${bar}`} />
-      <span
-        className={`max-w-full truncate text-center text-xs transition-colors ${label} ${
-          isActive ? 'underline decoration-2 underline-offset-4' : ''
-        }`}
+    <li className="min-w-[132px] flex-1" aria-current={stage.status === 'current' ? 'step' : undefined}>
+      <button
+        type="button" onClick={onSelect} aria-pressed={isActive} title={`${stage.name}: ${look.label}`}
+        className={`flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-gray-50 ${isActive ? 'bg-gray-100' : ''}`}
       >
-        {stage.name}
-      </span>
-    </button>
+        <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${look.dot}`}>
+          {look.Icon ? <look.Icon size={12} strokeWidth={3} /> : number}
+        </span>
+        <span className="min-w-0">
+          <span className={`block truncate text-sm ${look.name}`}>{stage.name}</span>
+          <span className="block truncate text-xs text-gray-500">{note}</span>
+        </span>
+      </button>
+    </li>
   );
 }

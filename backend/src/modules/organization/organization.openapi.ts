@@ -1,12 +1,12 @@
 import { registry, z } from '../../openapi/registry';
 import { errorResponses } from '../../openapi/common';
-import { UpdateOrganizationSchema, INDUSTRIES } from './organization.schema';
+import { UpdateOrganizationSchema, INDUSTRIES, IndustrySchema } from './organization.schema';
 
 UpdateOrganizationSchema.openapi('UpdateOrganizationInput', {
   example: {
     name: 'Forge Quantum Solutions',
     industry: 'Pharmaceuticals',
-    standards: ['ISO 9001', '21 CFR Part 11', 'GMP'],
+    standards: ['Schedule M', 'WHO-GMP', '21 CFR Part 11'],
   },
 });
 
@@ -15,7 +15,7 @@ const OrganizationSchema = z
     id: z.string().uuid(),
     name: z.string(),
     tenantCode: z.string(),
-    industry: z.enum(INDUSTRIES),
+    industry: IndustrySchema,
     website: z.string().nullable(),
     address: z.string().nullable(),
     standards: z.array(z.string()),

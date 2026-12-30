@@ -36,7 +36,7 @@ export const emptyRule = (): DependencyRule => ({
  * Defensive parse — tolerates the dependency arriving as a JSON string from
  * older backend versions or hand-edited fixtures.
  */
-const parseRule = (raw: unknown): unknown => {
+export const parseRule = (raw: unknown): unknown => {
   if (typeof raw !== 'string') return raw;
   try {
     return JSON.parse(raw);
@@ -54,6 +54,11 @@ export const isRuleConfigured = (rule?: unknown): rule is DependencyRule => {
 
 export type FieldValueLookup = (sectionName: string, fieldName: string) => unknown;
 
+// Compared as text: the editor stores rule values as text, answers may be
+// numbers or yes/no values. The server does the same (submission.validate.ts).
+const listed = (list: unknown[], v: unknown) =>
+  list.some((x) => String(x) === String(v ?? ''));
+
 const matchCondition = (cond: DependencyCondition, lookup: FieldValueLookup): boolean => {
   const actual = lookup(cond.sectionName, cond.fieldName);
   const expected = cond.value;
@@ -66,23 +71,23 @@ const matchCondition = (cond: DependencyCondition, lookup: FieldValueLookup): bo
       return !(actual === undefined || actual === null || actual === '' ||
         (Array.isArray(actual) && actual.length === 0));
     case 'equals':
-      if (Array.isArray(actual)) return actual.includes(expected as string);
+      if (Array.isArray(actual)) return listed(actual, expected);
       return String(actual ?? '') === String(expected ?? '');
     case 'not_equals':
-      if (Array.isArray(actual)) return !actual.includes(expected as string);
+      if (Array.isArray(actual)) return !listed(actual, expected);
       return String(actual ?? '') !== String(expected ?? '');
     case 'in': {
       const list = Array.isArray(expected) ? expected : [expected as string];
-      if (Array.isArray(actual)) return actual.some((v) => list.includes(String(v)));
-      return list.includes(String(actual ?? ''));
+      if (Array.isArray(actual)) return actual.some((v) => listed(list, v));
+      return listed(list, actual);
     }
     case 'not_in': {
       const list = Array.isArray(expected) ? expected : [expected as string];
-      if (Array.isArray(actual)) return !actual.some((v) => list.includes(String(v)));
-      return !list.includes(String(actual ?? ''));
+      if (Array.isArray(actual)) return !actual.some((v) => listed(list, v));
+      return !listed(list, actual);
     }
     case 'contains':
-      if (Array.isArray(actual)) return actual.includes(expected as string);
+      if (Array.isArray(actual)) return listed(actual, expected);
       return String(actual ?? '').toLowerCase().includes(String(expected ?? '').toLowerCase());
     default:
       return true;
@@ -131,8 +136,8 @@ export const summariseRule = (raw: unknown): string => {
 };
 
 // Walk all sections and patch dependency rules whose references still point
-// at the old section/field name. Both edit surfaces (FormBuilderPage,
-// FormCreatePage) call this when the user renames a section or a field so
+// at the old section/field name. The builder calls this when a section or field
+// is renamed, or a field moves to another section, so
 // previously-configured conditions don't silently break — a class of bug
 // where the orphaned rule would just always evaluate to false.
 export const remapDependencies = <

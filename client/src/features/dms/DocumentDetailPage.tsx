@@ -1,3 +1,5 @@
+import { formatDate } from '@/lib/utils';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { App, Button, Input, Modal, Spin, Tabs } from 'antd';
@@ -297,11 +299,11 @@ export default function DocumentDetailPage() {
           <Field label="Owner" value={doc.owner_name ?? '—'} />
           <Field label="Department" value={doc.department_name ?? '—'} />
           <Field label="Effective Version" value={view?.version_label ?? '—'} />
-          <Field label="Effective Date" value={doc.effective_date ? new Date(doc.effective_date).toLocaleDateString() : '—'} />
+          <Field label="Effective Date" value={doc.effective_date ? formatDate(doc.effective_date) : '—'} />
           <div>
             <div className="text-[11px] text-gray-500 uppercase tracking-wide">Review Due</div>
             <div className="text-sm text-gray-900 mt-0.5 flex items-center gap-1.5">
-              {doc.review_due_date ? new Date(doc.review_due_date).toLocaleDateString() : '—'}
+              {doc.review_due_date ? formatDate(doc.review_due_date) : '—'}
               {reviewState && (
                 <span
                   className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${
@@ -331,6 +333,7 @@ export default function DocumentDetailPage() {
       {/* Risks this document is linked to. Self-hiding when there are none, so
           documents outside the risk chain are unaffected. */}
       <RiskLinkPanel entityType="Document" entityId={doc.id} className="mb-4" />
+      <ConnectedRecords type="Document" id={doc.id} className="mb-4" />
 
       <Tabs
         activeKey={tab}
@@ -399,7 +402,7 @@ export default function DocumentDetailPage() {
                           </>
                         )}
                         <span className="text-[11px] text-gray-400 w-32 text-right">{v.author_name ?? '—'}</span>
-                        <span className="text-[11px] text-gray-400 w-24 text-right">{new Date(v.created_at).toLocaleDateString()}</span>
+                        <span className="text-[11px] text-gray-400 w-24 text-right">{formatDate(v.created_at)}</span>
                         <span className="flex w-[190px] justify-end gap-1.5">{copyButtons(v, 'small')}</span>
                       </li>
                     );

@@ -34,7 +34,7 @@ export default function EquipmentLogbook({ equipment }: { equipment: Instrument 
           />
           <Button
             size="small" icon={<Printer size={13} />} loading={printing} disabled={rows.length === 0}
-            onClick={() => print(<LogbookDocument equipment={equipment} rows={rows} kind={kind} org={org} printedBy={userName} />, { docNo: `${equipment.code} logbook`, footerRef: `${equipment.code} · Instrument logbook` })}
+            onClick={() => print(<LogbookDocument equipment={equipment} rows={rows} kind={kind} org={org} printedBy={userName} />, { docNo: `${equipment.code} logbook`, footerRef: `${equipment.code} · Instrument logbook`, record: { type: 'Equipment', id: equipment.id } })}
           >Print</Button>
           {canAdd && <Button size="small" type="primary" icon={<Plus size={13} />} onClick={() => setAddOpen(true)}>Add entry</Button>}
         </div>

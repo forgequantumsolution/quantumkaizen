@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { User, Building2, Calendar, Clock, FileText, Link2, ShieldAlert } from 'lucide-react';
 import { Card } from '@/components/ui';
 import RiskLinkPanel from '@/components/risk/RiskLinkPanel';
 import type { Capa } from '@/lib/api/audit';
 
 const fmtDate = (d: string | null | undefined) =>
-  d ? new Date(d).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+  d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
 const ageDays = (d: string) => Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000));
 
@@ -70,6 +71,7 @@ export default function CapaSidebar({ capa }: { capa: Capa }) {
           resolved to a CAPA-requiring level had, until now, no way to say so —
           the link existed only on the risk. Self-hides for standalone CAPAs. */}
       <RiskLinkPanel entityType="Capa" entityId={capa.id} title="Source risks" />
+      <ConnectedRecords type="Capa" id={capa.id} />
 
       <Card>
         <h3 className="mb-3 text-sm font-semibold text-gray-900">Key Dates</h3>

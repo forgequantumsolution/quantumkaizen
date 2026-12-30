@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Input, Select, Table } from 'antd';
@@ -52,7 +53,7 @@ export default function StabilityListPage() {
             render: (_: unknown, r) => <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${STUDY_STATUS_BADGE[r.status]}`}>{r.status}</span>,
           },
           { title: 'Pulls', dataIndex: 'pull_count', width: 80, align: 'right' },
-          { title: 'Started', width: 110, render: (_: unknown, r) => (r.start_date ? new Date(r.start_date).toLocaleDateString() : '—') },
+          { title: 'Started', width: 110, render: (_: unknown, r) => (r.start_date ? formatDate(r.start_date) : '—') },
         ]}
       />
 

@@ -25,7 +25,7 @@ interface Props {
 const formatDeadline = (iso: string, tz?: string): string => {
   const d = new Date(iso);
   try {
-    return d.toLocaleString(undefined, {
+    return d.toLocaleString('en-GB', {
       timeZone: tz,
       dateStyle: 'medium',
       timeStyle: 'short',

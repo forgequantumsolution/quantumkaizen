@@ -21,6 +21,7 @@ export type AuditEventType =
   | 'APPROVAL_DECISION_RECORDED'
   | 'APPROVAL_SATISFIED'
   | 'APPROVAL_REJECTED'
+  | 'APPROVAL_INVALIDATED'
   | 'SLA_TIMER_STARTED'
   | 'SLA_TIMER_COMPLETED'
   | 'SLA_TIMER_PAUSED'
@@ -36,7 +37,6 @@ export interface PerformActionPayload {
   remarks?: string;
   returnToStageId?: string;
   reassignToUserId?: string;
-  reassignToRoleId?: string;
 }
 
 export type PerformActionStatus =
@@ -63,7 +63,7 @@ export interface PerformActionResult {
   /** Set when status is `pending_approval` or `approval_rejected`. */
   approval?: {
     instanceId: string;
-    remaining?: { rolesRequired: number; recordedApprovers: number };
+    remaining?: { rolesRequired: number; recordedApprovers: number; waitingOn: string[] };
   };
 }
 

@@ -11,7 +11,7 @@ import { prisma } from '../../lib/prisma';
 import { BadRequest, Conflict, NotFound } from '../../lib/httpError';
 import { getOrganization, trail } from './integrations';
 import { DEFAULT_CONFIG, computeLimits, num, resolveConfig } from './calibration.lib';
-import { INDUSTRY_PACKS, PACK_KEYS, suggestPack, type PackKey } from './packs';
+import { INDUSTRY_PACKS, OFFERED_PACK_KEYS, PACK_KEYS, suggestPack, type PackKey } from './packs';
 import type {
   ApplyPackInput,
   CategoryUpsertInput,
@@ -190,10 +190,15 @@ export const listPacks = async () => {
     where: { isDeleted: false, industryPack: { not: null } },
     _count: { _all: true },
   });
+  // A pack a site already runs on stays visible even when it is not offered.
+  const running = new Set(
+    (await prisma.calibrationConfig.findMany({ select: { industryPack: true } })).map((c) => c.industryPack as string),
+  );
+  const visible = PACK_KEYS.filter((k) => OFFERED_PACK_KEYS.includes(k) || running.has(k));
   const appliedMap = new Map(applied.map((a) => [a.industryPack, a._count._all]));
 
   return {
-    data: PACK_KEYS.map((k) => {
+    data: visible.map((k) => {
       const p = INDUSTRY_PACKS[k];
       return {
         key: p.key,

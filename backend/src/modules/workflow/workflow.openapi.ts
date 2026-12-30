@@ -5,6 +5,7 @@ import {
   DraftBodySchema,
   ListWorkflowsQuerySchema,
   SaveWorkflowBodySchema,
+  SubmitDraftSchema,
 } from './workflow.schema';
 
 CreateWorkflowShellSchema.openapi('CreateWorkflowShellInput', {
@@ -208,4 +209,63 @@ registry.registerPath({
     403: errorResponses[403],
     404: errorResponses[404],
   },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/workflows/capabilities',
+  tags: ['Workflows'],
+  summary: 'Which optional features are on: publish review, e-mail',
+  security: [{ bearerAuth: [] }],
+  responses: { 200: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+});
+
+registry.registerPath({
+  method: 'patch',
+  path: '/workflows/{id}',
+  tags: ['Workflows'],
+  summary: 'Rename a workflow or change its details',
+  security: [{ bearerAuth: [] }],
+  request: { params: idParam },
+  responses: { 200: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/workflows/{id}/duplicate',
+  tags: ['Workflows'],
+  summary: 'Copy a workflow into a new draft',
+  security: [{ bearerAuth: [] }],
+  request: { params: idParam },
+  responses: { 201: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/workflows/{id}/versions',
+  tags: ['Workflows'],
+  summary: 'Published versions, with who, when and why',
+  security: [{ bearerAuth: [] }],
+  request: { params: idParam },
+  responses: { 200: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/workflows/{id}/insights',
+  tags: ['Workflows'],
+  summary: 'Average time and overdue tickets per stage',
+  security: [{ bearerAuth: [] }],
+  request: { params: idParam },
+  responses: { 200: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/workflows/{id}/draft/submit',
+  tags: ['Workflows'],
+  summary: 'Ask a second person to check and publish the draft',
+  security: [{ bearerAuth: [] }],
+  request: { params: idParam, body: { content: { 'application/json': { schema: SubmitDraftSchema } } } },
+  responses: { 200: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
 });

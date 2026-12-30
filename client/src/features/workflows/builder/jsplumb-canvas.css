@@ -134,6 +134,7 @@
 
 /* Edge labels rendered as jsPlumb overlays. */
 .wf-edge-label {
+  z-index: 2;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   color: #475569;
@@ -182,4 +183,70 @@
   color: #94a3b8;
   font-variant-numeric: tabular-nums;
   padding-top: 1px;
+}
+
+/* "+" on an arrow: add something between two nodes. */
+.wf-edge-add {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  border: 1.5px solid #c9a84c;
+  background: #ffffff;
+  color: #8a6c18;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 3;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+}
+.wf-edge-add:hover {
+  background: #c9a84c;
+  color: #ffffff;
+}
+
+/* Number of problems on a node. */
+.wf-node-marker {
+  position: absolute;
+  top: -9px;
+  left: -9px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  z-index: 4;
+  background: #dc2626;
+}
+.wf-node-marker[data-severity='warning'] {
+  background: #b45309;
+}
+
+/* Keyboard focus. */
+.wf-node:focus {
+  outline: none;
+}
+.wf-node:focus-visible,
+.wf-edge-add:focus-visible,
+.wf-canvas-controls button:focus-visible {
+  outline: 3px solid #1a1a2e;
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+.wf-node:focus-visible .wf-node-delete,
+.wf-node[data-selected='true'] .wf-node-delete {
+  opacity: 1;
+  transform: scale(1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wf-node .wf-node-card,
+  .wf-node-delete,
+  .wf-connect-handle {
+    transition: none;
+  }
 }

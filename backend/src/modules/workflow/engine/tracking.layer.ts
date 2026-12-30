@@ -1,5 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { onStageEntered, onStageExited } from './sla.handler';
+import { invalidateOpenApprovals, openApprovalsForStage } from './approval.layer';
+import { applyDefaultOwner } from './owner.layer';
 import type { ActorContext } from './types';
 
 type Tx = Prisma.TransactionClient;
@@ -35,6 +37,8 @@ export const openStageTracking = async (
     select: { id: true },
   });
   await onStageEntered(tx, ticketId, stage, actor);
+  await openApprovalsForStage(tx, ticketId, stage.id);
+  await applyDefaultOwner(tx, ticketId, stage.id);
   return row;
 };
 
@@ -88,6 +92,8 @@ export const closeStageTracking = async (
     params.stageId,
     params.performedById ? { id: params.performedById } : null,
   );
+  // The ticket is no longer here, so nobody can decide about this stage any more.
+  await invalidateOpenApprovals(tx, params.ticketId, params.stageId, 'The record left this stage', params.performedById);
   return active.length;
 };
 

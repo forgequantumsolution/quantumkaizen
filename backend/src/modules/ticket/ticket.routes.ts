@@ -6,15 +6,19 @@ import {
   AttachDocSchema,
   CommentIdParamSchema,
   DocIdParamSchema,
+  FileIdParamSchema,
   HoldBodySchema,
   IdParamSchema,
   ListCommentsQuerySchema,
   ListTicketsQuerySchema,
+  MyWorkQuerySchema,
   RaiseTicketSchema,
+  SendBackBodySchema,
   SpawnChildSchema,
   TransitionBodySchema,
   UpdateTicketSchema,
 } from './ticket.schema';
+import { RecordFileUploadSchema, RecordFileWithdrawSchema } from '../../lib/record-files';
 import { validate } from '../../middleware/validate';
 import { requireAuth } from '../../middleware/auth';
 import { requireTicketAction, requireTicketListAccess } from '../../middleware/permissions';
@@ -50,6 +54,9 @@ router.get('/:id/allowed-actions', requireTicketAction('read'),
 
 router.post('/:id/transition', requireTicketAction('transition'),
   validate(IdParamSchema, 'params'), validate(TransitionBodySchema), asyncHandler(ctrl.transition));
+
+router.post('/:id/send-back', requireTicketAction('transition'),
+  validate(IdParamSchema, 'params'), validate(SendBackBodySchema), asyncHandler(ctrl.sendBack));
 
 router.post('/:id/hold', requireTicketAction('transition'),
   validate(IdParamSchema, 'params'), validate(HoldBodySchema), asyncHandler(ctrl.hold));
@@ -88,6 +95,22 @@ router.get('/:id/docs', requireTicketAction('read'),
 router.delete('/:id/docs/:docId', requireTicketAction('update'),
   validate(DocIdParamSchema, 'params'), asyncHandler(ctrl.deleteDoc));
 
+// The ticket's steps in order: readable with the ticket, unlike the workflow
+// definition itself, which needs workflow.read.
+router.get('/:id/steps', requireTicketAction('read'),
+  validate(IdParamSchema, 'params'), asyncHandler(ctrl.steps));
+
+// Files — kept in the hashed record-file store. The person who raised the ticket
+// may add evidence to it without the wider "update" right (checked in the controller).
+router.get('/:id/files', requireTicketAction('read'),
+  validate(IdParamSchema, 'params'), asyncHandler(ctrl.listFiles));
+router.post('/:id/files', requireTicketAction('read'),
+  validate(IdParamSchema, 'params'), validate(RecordFileUploadSchema), asyncHandler(ctrl.uploadFile));
+router.get('/:id/files/:fileId/download', requireTicketAction('read'),
+  validate(FileIdParamSchema, 'params'), asyncHandler(ctrl.downloadFile));
+router.post('/:id/files/:fileId/withdraw', requireTicketAction('update'),
+  validate(FileIdParamSchema, 'params'), validate(RecordFileWithdrawSchema), asyncHandler(ctrl.withdrawFile));
+
 // Spawn child
 router.post('/:id/spawn-child', requireTicketAction('create'),
   validate(IdParamSchema, 'params'), validate(SpawnChildSchema), asyncHandler(ctrl.spawnChild));
@@ -99,5 +122,12 @@ router.get('/:id/children', requireTicketAction('read'),
 // Configured child-workflow triggers for the current stage(s) → raise options
 router.get('/:id/child-triggers', requireTicketAction('read'),
   validate(IdParamSchema, 'params'), asyncHandler(ctrl.listStageChildTriggers));
+
+/**
+ * Mounted at /api/my-work. No permission of its own: it returns only records
+ * the caller can already read, and an empty list to somebody who can read none.
+ */
+export const myWorkRouter = Router();
+myWorkRouter.get('/', requireAuth, validate(MyWorkQuerySchema, 'query'), asyncHandler(ctrl.myWork));
 
 export default router;

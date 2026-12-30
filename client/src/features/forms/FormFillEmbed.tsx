@@ -179,7 +179,7 @@ export default function FormFillEmbed({
     if (Object.keys(next).length) {
       setErrors(next);
       const total = Object.values(next).reduce((n, s) => n + Object.keys(s).length, 0);
-      toast.error(`${total} field${total === 1 ? '' : 's'} need attention`);
+      toast.error(`${total} field${total === 1 ? ' needs' : 's need'} attention`);
       return;
     }
     setErrors({});
@@ -340,7 +340,7 @@ export default function FormFillEmbed({
           {errorCount > 0 && (
             <span className="mr-auto inline-flex items-center gap-1.5 text-xs text-rose-600">
               <AlertCircle className="h-3.5 w-3.5" />
-              {errorCount} field{errorCount === 1 ? '' : 's'} need attention
+              {errorCount} field{errorCount === 1 ? ' needs' : 's need'} attention
             </span>
           )}
           <Button

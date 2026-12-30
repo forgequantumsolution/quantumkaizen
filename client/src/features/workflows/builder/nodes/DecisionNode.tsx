@@ -9,8 +9,9 @@ export default function DecisionNode({ data, selected }: NodeComponentProps<Deci
       style={{
         minWidth: 198,
         borderRadius: 12,
-        border: `1px solid ${selected ? '#C9A84C' : '#FCD34D'}`,
-        borderLeft: '4px solid #D97706',
+        borderStyle: 'solid',
+        borderWidth: '1px 1px 1px 4px',
+        borderColor: `${selected ? '#C9A84C' : '#FCD34D'} ${selected ? '#C9A84C' : '#FCD34D'} ${selected ? '#C9A84C' : '#FCD34D'} ${'#D97706'}`,
         background: '#FFFDF5',
         boxShadow: selected
           ? '0 0 0 3px rgba(201,168,76,0.22)'
@@ -24,13 +25,13 @@ export default function DecisionNode({ data, selected }: NodeComponentProps<Deci
       >
         <div className="flex items-center gap-1.5">
           <GitBranch size={13} />
-          <span>Decision — XOR</span>
+          <span>Choose a path</span>
         </div>
       </div>
       <div className="px-3 py-2.5">
-        <div className="text-sm font-semibold text-gray-900">{data.label || 'Decision'}</div>
-        <div className="text-xs text-amber-600/80 mt-0.5">
-          {data.branchCount} conditional paths
+        <div className="text-sm font-semibold text-gray-900">{data.label || 'Choose a path'}</div>
+        <div className="text-xs text-amber-700 mt-0.5">
+          {data.branchCount} possible paths
         </div>
       </div>
     </div>

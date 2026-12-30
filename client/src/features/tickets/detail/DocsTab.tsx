@@ -29,14 +29,14 @@ export default function DocsTab({ ticketId, canUpdate }: { ticketId: string; can
   const [docType, setDocType] = useState<TicketDoc['docType']>('ATTACHMENT');
 
   const handleAttach = async () => {
-    if (!fileUrl.trim() || !fileName.trim()) return toast.error('URL and name required');
+    if (!fileUrl.trim() || !fileName.trim()) return toast.error('Give an address and a name');
     try {
       await attach.mutateAsync({
         fileUrl: fileUrl.trim(),
         fileName: fileName.trim(),
         docType,
       });
-      toast.success('Document attached');
+      toast.success('Link added');
       setOpen(false);
       setFileUrl('');
       setFileName('');
@@ -53,7 +53,7 @@ export default function DocsTab({ ticketId, canUpdate }: { ticketId: string; can
     if (!confirm(`Delete "${name}"?`)) return;
     try {
       await remove.mutateAsync(id);
-      toast.success('Document removed');
+      toast.success('Link removed');
     } catch (err) {
       const msg =
         (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
@@ -66,11 +66,11 @@ export default function DocsTab({ ticketId, canUpdate }: { ticketId: string; can
     <>
       <Card className="!p-4">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold text-gray-900">Documents</h3>
+          <h3 className="text-sm font-semibold text-gray-900">Links</h3>
           {canUpdate && (
             <Button variant="primary" size="sm" onClick={() => setOpen(true)}>
               <Plus size={14} />
-              <span className="ml-1">Attach</span>
+              <span className="ml-1">Add a link</span>
             </Button>
           )}
         </div>
@@ -78,9 +78,9 @@ export default function DocsTab({ ticketId, canUpdate }: { ticketId: string; can
         {isLoading ? (
           <Spinner />
         ) : error ? (
-          <p className="text-sm text-red-600">Failed to load documents.</p>
+          <p className="text-sm text-red-600">The links could not be loaded.</p>
         ) : docs.length === 0 ? (
-          <p className="text-xs text-gray-500 text-center py-6">No documents yet.</p>
+          <p className="text-xs text-gray-500 text-center py-6">No links yet. Add the address of a document kept elsewhere.</p>
         ) : (
           <ul className="space-y-1">
             {docs.map((d) => (
@@ -124,7 +124,7 @@ export default function DocsTab({ ticketId, canUpdate }: { ticketId: string; can
       <Modal
         isOpen={open}
         onClose={() => setOpen(false)}
-        title="Attach Document"
+        title="Add a link"
         footer={
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setOpen(false)}>
@@ -136,14 +136,14 @@ export default function DocsTab({ ticketId, canUpdate }: { ticketId: string; can
               isLoading={attach.isPending}
               disabled={attach.isPending || !fileUrl.trim() || !fileName.trim()}
             >
-              Attach
+              Add
             </Button>
           </div>
         }
       >
         <div className="space-y-3">
           <div>
-            <label className="text-xs font-medium text-gray-700 mb-1 block">File URL</label>
+            <label className="text-xs font-medium text-gray-700 mb-1 block">Address</label>
             <Input
               value={fileUrl}
               onChange={(e) => setFileUrl(e.target.value)}
@@ -151,7 +151,7 @@ export default function DocsTab({ ticketId, canUpdate }: { ticketId: string; can
             />
           </div>
           <div>
-            <label className="text-xs font-medium text-gray-700 mb-1 block">File name</label>
+            <label className="text-xs font-medium text-gray-700 mb-1 block">Name</label>
             <Input
               value={fileName}
               onChange={(e) => setFileName(e.target.value)}

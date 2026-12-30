@@ -252,7 +252,7 @@ export default function AnalyticalRecordPage() {
           {rec && <><span className="text-gray-300">·</span><span className="font-mono text-sm text-gray-700">{rec.sample.sample_number}</span><span className="text-sm text-gray-500">Analytical record</span></>}
         </div>
         {rec && (
-          <Button type="primary" icon={<Printer size={14} />} loading={printing} onClick={() => print(<AnalyticalRecordDocument rec={rec} printedBy={userName} />, { docNo: `${rec.sample.ar_number ?? rec.sample.sample_number} analytical record`, footerRef: ref })}>
+          <Button type="primary" icon={<Printer size={14} />} loading={printing} onClick={() => print(<AnalyticalRecordDocument rec={rec} printedBy={userName} />, { docNo: `${rec.sample.ar_number ?? rec.sample.sample_number} analytical record`, footerRef: ref, record: { type: 'Sample', id: id! } })}>
             Print / Save as PDF
           </Button>
         )}

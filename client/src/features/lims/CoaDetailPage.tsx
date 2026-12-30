@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { Link, useParams } from 'react-router-dom';
 import { App, Button, Spin } from 'antd';
 import { ArrowLeft, Printer, BadgeCheck, Ban } from 'lucide-react';
@@ -53,6 +54,7 @@ export default function CoaDetailPage() {
           ? <A4Preview footerRef={coaDocMeta(doc).footerRef}><CoaDocument doc={doc} printedBy={userName} /></A4Preview>
           : <div className="flex items-center justify-center py-32"><Spin /></div>}
       </div>
+      <ConnectedRecords type="Coa" id={coa.id} className="mx-auto mt-4 max-w-[900px] print:hidden" />
       {pr.portal}
 
       <SignDialog

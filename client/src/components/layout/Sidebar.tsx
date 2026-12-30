@@ -1,6 +1,7 @@
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
+  ListTodo,
   Settings,
   ChevronLeft,
   ChevronRight,
@@ -51,6 +52,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { useWorkflowTypes } from "@/lib/api/workflowLookups";
 import { wfTypeReadKey } from "@/lib/navAccess";
 import { useNavCounts } from "@/lib/api/navCounts";
+import { useMyWork } from "@/lib/api/ticket";
 import { useNavGroups, toNavGroupConfigs } from "@/lib/api/navGroups";
 import { isDocReviewName, wfDisplayName, wfModuleKey } from "@/config/navModules";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -176,6 +178,7 @@ export default function Sidebar() {
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const { data: workflowTypes } = useWorkflowTypes();
   const { data: navCounts } = useNavCounts();
+  const { data: myWork } = useMyWork();
   const { data: navGroups } = useNavGroups();
   const navGroupsOpen = useUIStore((s) => s.navGroupsOpen);
   const openOnlyNavGroup = useUIStore((s) => s.openOnlyNavGroup);
@@ -254,6 +257,12 @@ export default function Sidebar() {
       label: "Dashboard",
       path: "/dashboard",
       icon: LayoutDashboard,
+    };
+    const myWorkItem: NavItem = {
+      label: "My work",
+      path: "/my-work",
+      icon: ListTodo,
+      count: myWork?.counts.actionable,
     };
     // System-wide change history. Gated on its own key rather than the
     // internal-audit module's, since the trail spans every module and includes
@@ -534,6 +543,14 @@ export default function Sidebar() {
           return true;
         });
 
+    // My work always sits next to the Dashboard. It is not part of the stored
+    // grouping, so an administrator cannot move it out of reach by accident.
+    const home = sections.find((s) => s.items.includes(dashboardItem)) ?? sections[0];
+    if (home) {
+      const at = home.items.indexOf(dashboardItem) + 1;
+      home.items = [...home.items.slice(0, at), myWorkItem, ...home.items.slice(at)];
+    }
+
     return sections
       .map((s) => ({ ...s, items: gate(s.items) }))
       .filter((s) => s.items.length > 0);
@@ -541,7 +558,7 @@ export default function Sidebar() {
     // stable Zustand reference — without it the gate wouldn't re-run when an
     // access-control change refreshes the current user's permissions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workflowTypes, hasPermission, navCounts, user, groupConfigs]);
+  }, [workflowTypes, hasPermission, navCounts, myWork, user, groupConfigs]);
 
   // Accordion inside a group: at each depth one parent is open at a time.
   // `undefined` for a depth means "follow the route": the parent holding the

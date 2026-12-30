@@ -1,3 +1,5 @@
+import Select from '@/components/ui/Select';
+import { formatDateTime } from '@/lib/utils';
 import { useState } from 'react';
 import { ShieldCheck, AlertTriangle } from 'lucide-react';
 import Modal from '../ui/Modal';
@@ -77,22 +79,19 @@ export default function ESignatureModal({
           </p>
           <div className="mt-2 pt-2 border-t border-gray-200/70 flex items-center justify-between text-xs">
             <span className="text-gray-500">Signer: <span className="font-medium text-gray-700">{user?.name ?? '—'}</span></span>
-            <span className="font-mono text-mono-xs text-gray-500">{new Date().toLocaleString()}</span>
+            <span className="font-mono text-mono-xs text-gray-500">{formatDateTime(new Date())}</span>
           </div>
         </div>
 
         {/* Meaning */}
         <div>
           <label className="label label-required">Meaning of Signature</label>
-          <select
+          <Select
+            aria-label="Meaning of Signature"
             value={meaning}
             onChange={(e) => setMeaning(e.target.value)}
-            className="input-base"
-          >
-            {signatureMeanings.map((m) => (
-              <option key={m} value={m}>{m}</option>
-            ))}
-          </select>
+            options={signatureMeanings.map((m) => ({ value: m, label: m }))}
+          />
         </div>
 
         {/* Password */}

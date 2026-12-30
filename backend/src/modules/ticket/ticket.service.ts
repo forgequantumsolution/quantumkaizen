@@ -1,14 +1,16 @@
+import { stepsInOrder } from '../workflow/workflow.service';
 import { assertDeletable, assertNotClosed } from '../../lib/record-guard';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, Forbidden, NotFound } from '../../lib/httpError';
 import {
   raiseTicket as engineRaiseTicket,
-  getCurrentStageActions as engineGetActions,
   performAction as engineTransition,
   holdTicket as engineHold,
   resumeTicket as engineResume,
+  sendBack as engineSendBack,
 } from '../workflow/engine/orchestrator';
+import { stageWork } from './ticket-work.service';
 import { emitAuditEvent } from '../workflow/engine/audit.emitter';
 import { notify } from '../escalation/notify';
 import type { TicketTypeScope, SiteScope } from '../../middleware/permissions';
@@ -21,6 +23,7 @@ import type {
   ListCommentsQuery,
   ListTicketsQuery,
   RaiseTicketInput,
+  SendBackBody,
   SpawnChildInput,
   TransitionBody,
   UpdateTicketInput,
@@ -120,25 +123,22 @@ export const list = async (
   // with any navbar site selection. viewAll + no selection → no constraint.
   const siteWhere = siteFilterFor(siteScope, query.siteId);
   if (siteWhere) where.siteId = siteWhere;
-  const flowsSome: Prisma.TicketFlowWhereInput = {};
-  if (query.workflowId) flowsSome.workflowId = query.workflowId;
-  if (query.workflowTypeId) flowsSome.workflow = { typeId: query.workflowTypeId };
-  if (query.status === 'open') flowsSome.isCompleted = false;
-  if (query.status === 'completed') flowsSome.isCompleted = true;
-
   // Per-type scoping: always restrict to the workflow types the user can read
   // (SUPER_ADMIN holds every `wf_type.*.read` key, so `scope.typeIds` covers
   // all of them). A request for a specific, unreadable type returns an empty
   // page rather than leaking counts.
-  if (query.workflowTypeId) {
-    if (!scope.typeIds.includes(query.workflowTypeId)) {
-      return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
-    }
-  } else {
-    flowsSome.workflow = { typeId: { in: scope.typeIds } };
+  const none = { open: 0, completed: 0, rejected: 0 };
+  if (query.workflowTypeId && !scope.typeIds.includes(query.workflowTypeId)) {
+    return { items: [], total: 0, page: query.page, pageSize: query.pageSize, summary: none };
   }
-
-  if (Object.keys(flowsSome).length > 0) where.flows = { some: flowsSome };
+  const workflowWhere: Prisma.WorkflowWhereInput = { typeId: query.workflowTypeId ?? { in: scope.typeIds } };
+  if (query.workflowId) {
+    // Any version of the chosen workflow: tickets stay on the version they started on.
+    const wf = await prisma.workflow.findUnique({ where: { id: query.workflowId }, select: { id: true, parentWorkflowId: true } });
+    const rootId = wf?.parentWorkflowId ?? query.workflowId;
+    workflowWhere.OR = [{ id: rootId }, { parentWorkflowId: rootId }];
+  }
+  if (query.priorityId) where.priorityId = query.priorityId;
   if (query.mine === 'true') where.createdById = userId;
   if (query.assigneeId === 'unassigned') where.assigneeId = null;
   else if (query.assigneeId) where.assigneeId = query.assigneeId;
@@ -149,15 +149,29 @@ export const list = async (
     ];
   }
 
-  const [items, total] = await Promise.all([
+  // The three counts ignore the status filter: they are the tabs it chooses from.
+  const byStatus = {
+    open: { isCompleted: false },
+    completed: { isCompleted: true, isRejected: false },
+    rejected: { isRejected: true },
+  } satisfies Record<string, Prisma.TicketFlowWhereInput>;
+  const withStatus = (status: keyof typeof byStatus | 'all'): Prisma.TicketWhereInput => ({
+    ...where, flows: { some: { workflow: workflowWhere, ...(status === 'all' ? {} : byStatus[status]) } },
+  });
+  const listWhere = withStatus(query.status);
+
+  const [items, total, open, completed, rejected] = await Promise.all([
     prisma.ticket.findMany({
-      where,
+      where: listWhere,
       select: ticketSummarySelect,
       orderBy: { createdAt: 'desc' },
       skip: (query.page - 1) * query.pageSize,
       take: query.pageSize,
     }),
-    prisma.ticket.count({ where }),
+    prisma.ticket.count({ where: listWhere }),
+    prisma.ticket.count({ where: withStatus('open') }),
+    prisma.ticket.count({ where: withStatus('completed') }),
+    prisma.ticket.count({ where: withStatus('rejected') }),
   ]);
 
   // Direct-child counts for this page's tickets (one groupBy) so the list can
@@ -185,6 +199,7 @@ export const list = async (
     total,
     page: query.page,
     pageSize: query.pageSize,
+    summary: { open, completed, rejected },
   };
 };
 
@@ -362,7 +377,10 @@ export const assign = async (id: string, input: AssignTicketInput, userId: strin
 // ─── Engine pass-through ────────────────────────────────────────────────────
 
 export const allowedActions = async (ticketId: string, userId: string) =>
-  engineGetActions(ticketId, { id: userId });
+  stageWork(ticketId, userId);
+
+export const sendBack = async (ticketId: string, body: SendBackBody, userId: string) =>
+  engineSendBack(ticketId, body, { id: userId });
 
 export const transition = async (
   ticketId: string,
@@ -567,6 +585,45 @@ export const deleteComment = async (
     where: { id: commentId },
     data: { isDeleted: true, deletedAt: new Date() },
   });
+};
+
+// ─── Steps ──────────────────────────────────────────────────────────────────
+
+export const listSteps = async (ticketId: string) => {
+  const flow = await prisma.ticketFlow.findFirst({
+    where: { ticketId },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      workflow: {
+        select: {
+          stages: { where: { isDeleted: false }, select: { id: true, canonicalId: true, name: true, stageType: true, isInitialStage: true } },
+          transitions: { where: { isDeleted: false }, orderBy: { branchOrder: 'asc' }, select: { fromStageId: true, toStageId: true } },
+        },
+      },
+    },
+  });
+  if (!flow) throw NotFound('Ticket not found');
+  return {
+    items: stepsInOrder(flow.workflow.stages, flow.workflow.transitions)
+      .map((s) => ({ id: s.id, canonicalId: s.canonicalId, name: s.name, isInitial: s.isInitialStage })),
+  };
+};
+
+// ─── Files ──────────────────────────────────────────────────────────────────
+
+/** Files may change only while the ticket is open: a closed record is final. */
+export const assertFilesOpen = async (ticketId: string) => {
+  const t = await prisma.ticket.findUnique({
+    where: { id: ticketId },
+    select: {
+      isDeleted: true, createdById: true,
+      flows: { orderBy: { createdAt: 'asc' }, take: 1, select: { isCompleted: true, workflow: { select: { typeId: true } } } },
+    },
+  });
+  if (!t) throw NotFound('Ticket not found');
+  if (t.isDeleted) throw BadRequest('Ticket is deleted');
+  if (t.flows[0]?.isCompleted) throw BadRequest('This ticket is closed; its files are locked');
+  return { createdById: t.createdById, typeId: t.flows[0]?.workflow.typeId ?? null };
 };
 
 // ─── Docs ───────────────────────────────────────────────────────────────────

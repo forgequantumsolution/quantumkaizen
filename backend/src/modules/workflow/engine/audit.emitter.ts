@@ -34,6 +34,7 @@ const EVENT_MAP: Record<AuditEventType, { action: AuditAction; critical: boolean
   APPROVAL_DECISION_RECORDED: { action: 'APPROVE', critical: true },
   APPROVAL_SATISFIED: { action: 'APPROVE', critical: true },
   APPROVAL_REJECTED: { action: 'REJECT', critical: true },
+  APPROVAL_INVALIDATED: { action: 'TRANSITION', critical: true },
   SLA_TIMER_STARTED: { action: 'TRANSITION', critical: false },
   SLA_TIMER_COMPLETED: { action: 'TRANSITION', critical: false },
   SLA_TIMER_PAUSED: { action: 'TRANSITION', critical: false },

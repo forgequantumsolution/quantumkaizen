@@ -4,17 +4,13 @@ import { useNavigate } from 'react-router-dom';
 import {
   Plus,
   Search,
-  Network,
   Workflow as WorkflowIcon,
-  Clock,
-  Trash2,
-  Edit3,
-  Play,
-  Pause,
+  MoreHorizontal,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Dropdown, type MenuProps } from 'antd';
 import { Card, Button, EmptyState, Spinner, Input, Select } from '@/components/ui';
 import { cn, formatDate, displayWorkflowName } from '@/lib/utils';
 import { useAuthStore } from '@/stores/authStore';
@@ -23,19 +19,21 @@ import {
   useSetWorkflowStatus,
   useSoftDeleteWorkflow,
   workflowKeys,
+  workflowErrorMessage,
   type WorkflowSummary,
   type WorkflowLifecycleStatus,
 } from '@/lib/api/workflow';
 import { useWorkflowTypes } from '@/lib/api/workflowLookups';
 import { useConfirmDelete } from '@/components/shared/useConfirmDelete';
 import CreateWorkflowModal from './shared/CreateWorkflowModal';
+import WorkflowNameModal, { type NameModalTarget } from './shared/WorkflowNameModal';
 import WorkflowStatusBadge from './shared/WorkflowStatusBadge';
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: '', label: 'All statuses' },
-  { value: 'ACTIVE', label: 'Active' },
+  { value: '', label: 'On, off and drafts' },
+  { value: 'ACTIVE', label: 'On' },
+  { value: 'INACTIVE', label: 'Off' },
   { value: 'DRAFT', label: 'Draft' },
-  { value: 'INACTIVE', label: 'Inactive' },
 ];
 
 const PAGE_SIZE = 12;
@@ -59,6 +57,7 @@ export default function WorkflowsPage({ onCreateWorkflow }: Props = {}) {
   const [typeFilter, setTypeFilter] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [page, setPage] = useState(1);
+  const [nameModal, setNameModal] = useState<NameModalTarget | null>(null);
 
   // Any filter change resets to the first page so results aren't hidden behind
   // a now-out-of-range page number.
@@ -116,15 +115,15 @@ export default function WorkflowsPage({ onCreateWorkflow }: Props = {}) {
                 <h1 className="text-[15px] font-bold text-gray-900 tracking-tight truncate leading-none">
                   Workflows
                 </h1>
-                <p className="text-[11px] text-gray-400 truncate leading-tight mt-1">
-                  Browse and configure workflow definitions.
+                <p className="text-xs text-gray-600 truncate leading-tight mt-1">
+                  The stages, people and approvals each kind of ticket follows.
                 </p>
               </div>
             </div>
             {canCreate && (
               <Button variant="primary" size="sm" onClick={triggerCreate}>
                 <Plus size={14} />
-                <span className="ml-1.5">Create Workflow</span>
+                <span className="ml-1.5">Create workflow</span>
               </Button>
             )}
           </div>
@@ -137,17 +136,20 @@ export default function WorkflowsPage({ onCreateWorkflow }: Props = {}) {
               />
               <Input
                 placeholder="Search by name…"
+                aria-label="Search workflows"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-10 !rounded-full"
               />
             </div>
             <Select
+              aria-label="Status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as WorkflowLifecycleStatus | '')}
               options={STATUS_OPTIONS}
             />
             <Select
+              aria-label="Type"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
               options={[
@@ -167,7 +169,7 @@ export default function WorkflowsPage({ onCreateWorkflow }: Props = {}) {
           </div>
         ) : error ? (
           <Card>
-            <p className="text-sm text-red-600">Failed to load workflows.</p>
+            <p className="text-sm text-red-600">Workflows could not be loaded. Refresh the page to try again.</p>
           </Card>
         ) : items.length === 0 ? (
           <Card>
@@ -181,7 +183,7 @@ export default function WorkflowsPage({ onCreateWorkflow }: Props = {}) {
                     ? 'Create your first workflow to get started.'
                     : "You don't have any workflows yet."
               }
-              actionLabel={canCreate ? 'Create Workflow' : undefined}
+              actionLabel={canCreate ? 'Create workflow' : undefined}
               onAction={canCreate ? triggerCreate : undefined}
             />
           </Card>
@@ -194,6 +196,9 @@ export default function WorkflowsPage({ onCreateWorkflow }: Props = {}) {
                   workflow={wf}
                   canUpdate={canUpdate}
                   canDelete={canDelete}
+                  canCreate={canCreate}
+                  onRename={() => setNameModal({ mode: 'rename', id: wf.id, name: wf.name })}
+                  onDuplicate={() => setNameModal({ mode: 'duplicate', id: wf.id, name: wf.name })}
                   onOpen={() => navigate(`/workflows/${wf.id}`)}
                   onEdit={() => navigate(`/workflows/${wf.id}/builder`)}
                   onDelete={() => handleDelete(wf)}
@@ -215,6 +220,7 @@ export default function WorkflowsPage({ onCreateWorkflow }: Props = {}) {
         )}
       </div>
 
+      <WorkflowNameModal target={nameModal} onClose={() => setNameModal(null)} />
       {!isEmbedded && (
         <CreateWorkflowModal isOpen={createOpen} onClose={() => setCreateOpen(false)} />
       )}
@@ -222,195 +228,107 @@ export default function WorkflowsPage({ onCreateWorkflow }: Props = {}) {
   );
 }
 
-// Status-driven accents for the card's top bar + icon badge.
-const STATUS_ACCENT: Record<
-  WorkflowLifecycleStatus,
-  { bar: string; iconBg: string; iconColor: string; ring: string }
-> = {
-  ACTIVE: { bar: '#22C55E', iconBg: '#F0FDF4', iconColor: '#16A34A', ring: '#BBF7D0' },
-  DRAFT: { bar: '#F59E0B', iconBg: '#FFFBEB', iconColor: '#D97706', ring: '#FDE68A' },
-  DRAFT_UPDATE: { bar: '#F59E0B', iconBg: '#FFFBEB', iconColor: '#D97706', ring: '#FDE68A' },
-  INACTIVE: { bar: '#94A3B8', iconBg: '#F8FAFC', iconColor: '#64748B', ring: '#E2E8F0' },
-};
-
 function WorkflowCard({
   workflow,
   canUpdate,
   canDelete,
+  canCreate,
   onOpen,
   onEdit,
+  onRename,
+  onDuplicate,
   onDelete,
 }: {
   workflow: WorkflowSummary;
   canUpdate: boolean;
   canDelete: boolean;
+  canCreate: boolean;
   onOpen: () => void;
   onEdit: () => void;
+  onRename: () => void;
+  onDuplicate: () => void;
   onDelete: () => void;
 }) {
-  // Each card holds its own status-flip mutation. Hooks in a loop are fine
-  // here because each `WorkflowCard` instance is a separate React component.
   const setStatus = useSetWorkflowStatus(workflow.id);
-  const handleSetStatus = async (next: 'ACTIVE' | 'INACTIVE') => {
+  const isOn = workflow.workflowStatus === 'ACTIVE';
+  const name = displayWorkflowName(workflow);
+
+  const toggle = async () => {
     try {
-      await setStatus.mutateAsync(next);
-      toast.success(
-        next === 'ACTIVE' ? 'Workflow activated' : 'Workflow deactivated',
-      );
+      await setStatus.mutateAsync(isOn ? 'INACTIVE' : 'ACTIVE');
+      toast.success(isOn ? 'Turned off. No new tickets can use it.' : 'Turned on');
     } catch (err) {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
-          ?.error?.message ?? 'Failed to change status';
-      toast.error(msg);
+      toast.error(workflowErrorMessage(err, 'Could not change this'));
     }
   };
 
-  const accent = STATUS_ACCENT[workflow.workflowStatus] ?? STATUS_ACCENT.INACTIVE;
+  const items: NonNullable<MenuProps['items']> = [
+    ...(canUpdate ? [{ key: 'rename', label: 'Rename', onClick: onRename }] : []),
+    ...(canCreate ? [{ key: 'duplicate', label: 'Duplicate', onClick: onDuplicate }] : []),
+    ...(canUpdate
+      ? [
+          {
+            key: 'toggle',
+            label: isOn ? 'Turn off' : 'Turn on',
+            disabled: setStatus.isPending || (!isOn && workflow.stageCount === 0),
+            onClick: () => void toggle(),
+          },
+        ]
+      : []),
+    ...(canDelete
+      ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, onClick: onDelete }]
+      : []),
+  ];
 
   return (
-    <div
-      onClick={onOpen}
-      className="group relative flex flex-col rounded-2xl border border-gray-200/80 bg-white shadow-sm hover:shadow-md hover:-translate-y-0.5 hover:border-gray-300 transition-all duration-200 cursor-pointer overflow-hidden"
-    >
-      <div className="p-4 flex flex-col gap-3.5 flex-1">
-        {/* Row 1 — status + version */}
-        <div className="flex items-center justify-between gap-2">
-          <WorkflowStatusBadge status={workflow.workflowStatus} />
-          <span
-            className="text-[10px] font-semibold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded-md tabular-nums"
-            title={`Workflow version ${workflow.version}`}
-          >
-            v{workflow.version}
-          </span>
-        </div>
-
-        {/* Row 2 — identity */}
-        <div className="flex items-start gap-3">
-          <span
-            className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-            style={{ background: accent.iconBg, color: accent.iconColor, boxShadow: `0 0 0 1px ${accent.ring}` }}
-          >
-            <WorkflowIcon size={19} strokeWidth={2} />
-          </span>
-          <div className="min-w-0 flex-1 pt-0.5">
-            <h3 className="text-[15px] font-semibold text-gray-900 truncate leading-tight group-hover:text-gold-700 transition-colors">
-              {displayWorkflowName(workflow)}
-            </h3>
-            <div className="flex items-center gap-1.5 mt-1.5">
-              <span
-                className={cn(
-                  'inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium',
-                  workflow.type?.name
-                    ? 'bg-gray-100 text-gray-600'
-                    : 'bg-gray-50 text-gray-400 italic',
-                )}
-              >
-                {workflow.type?.name ?? 'No type'}
-              </span>
-              <span
-                className={cn(
-                  'inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold',
-                  workflow.site
-                    ? 'bg-gray-100 text-gray-600'
-                    : 'bg-blue-50 text-blue-700',
-                )}
-                title={
-                  workflow.site
-                    ? `Owned by ${workflow.site.name} — only this site sees it`
-                    : 'Global — available to every site'
-                }
-              >
-                {workflow.site ? workflow.site.code : 'Global'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Row 3 — meta */}
-        <div className="mt-auto flex items-center gap-2 text-xs text-gray-500 pt-1">
-          <span className="inline-flex items-center gap-1.5">
-            <Network size={13} className="text-gray-400" />
-            {workflow.stageCount} {workflow.stageCount === 1 ? 'stage' : 'stages'}
-          </span>
-          <span className="text-gray-300">·</span>
-          <span className="inline-flex items-center gap-1.5">
-            <Clock size={13} className="text-gray-400" />
-            {formatDate(workflow.updatedAt)}
-          </span>
-          {workflow.createdBy && (
-            <span className="ml-auto truncate text-[11px] text-gray-400" title={`Created by ${workflow.createdBy.name}`}>
-              {workflow.createdBy.name}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Footer — actions */}
-      <div className="flex items-center gap-0.5 px-2.5 py-2 border-t border-gray-100 bg-gray-50/60">
-        {canUpdate && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={(e) => {
-              e.stopPropagation();
-              onEdit();
-            }}
-          >
-            <Edit3 size={14} />
-            <span className="ml-1">Edit</span>
-          </Button>
-        )}
-        {canUpdate &&
-          (workflow.workflowStatus === 'ACTIVE' ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleSetStatus('INACTIVE');
-              }}
-              isLoading={setStatus.isPending}
-              disabled={setStatus.isPending}
+    <article className="relative flex flex-col rounded-xl border border-gray-200 bg-white hover:border-gray-400 transition-colors focus-within:border-gold-500">
+      <div className="p-4 flex-1">
+        <div className="flex items-start gap-2">
+          <h3 className="flex-1 min-w-0 text-base font-semibold text-gray-900 leading-snug break-words">
+            {/* Stretched over the card, so the whole card opens it. */}
+            <button
+              type="button"
+              onClick={onOpen}
+              className="text-left after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-gold-500"
             >
-              <Pause size={14} className="text-amber-600" />
-              <span className="ml-1">Deactivate</span>
+              {name}
+            </button>
+          </h3>
+          <WorkflowStatusBadge status={workflow.workflowStatus} />
+        </div>
+        <p className="mt-1 text-sm text-gray-600">
+          {workflow.type?.name ?? 'No type'} · {workflow.site ? workflow.site.name : 'All sites'}
+        </p>
+        <p className="mt-3 text-xs text-gray-600">
+          {workflow.stageCount === 0
+            ? 'No stages published yet'
+            : `${workflow.stageCount} ${workflow.stageCount === 1 ? 'stage' : 'stages'} · version ${workflow.version}`}
+          {' · '}changed {formatDate(workflow.updatedAt)}
+        </p>
+      </div>
+      {(canUpdate || items.length > 0) && (
+        <div className="relative z-[1] flex items-center justify-between px-2.5 py-2 border-t border-gray-100">
+          {canUpdate ? (
+            <Button variant="ghost" size="sm" onClick={onEdit} aria-label={`Edit ${name}`}>
+              Edit
             </Button>
           ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleSetStatus('ACTIVE');
-              }}
-              isLoading={setStatus.isPending}
-              disabled={setStatus.isPending || workflow.stageCount === 0}
-              title={
-                workflow.stageCount === 0
-                  ? 'Open the builder and add at least one stage before activating'
-                  : 'Flip status to ACTIVE'
-              }
-            >
-              <Play size={14} className="text-green-600" />
-              <span className="ml-1">Activate</span>
-            </Button>
-          ))}
-        {canDelete && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-auto"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete();
-            }}
-            title="Delete workflow"
-          >
-            <Trash2 size={14} className="text-red-500" />
-          </Button>
-        )}
-      </div>
-    </div>
+            <span />
+          )}
+          {items.length > 0 && (
+            <Dropdown trigger={['click']} menu={{ items }} placement="bottomRight">
+              <button
+                type="button"
+                aria-label={`More options for ${name}`}
+                className="w-8 h-8 rounded-md flex items-center justify-center text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-500"
+              >
+                <MoreHorizontal size={17} />
+              </button>
+            </Dropdown>
+          )}
+        </div>
+      )}
+    </article>
   );
 }
 

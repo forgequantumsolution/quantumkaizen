@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { App, AutoComplete, Button, DatePicker, Drawer, Input, Select, Space, Switch, Table } from 'antd';
 import { BadgeCheck, Plus, Search, Edit3, Trash2 } from 'lucide-react';
@@ -62,7 +63,7 @@ export default function CertificationsPage() {
           { title: 'Type', dataIndex: 'type', width: 120 },
           { title: 'Number', dataIndex: 'number', width: 160, ellipsis: true, render: (v: string | null) => v ?? '—' },
           { title: 'Lab', width: 220, ellipsis: true, render: (_: unknown, r) => r.lab_name ?? '—' },
-          { title: 'Expiry', width: 120, render: (_: unknown, r) => new Date(r.expiry_date).toLocaleDateString() },
+          { title: 'Expiry', width: 120, render: (_: unknown, r) => formatDate(r.expiry_date) },
           {
             title: 'Status', width: 130,
             render: (_: unknown, r) => (

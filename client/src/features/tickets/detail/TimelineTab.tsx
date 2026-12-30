@@ -5,7 +5,7 @@ import { formatDate } from '@/lib/utils';
 
 const formatDateTime = (iso: string) => {
   const d = new Date(iso);
-  return `${formatDate(iso)} ${d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`;
+  return `${formatDate(iso)} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
 };
 
 export default function TimelineTab({ ticketId }: { ticketId: string }) {

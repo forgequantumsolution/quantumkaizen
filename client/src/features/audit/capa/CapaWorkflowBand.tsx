@@ -18,7 +18,7 @@ const errMsg = (e: unknown) =>
 // The hybrid flow band: a compact current-stage strip inline, the full workflow
 // DAG in a "View workflow" modal, and the stage transition actions. When a CAPA
 // has no workflow ticket yet, offers to raise one.
-export default function CapaWorkflowBand({ capa }: { capa: Capa }) {
+export default function CapaWorkflowBand({ capa, onOpenForms }: { capa: Capa; onOpenForms?: () => void }) {
   const ticketId = capa.workflow_ticket_id ?? undefined;
   const { data: ticket, isLoading } = useTicket(ticketId);
   const [flowOpen, setFlowOpen] = useState(false);
@@ -161,6 +161,8 @@ export default function CapaWorkflowBand({ capa }: { capa: Capa }) {
           isOnHold={ticket.isOnHold}
           isCompleted={isCompleted}
           canTransition={canTransition}
+          holdReason={ticket.holdReason}
+          onOpenForms={onOpenForms}
         />
       )}
 

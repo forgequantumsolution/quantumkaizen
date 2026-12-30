@@ -1,7 +1,6 @@
 import { Prisma } from '@prisma/client';
-import type { StageType } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
-import { BadRequest, Conflict, NotFound } from '../../../lib/httpError';
+import { BadRequest, Conflict, Forbidden, NotFound } from '../../../lib/httpError';
 import { assertCanPerformAction } from './access.layer';
 import { assertRiskCriteria, isRiskCriteriaKind } from '../../../lib/stage-criteria/risk-criteria';
 import {
@@ -10,11 +9,13 @@ import {
   setHoldOnActiveTracking,
 } from './tracking.layer';
 import { advanceFlow } from './transition.layer';
-import { resolveNextStages } from './graph.layer';
-import { startBranches, markBranchCompleted } from './parallel.handler';
+import { graphStageSelect, routeOnward, type GraphStage } from './graph.layer';
+import { cancelBranchesContaining } from './parallel.handler';
+import { loadConditionVars, openBlockingChildren } from './context.layer';
+import { setOwner } from './owner.layer';
 import { emitAuditEvent } from './audit.emitter';
 import * as approvalLayer from './approval.layer';
-import { actionRequiresSignature, signatureMeaning } from './esign.policy';
+import { actionRequiresSignature, esignOnApproval, isApprovalAction, signatureMeaning } from './esign.policy';
 import { commitSignature, verifySigner } from '../../../lib/lims-kit';
 import { findUnsatisfiedRequiredForms } from './form.layer';
 import { onTicketHeld, onTicketResumed } from './sla.handler';
@@ -24,6 +25,7 @@ import { syncTicketComplianceFindings } from '../../audit/audit-compliance-sync.
 import { syncTicketFindingsOnComplete } from '../../finding/finding-sync.service';
 import { syncCapaFromTicketId } from '../../audit/capa.service';
 import { emitEvent } from '../../integration/webhook.dispatch';
+import { notifyAfterMove, notifyRaised } from './notifications';
 import type {
   ActorContext,
   PerformActionPayload,
@@ -106,6 +108,8 @@ export interface RaiseTicketInput {
   parentTicketId?: string | null;
   parentTicketStageId?: string | null;
   customFields?: Record<string, unknown>;
+  /** The person responsible. Left out: the initial stage's default owner, if it has one. */
+  assigneeId?: string | null;
 }
 
 export const raiseTicket = async (
@@ -199,7 +203,12 @@ export const raiseTicket = async (
       select: { id: true },
     });
 
-    await openStageTracking(tx, ticket.id, initial);
+    await openStageTracking(tx, ticket.id, initial, actor);
+    if (input.assigneeId) {
+      const assignee = await tx.user.findUnique({ where: { id: input.assigneeId }, select: { isActive: true } });
+      if (!assignee?.isActive) throw BadRequest('The person you chose is not an active user');
+      await setOwner(tx, ticket.id, input.assigneeId, 'Chosen when the record was raised');
+    }
 
     await emitAuditEvent(
       tx,
@@ -214,6 +223,7 @@ export const raiseTicket = async (
 
   // Post-commit and not awaited: outbound webhooks never delay or fail the raise.
   void emitEvent('ticket.created', () => ticketEventData(raised.ticketId));
+  void notifyRaised(raised.ticketId, actor);
   return raised;
 };
 
@@ -226,388 +236,11 @@ const ticketEventData = async (ticketId: string) => {
   return { ticket_id: ticketId, number: t?.uniqueId ?? null, title: t?.title ?? null, workflow: t?.flows[0]?.workflowName ?? null, parent_ticket_id: t?.parentTicketId ?? null, raised_at: t?.createdAt ?? null };
 };
 
-// ─── getCurrentStageActions ─────────────────────────────────────────────────
+// ─── after the move ─────────────────────────────────────────────────────────
 
-export interface StageActionView {
-  stageId: string;
-  stageName: string;
-  stageCanonicalId: string;
-  stageType: StageType;
-  actions: {
-    id: string;
-    name: string;
-    behavior: string;
-    isPrimary: boolean;
-    canPerform: boolean;
-    canPerformReason?: string;
-    /** The action is an approval: the transition needs `credential` and a reason (esign.policy.ts). */
-    requiresSignature: boolean;
-  }[];
-}
-
-export const getCurrentStageActions = async (
-  ticketId: string,
-  actor: ActorContext
-): Promise<StageActionView[]> => {
-  const ticket = await prisma.ticket.findUnique({
-    where: { id: ticketId },
-    select: {
-      id: true,
-      isDeleted: true,
-      flows: {
-        select: {
-          id: true,
-          currentStages: {
-            select: {
-              id: true,
-              name: true,
-              canonicalId: true,
-              stageType: true,
-              actions: {
-                where: { isDeleted: false },
-                select: {
-                  id: true,
-                  isPrimary: true,
-                  workflowAction: { select: { name: true, behavior: true } },
-                  allowedRoles: { select: { id: true } },
-                  allowedUsers: { select: { id: true } },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
-  if (!ticket) throw NotFound('Ticket not found');
-  if (ticket.isDeleted) throw BadRequest('Ticket has been deleted');
-
-  const user = await prisma.user.findUnique({
-    where: { id: actor.id },
-    select: { roleId: true },
-  });
-  const userRoleId = user?.roleId ?? null;
-
-  // Actions with an approval policy on their stage are signed decisions.
-  const stageIds = ticket.flows.flatMap((f) => f.currentStages.map((s) => s.id));
-  const policies = stageIds.length
-    ? await prisma.approvalPolicy.findMany({ where: { stageId: { in: stageIds }, isActive: true, isDeleted: false }, select: { stageId: true, actionId: true } })
-    : [];
-  const withPolicy = new Set(policies.map((p) => `${p.stageId}:${p.actionId}`));
-
-  const views: StageActionView[] = [];
-  for (const flow of ticket.flows) {
-    for (const stage of flow.currentStages) {
-      views.push({
-        stageId: stage.id,
-        stageName: stage.name,
-        stageCanonicalId: stage.canonicalId,
-        stageType: stage.stageType,
-        actions: stage.actions.map((a) => {
-          const open = a.allowedRoles.length === 0 && a.allowedUsers.length === 0;
-          const inUsers = a.allowedUsers.some((u) => u.id === actor.id);
-          const inRoles =
-            !!userRoleId && a.allowedRoles.some((r) => r.id === userRoleId);
-          const canPerform = open || inUsers || inRoles;
-          return {
-            id: a.id,
-            name: a.workflowAction.name,
-            behavior: a.workflowAction.behavior,
-            isPrimary: a.isPrimary,
-            canPerform,
-            canPerformReason: canPerform ? undefined : 'Not allowed by RBAC',
-            requiresSignature: actionRequiresSignature({ name: a.workflowAction.name, hasApprovalPolicy: withPolicy.has(`${stage.id}:${a.id}`) }),
-          };
-        }),
-      });
-    }
-  }
-  return views;
-};
-
-// ─── performAction ──────────────────────────────────────────────────────────
-
-const FORK_TYPE: StageType = 'FORK';
-const JOIN_TYPE: StageType = 'JOIN';
-
-export const performAction = async (
-  ticketId: string,
-  actionId: string,
-  actor: ActorContext,
-  payload: PerformActionPayloadWithApproval = {}
-): Promise<PerformActionResult> => {
-  const result = await prisma.$transaction<PerformActionResult>(async (tx) => {
-    // Lock the ticket row to serialise concurrent transitions
-    await tx.$queryRaw`SELECT id FROM "Ticket" WHERE id = ${ticketId} FOR UPDATE`;
-
-    const ticket = await tx.ticket.findUnique({
-      where: { id: ticketId },
-      select: {
-        id: true,
-        // Human reference, so a blocked transition can name the ticket.
-        uniqueId: true,
-        isDeleted: true,
-        isOnHold: true,
-        customFields: true,
-        flows: {
-          select: {
-            id: true,
-            isCompleted: true,
-            workflowId: true,
-            currentStages: { select: { id: true, stageType: true, splitType: true, name: true, canonicalId: true, joinPointId: true, workflowId: true } },
-          },
-        },
-      },
-    });
-    if (!ticket) throw NotFound('Ticket not found');
-    if (ticket.isDeleted) throw BadRequest('Ticket has been deleted');
-    if (ticket.isOnHold) throw Conflict('Ticket is on hold; resume before transitioning');
-    const flow = ticket.flows[0];
-    if (!flow) throw BadRequest('Ticket has no active flow');
-    if (flow.isCompleted) throw Conflict('Ticket flow is already completed');
-
-    const action = await tx.workflowStageAction.findUnique({
-      where: { id: actionId },
-      select: {
-        id: true,
-        workflowStageId: true,
-        isDeleted: true,
-        workflowAction: { select: { behavior: true, name: true } },
-        allowedRoles: { select: { id: true } },
-        allowedUsers: { select: { id: true } },
-        // Evaluable stage criteria (risk gate). `kind` is null on every
-        // pre-existing criterion, which the evaluator treats as a pass.
-        criteria: { select: { id: true, name: true, kind: true, config: true, isDeleted: true } },
-      },
-    });
-    if (!action || action.isDeleted) throw NotFound('Action not found');
-
-    const currentStage = flow.currentStages.find(
-      (s) => s.id === action.workflowStageId
-    );
-    if (!currentStage) {
-      throw BadRequest('Action does not belong to a stage the ticket is currently on');
-    }
-
-    await assertCanPerformAction(tx, action, actor.id);
-
-    // ── Risk gate ─────────────────────────────────────────────────────────
-    // Evaluated after access and BEFORE the approval intercept: a change that
-    // has not had its risk assessed must not consume an approval decision on
-    // the way to being refused. Only criteria carrying a `kind` block; the
-    // label-only rows every workflow already has are inert.
-    if (action.criteria && !action.criteria.isDeleted && isRiskCriteriaKind(action.criteria.kind)) {
-      await assertRiskCriteria(
-        tx,
-        action.criteria.kind,
-        action.criteria.config,
-        ticket.id,
-        ticket.uniqueId,
-        { overridden: payload.riskGateOverride === true },
-      );
-    }
-
-    // ── Phase 3 approval intercept ────────────────────────────────────────
-    // If this (stage, action) has a policy, route through approval.layer.
-    // - If decision REJECTED → instance flips REJECTED + audit event; ticket
-    //   stays in stage (Q5).
-    // - If approval pending more decisions → return `pending_approval`.
-    // - If satisfied → fall through to the existing behavior dispatch.
-    const policy = await approvalLayer.getPolicy(tx, currentStage.id, action.id);
-
-    // ── Electronic signature on approval-type actions ─────────────────────
-    // After access and the risk gate, so a step that would be refused anyway
-    // does not cost the user a signature attempt; before anything is written.
-    // The credential check runs outside this transaction (lib/esign.ts), so a
-    // wrong password is audited and counted even though the transition rolls
-    // back. The signature itself is written inside it (signIfRequired), with
-    // the hash of the ticket as this action leaves it.
-    const signatureRequired = actionRequiresSignature({
-      name: action.workflowAction.name,
-      hasApprovalPolicy: !!(policy && policy.isActive && !policy.isDeleted),
-    });
-    const signMeaning = signatureMeaning(action.workflowAction.name, currentStage.name, payload.approvalDecision);
-    const signReason = (payload.reason ?? payload.approvalComment ?? payload.remarks ?? '').trim();
-    const signer = signatureRequired
-      ? await verifySigner({ credential: payload.credential, reason: signReason, entityType: 'Ticket', entityId: ticket.id, meaning: signMeaning }, actor.id)
-      : null;
-    const signIfRequired = async () => {
-      if (signer) await commitSignature({ entityType: 'Ticket', entityId: ticket.id, meaning: signMeaning, reason: signReason }, signer, { tx });
-    };
-
-    if (policy && policy.isActive && !policy.isDeleted) {
-      const instance = await approvalLayer.ensureInstance(tx, ticket.id, policy, action.id);
-      const decision = payload.approvalDecision ?? 'APPROVED';
-      const decideResult = await approvalLayer.decide(tx, {
-        instanceId: instance.id,
-        decision,
-        comment: payload.approvalComment ?? payload.remarks ?? null,
-        actor,
-      });
-      if (decideResult.status === 'rejected') {
-        // Approval rejected → terminate the ticket (clear stages + mark the
-        // flow rejected). Reject means stop — no walk-back to a prior stage.
-        const { exitedStages } = await terminateTicketAsRejected(tx, {
-          ticketId: ticket.id,
-          actor,
-          actionId: action.id,
-          remarks: payload.approvalComment ?? payload.remarks ?? null,
-          reason: 'APPROVAL_REJECTED',
-        });
-        await signIfRequired();
-        return {
-          status: 'rejected',
-          ticketId: ticket.id,
-          flowId: flow.id,
-          enteredStages: [],
-          exitedStages,
-          isCompleted: true,
-          approval: { instanceId: decideResult.instanceId },
-        };
-      }
-      if (decideResult.status === 'pending') {
-        await signIfRequired();
-        return {
-          status: 'pending_approval',
-          ticketId: ticket.id,
-          flowId: flow.id,
-          enteredStages: [],
-          exitedStages: [],
-          isCompleted: false,
-          approval: {
-            instanceId: decideResult.instanceId,
-            remaining: decideResult.remaining,
-          },
-        };
-      }
-      // status === 'satisfied' — fall through to the existing behavior path.
-    }
-
-    // ── Phase 3.5 required-forms intercept ────────────────────────────────
-    // After the approval gate, before behavior dispatch. Stage bindings with
-    // isRequired=true block the transition until a SUBMITTED FormSubmission
-    // exists for each (ticket, stage, formId). Standalone fills (no ticketId)
-    // don't count. See docs/WORKFLOW_PHASE_3_5_PLAN.md §5.
-    const unmetForms = await findUnsatisfiedRequiredForms(
-      tx,
-      ticket.id,
-      currentStage.id,
-    );
-    if (unmetForms.length > 0) {
-      throw BadRequest('Required forms not submitted', {
-        formsRequired: unmetForms,
-      });
-    }
-
-    const behavior = action.workflowAction.behavior;
-    const customFields = (ticket.customFields ?? null) as Record<string, unknown> | null;
-
-    let result: PerformActionResult;
-
-    if (behavior === 'FORWARD') {
-      result = await forwardAction(tx, {
-        flowId: flow.id,
-        ticketId: ticket.id,
-        actorId: actor.id,
-        actionId: action.id,
-        currentStage,
-        remarks: payload.remarks ?? null,
-        customFields,
-      });
-    } else if (behavior === 'REJECT') {
-      result = await rejectAction(tx, {
-        flowId: flow.id,
-        ticketId: ticket.id,
-        actorId: actor.id,
-        actionId: action.id,
-        currentStage,
-        remarks: payload.remarks ?? null,
-      }, actor);
-    } else if (behavior === 'HOLD') {
-      result = await holdViaAction(tx, {
-        flowId: flow.id,
-        ticketId: ticket.id,
-        actorId: actor.id,
-        actionId: action.id,
-        currentStage,
-        remarks: payload.remarks ?? null,
-      });
-    } else if (behavior === 'UNHOLD') {
-      result = await unholdViaAction(tx, {
-        flowId: flow.id,
-        ticketId: ticket.id,
-        currentStage,
-      });
-    } else if (behavior === 'RETURN') {
-      if (!payload.returnToStageId) throw BadRequest('returnToStageId is required for RETURN');
-      result = await returnAction(tx, {
-        flowId: flow.id,
-        ticketId: ticket.id,
-        actorId: actor.id,
-        actionId: action.id,
-        currentStage,
-        returnToStageId: payload.returnToStageId,
-        remarks: payload.remarks ?? null,
-      });
-    } else if (behavior === 'REASSIGN') {
-      // Phase 2-lite: log only; full assignee model in Phase 3.
-      result = {
-        status: 'reassigned',
-        ticketId: ticket.id,
-        flowId: flow.id,
-        enteredStages: [],
-        exitedStages: [],
-        isCompleted: false,
-      };
-      await emitAuditEvent(
-        tx,
-        { ticketId: ticket.id, flowId: flow.id },
-        'STAGE_REASSIGNED',
-        {
-          stageId: currentStage.id,
-          reassignToUserId: payload.reassignToUserId ?? null,
-          reassignToRoleId: payload.reassignToRoleId ?? null,
-          remarks: payload.remarks ?? null,
-        },
-        actor
-      );
-    } else {
-      throw BadRequest(`Unsupported behavior: ${behavior}`);
-    }
-
-    await emitAuditEvent(
-      tx,
-      { ticketId: ticket.id, flowId: flow.id },
-      'ACTION_PERFORMED',
-      {
-        actionId: action.id,
-        actionName: action.workflowAction.name,
-        behavior,
-        stageId: currentStage.id,
-        // The actor's remarks are the reason for the move: without this they
-        // were kept on the stage history only and never reached the audit trail.
-        ...(payload.remarks?.trim() ? { remarks: payload.remarks } : {}),
-      },
-      actor
-    );
-
-    // Closing a ticket is its own (critical) audit event. TICKET_COMPLETED was
-    // declared and mapped in audit.emitter.ts but never emitted, so a closure
-    // could not be told apart from any other stage action in the trail.
-    if (result.isCompleted && result.status === 'completed') {
-      await emitAuditEvent(
-        tx,
-        { ticketId: ticket.id, flowId: flow.id },
-        'TICKET_COMPLETED',
-        { actionId: action.id, actionName: action.workflowAction.name, stageId: currentStage.id },
-        actor
-      );
-    }
-
-    await signIfRequired();
-    return result;
-  }, TX_OPTIONS);
-
+/** Everything that follows a committed move. Nothing here may fail the move itself. */
+const afterMove = async (result: PerformActionResult, actor: ActorContext): Promise<void> => {
+  const { ticketId } = result;
   // Post-commit, best-effort: when an audit ticket completes, roll its checklist
   // compliance dispositions up into Findings / Non-Conformances. Never let this
   // failing break the (already-committed) transition. A rejected ticket is
@@ -642,6 +275,294 @@ export const performAction = async (
     void emitEvent('ticket.closed', async () => ({ ...(await ticketEventData(ticketId)), outcome: result.status === 'completed' ? 'completed' : 'rejected' }));
   }
 
+
+  void notifyAfterMove(result, actor);
+};
+
+// ─── performAction ──────────────────────────────────────────────────────────
+
+export const performAction = async (
+  ticketId: string,
+  actionId: string,
+  actor: ActorContext,
+  payload: PerformActionPayloadWithApproval = {}
+): Promise<PerformActionResult> => {
+  const result = await prisma.$transaction<PerformActionResult>(async (tx) => {
+    // Lock the ticket row to serialise concurrent transitions
+    await tx.$queryRaw`SELECT id FROM "Ticket" WHERE id = ${ticketId} FOR UPDATE`;
+
+    const ticket = await tx.ticket.findUnique({
+      where: { id: ticketId },
+      select: {
+        id: true,
+        // Human reference, so a blocked transition can name the ticket.
+        uniqueId: true,
+        isDeleted: true,
+        isOnHold: true,
+        createdById: true,
+        flows: {
+          select: {
+            id: true,
+            isCompleted: true,
+            workflowId: true,
+            currentStages: { select: graphStageSelect },
+          },
+        },
+      },
+    });
+    if (!ticket) throw NotFound('Ticket not found');
+    if (ticket.isDeleted) throw BadRequest('Ticket has been deleted');
+    const flow = ticket.flows[0];
+    if (!flow) throw BadRequest('Ticket has no active flow');
+    if (flow.isCompleted) throw Conflict('Ticket flow is already completed');
+
+    const action = await tx.workflowStageAction.findUnique({
+      where: { id: actionId },
+      select: {
+        id: true,
+        workflowStageId: true,
+        isDeleted: true,
+        workflowAction: { select: { behavior: true, name: true } },
+        allowedRoles: { select: { id: true } },
+        allowedUsers: { select: { id: true } },
+        // Evaluable stage criteria (risk gate). `kind` is null on every
+        // pre-existing criterion, which the evaluator treats as a pass.
+        criteria: { select: { id: true, name: true, kind: true, config: true, isDeleted: true } },
+      },
+    });
+    if (!action || action.isDeleted) throw NotFound('Action not found');
+    const behavior = action.workflowAction.behavior;
+    const rejecting = payload.approvalDecision === 'REJECTED';
+    // Resuming is the one thing that can be done to a held ticket.
+    if (ticket.isOnHold && behavior !== 'UNHOLD') throw Conflict('Ticket is on hold; resume before transitioning');
+    if (!ticket.isOnHold && behavior === 'UNHOLD') throw Conflict('Ticket is not on hold');
+
+    const currentStage = flow.currentStages.find(
+      (s) => s.id === action.workflowStageId
+    );
+    if (!currentStage) {
+      throw BadRequest('Action does not belong to a stage the ticket is currently on');
+    }
+
+    // An action that needs approval belongs to its approvers; the action's own
+    // role and user limits govern actions without a policy.
+    const policy = await approvalLayer.getPolicy(tx, currentStage.id, action.id);
+    if (rejecting && !policy) throw BadRequest('This action does not need approval, so there is nothing to reject');
+    if (!policy) await assertCanPerformAction(tx, action, actor.id);
+
+    const note = (payload.reason ?? payload.approvalComment ?? payload.remarks ?? '').trim();
+    if (!note && (rejecting || behavior === 'REJECT' || behavior === 'RETURN' || behavior === 'HOLD')) {
+      throw BadRequest('Say why: a reason is required for this step', { code: 'REASON_REQUIRED' });
+    }
+
+    // ── Risk gate ─────────────────────────────────────────────────────────
+    // Evaluated after access and BEFORE the approval intercept: a change that
+    // has not had its risk assessed must not consume an approval decision on
+    // the way to being refused. Only criteria carrying a `kind` block; the
+    // label-only rows every workflow already has are inert.
+    if (!rejecting && action.criteria && !action.criteria.isDeleted && isRiskCriteriaKind(action.criteria.kind)) {
+      await assertRiskCriteria(
+        tx,
+        action.criteria.kind,
+        action.criteria.config,
+        ticket.id,
+        ticket.uniqueId,
+        { overridden: payload.riskGateOverride === true },
+      );
+    }
+
+    // ── Is the stage's own work finished? ─────────────────────────────────
+    // Only for moving forward: a record with a form missing can still be
+    // rejected, sent back or put on hold. Checked before anyone signs, so an
+    // approval is never given on incomplete work.
+    if (behavior === 'FORWARD' && !rejecting) {
+      const unmetForms = await findUnsatisfiedRequiredForms(tx, ticket.id, currentStage.id);
+      if (unmetForms.length > 0) {
+        throw BadRequest('Required forms not submitted', { formsRequired: unmetForms });
+      }
+      const children = await openBlockingChildren(tx, ticket.id, currentStage.id);
+      if (children.length > 0) {
+        throw BadRequest(`Close ${children.map((c) => c.uniqueId).join(', ')} first`, { code: 'CHILD_RECORDS_OPEN', childRecords: children });
+      }
+    }
+
+    const checked = policy ? await approvalLayer.assertMayDecide(tx, ticket.id, policy, actor.id, ticket.createdById) : null;
+
+    // ── Electronic signature on approval-type actions ─────────────────────
+    // After access and the risk gate, so a step that would be refused anyway
+    // does not cost the user a signature attempt; before anything is written.
+    // The credential check runs outside this transaction (lib/esign.ts), so a
+    // wrong password is audited and counted even though the transition rolls
+    // back. The signature itself is written inside it (signIfRequired), with
+    // the hash of the ticket as this action leaves it.
+    const signatureRequired = actionRequiresSignature({
+      name: action.workflowAction.name,
+      hasApprovalPolicy: !!policy,
+    });
+    const signMeaning = signatureMeaning(action.workflowAction.name, currentStage.name, payload.approvalDecision);
+    const signReason = note;
+    const signer = signatureRequired
+      ? await verifySigner({ credential: payload.credential, reason: signReason, entityType: 'Ticket', entityId: ticket.id, meaning: signMeaning }, actor.id)
+      : null;
+    const signIfRequired = async () => {
+      if (signer) await commitSignature({ entityType: 'Ticket', entityId: ticket.id, meaning: signMeaning, reason: signReason }, signer, { tx });
+    };
+
+    if (policy && checked) {
+      const decideResult = await approvalLayer.decide(tx, {
+        ticketId: ticket.id,
+        policy,
+        checked,
+        creatorId: ticket.createdById,
+        decision: payload.approvalDecision ?? 'APPROVED',
+        comment: note || null,
+        actor,
+      });
+      if (decideResult.status === 'rejected') {
+        // Approval rejected → terminate the ticket (clear stages + mark the
+        // flow rejected). Reject means stop — no walk-back to a prior stage.
+        const { exitedStages } = await terminateTicketAsRejected(tx, {
+          ticketId: ticket.id,
+          actor,
+          actionId: action.id,
+          remarks: note || null,
+        });
+        await signIfRequired();
+        return {
+          status: 'rejected',
+          ticketId: ticket.id,
+          flowId: flow.id,
+          enteredStages: [],
+          exitedStages,
+          isCompleted: true,
+          approval: { instanceId: decideResult.instanceId },
+        };
+      }
+      if (decideResult.status === 'pending') {
+        await signIfRequired();
+        return {
+          status: 'pending_approval',
+          ticketId: ticket.id,
+          flowId: flow.id,
+          enteredStages: [],
+          exitedStages: [],
+          isCompleted: false,
+          approval: {
+            instanceId: decideResult.instanceId,
+            remaining: decideResult.remaining,
+          },
+        };
+      }
+      // status === 'satisfied' — fall through to the existing behavior path.
+    }
+
+    let result: PerformActionResult;
+
+    if (behavior === 'FORWARD') {
+      result = await forwardAction(tx, {
+        flowId: flow.id,
+        ticketId: ticket.id,
+        actorId: actor.id,
+        actionId: action.id,
+        currentStage,
+        remarks: note || null,
+      }, actor);
+    } else if (behavior === 'REJECT') {
+      result = await rejectAction(tx, {
+        flowId: flow.id,
+        ticketId: ticket.id,
+        actorId: actor.id,
+        actionId: action.id,
+        currentStage,
+        remarks: note || null,
+      }, actor);
+    } else if (behavior === 'HOLD') {
+      result = await holdViaAction(tx, {
+        flowId: flow.id,
+        ticketId: ticket.id,
+        actorId: actor.id,
+        actionId: action.id,
+        currentStage,
+        remarks: note || null,
+      }, actor);
+    } else if (behavior === 'UNHOLD') {
+      result = await unholdViaAction(tx, {
+        flowId: flow.id,
+        ticketId: ticket.id,
+      }, actor);
+    } else if (behavior === 'RETURN') {
+      if (!payload.returnToStageId) throw BadRequest('returnToStageId is required for RETURN');
+      result = await returnAction(tx, {
+        flowId: flow.id,
+        ticketId: ticket.id,
+        actorId: actor.id,
+        actionId: action.id,
+        currentStage,
+        returnToStageId: payload.returnToStageId,
+        remarks: note || null,
+      }, actor);
+    } else if (behavior === 'REASSIGN') {
+      if (!payload.reassignToUserId) throw BadRequest('Choose the person to hand this record to');
+      const target = await tx.user.findUnique({ where: { id: payload.reassignToUserId }, select: { isActive: true } });
+      if (!target?.isActive) throw BadRequest('The person you chose is not an active user');
+      await setOwner(tx, ticket.id, payload.reassignToUserId, note || null);
+      result = {
+        status: 'reassigned',
+        ticketId: ticket.id,
+        flowId: flow.id,
+        enteredStages: [],
+        exitedStages: [],
+        isCompleted: false,
+      };
+      await emitAuditEvent(
+        tx,
+        { ticketId: ticket.id, flowId: flow.id },
+        'STAGE_REASSIGNED',
+        {
+          stageId: currentStage.id,
+          reassignToUserId: payload.reassignToUserId,
+          remarks: note || null,
+        },
+        actor
+      );
+    } else {
+      throw BadRequest(`Unsupported behavior: ${behavior}`);
+    }
+
+    await emitAuditEvent(
+      tx,
+      { ticketId: ticket.id, flowId: flow.id },
+      'ACTION_PERFORMED',
+      {
+        actionId: action.id,
+        actionName: action.workflowAction.name,
+        behavior,
+        stageId: currentStage.id,
+        // The actor's remarks are the reason for the move: without this they
+        // were kept on the stage history only and never reached the audit trail.
+        ...(note ? { remarks: note } : {}),
+      },
+      actor
+    );
+
+    // Closing a ticket is its own (critical) audit event. TICKET_COMPLETED was
+    // declared and mapped in audit.emitter.ts but never emitted, so a closure
+    // could not be told apart from any other stage action in the trail.
+    if (result.isCompleted && result.status === 'completed') {
+      await emitAuditEvent(
+        tx,
+        { ticketId: ticket.id, flowId: flow.id },
+        'TICKET_COMPLETED',
+        { actionId: action.id, actionName: action.workflowAction.name, stageId: currentStage.id },
+        actor
+      );
+    }
+
+    await signIfRequired();
+    return result;
+  }, TX_OPTIONS);
+
+  await afterMove(result, actor);
   return result;
 };
 
@@ -652,23 +573,11 @@ interface BehaviorContext {
   ticketId: string;
   actorId: string;
   actionId: string;
-  currentStage: {
-    id: string;
-    name: string;
-    canonicalId: string;
-    stageType: StageType;
-    splitType: 'AND' | 'OR' | 'XOR' | null;
-    workflowId: string;
-    joinPointId: string | null;
-  };
+  currentStage: GraphStage;
   remarks?: string | null;
 }
 
-const forwardAction = async (
-  tx: Tx,
-  ctx: BehaviorContext & { customFields: Record<string, unknown> | null }
-): Promise<PerformActionResult> => {
-  // Close current stage tracking
+const forwardAction = async (tx: Tx, ctx: BehaviorContext, actor: ActorContext): Promise<PerformActionResult> => {
   await closeStageTracking(tx, {
     ticketId: ctx.ticketId,
     stageId: ctx.currentStage.id,
@@ -677,84 +586,24 @@ const forwardAction = async (
     remarks: ctx.remarks ?? null,
   });
 
-  // Resolve next stages
-  const nexts = await resolveNextStages(
-    tx,
-    ctx.currentStage,
-    { customFields: ctx.customFields }
-  );
+  const { entered, cancelled } = await routeOnward(tx, {
+    ticketId: ctx.ticketId,
+    from: ctx.currentStage,
+    vars: await loadConditionVars(tx, ctx.ticketId),
+    actor,
+  });
 
-  if (ctx.currentStage.stageType === FORK_TYPE) {
-    await startBranches(tx, {
-      ticketId: ctx.ticketId,
-      forkStageId: ctx.currentStage.id,
-      joinStageId: ctx.currentStage.joinPointId ?? null,
-      branchStartStageIds: nexts.map((n) => n.stageId),
-    });
-  }
-
-  // For each next stage, check if it's a JOIN — special handling
-  const enteredStages: { id: string; name: string }[] = [];
-  const finalConnect: string[] = [];
-
-  for (const n of nexts) {
-    const targetStage = await tx.workflowStage.findUnique({
-      where: { id: n.stageId },
-      select: { id: true, name: true, stageType: true, workflowId: true },
-    });
-    if (!targetStage) continue;
-
-    if (targetStage.stageType === JOIN_TYPE) {
-      const { allComplete } = await markBranchCompleted(tx, {
-        ticketId: ctx.ticketId,
-        arrivingAtJoinStageId: targetStage.id,
-      });
-      if (allComplete) {
-        // Advance past the join: open tracking for the join briefly, then resolve its next
-        await openStageTracking(tx, ctx.ticketId, targetStage);
-        const afterJoin = await resolveNextStages(
-          tx,
-          { id: targetStage.id, stageType: JOIN_TYPE, splitType: null },
-          { customFields: ctx.customFields }
-        );
-        // Close join tracking
-        await closeStageTracking(tx, {
-          ticketId: ctx.ticketId,
-          stageId: targetStage.id,
-          performedById: null,
-        });
-        for (const after of afterJoin) {
-          const afterStage = await tx.workflowStage.findUnique({
-            where: { id: after.stageId },
-            select: { id: true, name: true, workflowId: true },
-          });
-          if (afterStage) {
-            await openStageTracking(tx, ctx.ticketId, afterStage);
-            enteredStages.push({ id: afterStage.id, name: afterStage.name });
-            finalConnect.push(afterStage.id);
-          }
-        }
-      }
-      // If not all complete, ticket stays where it was (don't connect to join yet)
-    } else {
-      await openStageTracking(tx, ctx.ticketId, targetStage);
-      enteredStages.push({ id: targetStage.id, name: targetStage.name });
-      finalConnect.push(targetStage.id);
-    }
-  }
-
-  // Update flow.currentStages
   const { isCompleted } = await advanceFlow(tx, ctx.flowId, {
-    disconnectStageIds: [ctx.currentStage.id],
-    connectStageIds: finalConnect,
+    disconnectStageIds: [ctx.currentStage.id, ...cancelled.map((c) => c.id)],
+    connectStageIds: entered.map((e) => e.id),
   });
 
   return {
     status: isCompleted ? 'completed' : 'transitioned',
     ticketId: ctx.ticketId,
     flowId: ctx.flowId,
-    exitedStages: [{ id: ctx.currentStage.id, name: ctx.currentStage.name }],
-    enteredStages,
+    exitedStages: [{ id: ctx.currentStage.id, name: ctx.currentStage.name }, ...cancelled],
+    enteredStages: entered,
     isCompleted,
   };
 };
@@ -802,6 +651,7 @@ export const terminateTicketAsRejected = async (
     where: { id: flow.id },
     data: { isRejected: true, rejectedAt: new Date() },
   });
+  await cancelBranchesContaining(tx, params.ticketId, null);
 
   await emitAuditEvent(
     tx,
@@ -840,72 +690,34 @@ const rejectAction = async (
   };
 };
 
-const holdViaAction = async (
-  tx: Tx,
-  ctx: BehaviorContext
-): Promise<PerformActionResult> => {
-  await tx.ticket.update({
-    where: { id: ctx.ticketId },
-    data: {
-      isOnHold: true,
-      holdReason: ctx.remarks ?? null,
-      heldAt: new Date(),
-      heldById: ctx.actorId,
-    },
-  });
-  await setHoldOnActiveTracking(tx, ctx.ticketId, true, ctx.remarks ?? null);
-
-  return {
-    status: 'held',
-    ticketId: ctx.ticketId,
-    flowId: ctx.flowId,
-    exitedStages: [],
-    enteredStages: [],
-    isCompleted: false,
-  };
+const holdViaAction = async (tx: Tx, ctx: BehaviorContext, actor: ActorContext): Promise<PerformActionResult> => {
+  await putOnHold(tx, ctx.ticketId, ctx.remarks ?? null, actor);
+  return { status: 'held', ticketId: ctx.ticketId, flowId: ctx.flowId, exitedStages: [], enteredStages: [], isCompleted: false };
 };
 
-const unholdViaAction = async (
-  tx: Tx,
-  ctx: { flowId: string; ticketId: string; currentStage: { id: string; name: string } }
-): Promise<PerformActionResult> => {
-  await tx.ticket.update({
-    where: { id: ctx.ticketId },
-    data: {
-      isOnHold: false,
-      holdReason: null,
-      heldAt: null,
-      heldById: null,
-    },
-  });
-  await setHoldOnActiveTracking(tx, ctx.ticketId, false);
-
-  return {
-    status: 'transitioned',
-    ticketId: ctx.ticketId,
-    flowId: ctx.flowId,
-    exitedStages: [],
-    enteredStages: [],
-    isCompleted: false,
-  };
+const unholdViaAction = async (tx: Tx, ctx: { flowId: string; ticketId: string }, actor: ActorContext): Promise<PerformActionResult> => {
+  await takeOffHold(tx, ctx.ticketId, actor);
+  return { status: 'transitioned', ticketId: ctx.ticketId, flowId: ctx.flowId, exitedStages: [], enteredStages: [], isCompleted: false };
 };
 
 const returnAction = async (
   tx: Tx,
-  ctx: BehaviorContext & { returnToStageId: string }
+  ctx: Omit<BehaviorContext, 'actionId'> & { actionId: string | null; returnToStageId: string },
+  actor: ActorContext,
 ): Promise<PerformActionResult> => {
-  // Validate target was a previously-active stage
-  const wasActive = await tx.ticketStageTracking.findFirst({
+  if (ctx.returnToStageId === ctx.currentStage.id) throw BadRequest('The record is already on this stage');
+  const visited = await tx.ticketStageTracking.findFirst({
     where: { ticketId: ctx.ticketId, stageId: ctx.returnToStageId },
     select: { id: true },
   });
-  if (!wasActive) throw BadRequest('Cannot return to a stage the ticket has not visited');
+  if (!visited) throw BadRequest('Cannot return to a stage the ticket has not visited');
 
   const target = await tx.workflowStage.findUnique({
     where: { id: ctx.returnToStageId },
-    select: { id: true, name: true, workflowId: true },
+    select: { id: true, name: true, workflowId: true, stageType: true },
   });
   if (!target) throw NotFound('Target stage not found');
+  if (target.stageType !== 'STAGE' && target.stageType !== 'AUDIT_FORMS') throw BadRequest('Choose a stage where work is done');
 
   await closeStageTracking(tx, {
     ticketId: ctx.ticketId,
@@ -915,89 +727,182 @@ const returnAction = async (
     remarks: ctx.remarks ?? null,
     returnedFromStageId: ctx.currentStage.id,
   });
-  await openStageTracking(tx, ctx.ticketId, target);
 
+  // Out of a set of parallel branches: the whole set starts again later, so
+  // the work open on the other branches is closed. Within a branch the others go on.
+  const others: { id: string; name: string }[] = [];
+  const branch = await tx.parallelBranchTracking.findMany({ where: { ticketId: ctx.ticketId, status: 'ACTIVE' }, select: { branchPath: true } });
+  const inPath = (p: Prisma.JsonValue, id: string) => Array.isArray(p) && p.includes(id);
+  const staysInBranch = branch.some((b) => inPath(b.branchPath, ctx.currentStage.id) && inPath(b.branchPath, target.id));
+  if (!staysInBranch && branch.some((b) => inPath(b.branchPath, ctx.currentStage.id))) {
+    const affected = await cancelBranchesContaining(tx, ctx.ticketId, ctx.currentStage.id);
+    const flow = await tx.ticketFlow.findUniqueOrThrow({ where: { id: ctx.flowId }, select: { currentStages: { select: { id: true, name: true } } } });
+    for (const s of flow.currentStages) {
+      if (s.id === ctx.currentStage.id || !affected.includes(s.id)) continue;
+      await closeStageTracking(tx, {
+        ticketId: ctx.ticketId, stageId: s.id, performedById: ctx.actorId, remarks: `Sent back to "${target.name}" from another branch`,
+      });
+      others.push(s);
+    }
+  }
+
+  // The target may be one of the stages just closed, so connect after disconnect.
+  await openStageTracking(tx, ctx.ticketId, target, actor);
   await advanceFlow(tx, ctx.flowId, {
-    disconnectStageIds: [ctx.currentStage.id],
+    disconnectStageIds: [ctx.currentStage.id, ...others.map((o) => o.id)].filter((id) => id !== target.id),
     connectStageIds: [target.id],
   });
+  await emitAuditEvent(
+    tx,
+    { ticketId: ctx.ticketId, flowId: ctx.flowId },
+    'STAGE_RETURNED',
+    { fromStageId: ctx.currentStage.id, fromStage: ctx.currentStage.name, toStageId: target.id, toStage: target.name, remarks: ctx.remarks ?? null },
+    actor,
+  );
 
   return {
     status: 'returned',
     ticketId: ctx.ticketId,
     flowId: ctx.flowId,
-    exitedStages: [{ id: ctx.currentStage.id, name: ctx.currentStage.name }],
+    exitedStages: [{ id: ctx.currentStage.id, name: ctx.currentStage.name }, ...others],
     enteredStages: [{ id: target.id, name: target.name }],
     isCompleted: false,
   };
 };
 
-// ─── universal hold / resume ────────────────────────────────────────────────
+// ─── send back ──────────────────────────────────────────────────────────────
 
-export const holdTicket = async (
+/**
+ * Can this person send the record back from this stage? Shared with the ticket
+ * page. Where the stage names approvers it is theirs to decide; where it does
+ * not, whoever may perform its decision (Approve, Close…) may also send back.
+ */
+export const maySendBack = (f: {
+  hasApprovers: boolean;
+  mayDecideHere: boolean;
+  actions: { name: string; behavior: string; mayPerform: boolean }[];
+}): boolean =>
+  f.mayDecideHere ||
+  f.actions.some((a) => a.mayPerform && (a.behavior === 'RETURN' || (!f.hasApprovers && isApprovalAction({ name: a.name, hasApprovalPolicy: false }))));
+
+/**
+ * The third answer to "approve or reject?": correct this and come back. Open to
+ * whoever may decide on the stage, without the workflow having to define a
+ * return action. Signed like the other two decisions.
+ */
+export const sendBack = async (
   ticketId: string,
-  reason: string,
-  actor: ActorContext
-): Promise<void> => {
-  await prisma.$transaction(async (tx) => {
+  input: { returnToStageId: string; reason: string; credential?: string; stageId?: string },
+  actor: ActorContext,
+): Promise<PerformActionResult> => {
+  const result = await prisma.$transaction<PerformActionResult>(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Ticket" WHERE id = ${ticketId} FOR UPDATE`;
     const ticket = await tx.ticket.findUnique({
       where: { id: ticketId },
-      select: { isDeleted: true, isOnHold: true },
+      select: {
+        id: true, isDeleted: true, isOnHold: true, createdById: true,
+        flows: { select: { id: true, isCompleted: true, currentStages: { select: graphStageSelect } } },
+      },
     });
-    if (!ticket) throw NotFound('Ticket not found');
-    if (ticket.isDeleted) throw BadRequest('Ticket is deleted');
+    if (!ticket || ticket.isDeleted) throw NotFound('Ticket not found');
+    if (ticket.isOnHold) throw Conflict('Ticket is on hold; resume before sending it back');
+    const flow = ticket.flows[0];
+    if (!flow || flow.isCompleted) throw Conflict('Ticket flow is already completed');
+
+    const candidates = input.stageId ? flow.currentStages.filter((s) => s.id === input.stageId) : flow.currentStages;
+    let from: GraphStage | null = null;
+    for (const stage of candidates) {
+      if (await maySendBackFrom(tx, ticket.id, stage.id, ticket.createdById, actor.id)) { from = stage; break; }
+    }
+    if (!from) throw Forbidden('Only the people who decide on this stage can send the record back');
+
+    const reason = input.reason.trim();
+    const meaning = signatureMeaning('Send back', from.name);
+    const signer = esignOnApproval()
+      ? await verifySigner({ credential: input.credential, reason, entityType: 'Ticket', entityId: ticket.id, meaning }, actor.id)
+      : null;
+    const moved = await returnAction(tx, {
+      flowId: flow.id, ticketId: ticket.id, actorId: actor.id, actionId: null, currentStage: from, returnToStageId: input.returnToStageId, remarks: reason,
+    }, actor);
+    if (signer) await commitSignature({ entityType: 'Ticket', entityId: ticket.id, meaning, reason }, signer, { tx });
+    return moved;
+  }, TX_OPTIONS);
+
+  await afterMove(result, actor);
+  return result;
+};
+
+const maySendBackFrom = async (tx: Tx, ticketId: string, stageId: string, creatorId: string | null, actorId: string): Promise<boolean> => {
+  const [policies, voter, actions] = await Promise.all([
+    approvalLayer.activePoliciesFor(tx, [stageId]),
+    approvalLayer.loadVoter(tx, actorId),
+    tx.workflowStageAction.findMany({
+      where: { workflowStageId: stageId, isDeleted: false },
+      select: { id: true, workflowAction: { select: { name: true, behavior: true } }, allowedRoles: { select: { id: true } }, allowedUsers: { select: { id: true } } },
+    }),
+  ]);
+  const dir = await approvalLayer.loadDirectory(tx, policies);
+  const open = await tx.approvalInstance.findMany({
+    where: { ticketId, status: 'PENDING', policyId: { in: policies.map((p) => p.id) } },
+    select: { policyId: true, records: { select: { approverId: true, decision: true, sequenceOrder: true } } },
+  });
+  const mayDecideHere = policies.some((p) => {
+    const records = open.find((o) => o.policyId === p.id)?.records ?? [];
+    return approvalLayer.eligibility(p, approvalLayer.evaluateApproval(p, records, dir, creatorId), records, voter, creatorId).ok;
+  });
+  const withPolicy = new Set(policies.map((p) => p.actionId));
+  return maySendBack({
+    hasApprovers: policies.length > 0,
+    mayDecideHere,
+    actions: actions
+      .filter((a) => !withPolicy.has(a.id))
+      .map((a) => ({
+        name: a.workflowAction.name, behavior: a.workflowAction.behavior,
+        mayPerform: (a.allowedRoles.length === 0 && a.allowedUsers.length === 0)
+          || a.allowedUsers.some((u) => u.id === actorId) || a.allowedRoles.some((r) => r.id === voter.roleId),
+      })),
+  });
+};
+
+// ─── hold / resume ──────────────────────────────────────────────────────────
+
+const putOnHold = async (tx: Tx, ticketId: string, reason: string | null, actor: ActorContext): Promise<void> => {
+  await tx.ticket.update({ where: { id: ticketId }, data: { isOnHold: true, holdReason: reason, heldAt: new Date(), heldById: actor.id } });
+  await setHoldOnActiveTracking(tx, ticketId, true, reason);
+  // Pause the stage's timer, where its policy says so.
+  await onTicketHeld(tx, ticketId, actor);
+  await emitAuditEvent(tx, { ticketId }, 'TICKET_HELD', { reason }, actor);
+};
+
+const takeOffHold = async (tx: Tx, ticketId: string, actor: ActorContext): Promise<void> => {
+  await tx.ticket.update({ where: { id: ticketId }, data: { isOnHold: false, holdReason: null, heldAt: null, heldById: null } });
+  await setHoldOnActiveTracking(tx, ticketId, false);
+  await onTicketResumed(tx, ticketId, actor);
+  await emitAuditEvent(tx, { ticketId }, 'TICKET_RESUMED', {}, actor);
+};
+
+/** Load and lock a ticket whose hold state is about to change. */
+const lockForHold = async (tx: Tx, ticketId: string) => {
+  await tx.$queryRaw`SELECT id FROM "Ticket" WHERE id = ${ticketId} FOR UPDATE`;
+  const ticket = await tx.ticket.findUnique({ where: { id: ticketId }, select: { isDeleted: true, isOnHold: true, flows: { select: { isCompleted: true } } } });
+  if (!ticket) throw NotFound('Ticket not found');
+  if (ticket.isDeleted) throw BadRequest('Ticket is deleted');
+  return ticket;
+};
+
+export const holdTicket = async (ticketId: string, reason: string, actor: ActorContext): Promise<void> => {
+  await prisma.$transaction(async (tx) => {
+    const ticket = await lockForHold(tx, ticketId);
     if (ticket.isOnHold) throw Conflict('Ticket is already on hold');
-
-    await tx.ticket.update({
-      where: { id: ticketId },
-      data: {
-        isOnHold: true,
-        holdReason: reason,
-        heldAt: new Date(),
-        heldById: actor.id,
-      },
-    });
-    await setHoldOnActiveTracking(tx, ticketId, true, reason);
-    // Phase 3 SLA — pause active timers per policy.pauseOnHold.
-    await onTicketHeld(tx, ticketId, actor);
-
-    await emitAuditEvent(
-      tx,
-      { ticketId },
-      'TICKET_HELD',
-      { reason },
-      actor
-    );
+    if (ticket.flows.length > 0 && ticket.flows.every((f) => f.isCompleted)) throw Conflict('A closed ticket cannot be put on hold');
+    await putOnHold(tx, ticketId, reason, actor);
   }, TX_OPTIONS);
 };
 
-export const resumeTicket = async (
-  ticketId: string,
-  actor: ActorContext
-): Promise<void> => {
+export const resumeTicket = async (ticketId: string, actor: ActorContext): Promise<void> => {
   await prisma.$transaction(async (tx) => {
-    const ticket = await tx.ticket.findUnique({
-      where: { id: ticketId },
-      select: { isDeleted: true, isOnHold: true },
-    });
-    if (!ticket) throw NotFound('Ticket not found');
-    if (ticket.isDeleted) throw BadRequest('Ticket is deleted');
+    const ticket = await lockForHold(tx, ticketId);
     if (!ticket.isOnHold) throw Conflict('Ticket is not on hold');
-
-    await tx.ticket.update({
-      where: { id: ticketId },
-      data: {
-        isOnHold: false,
-        holdReason: null,
-        heldAt: null,
-        heldById: null,
-      },
-    });
-    await setHoldOnActiveTracking(tx, ticketId, false);
-    // Phase 3 SLA — resume paused timers.
-    await onTicketResumed(tx, ticketId, actor);
-
-    await emitAuditEvent(tx, { ticketId }, 'TICKET_RESUMED', {}, actor);
+    await takeOffHold(tx, ticketId, actor);
   }, TX_OPTIONS);
 };
-

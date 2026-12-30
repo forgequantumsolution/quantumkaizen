@@ -16,6 +16,7 @@ import { prisma } from '../../lib/prisma';
 import { BadRequest, Conflict, Forbidden, NotFound } from '../../lib/httpError';
 import { isAuditFormsStage } from '../../lib/auditFormsStage';
 import { syncSubmissionComplianceFindings } from '../audit/audit-compliance-sync.service';
+import { assertAnswersValid } from '../dynamic-form/submission.service';
 import { syncSubmissionFindings } from '../finding/finding-sync.service';
 import type {
   CreateStageFormBindingInput,
@@ -676,6 +677,7 @@ export const createWorkflowSubmission = async (
       select: { id: true, versionId: true },
     });
     if (!latest) throw NotFound('Form not found');
+    if (input.status === 'SUBMITTED') await assertAnswersValid(formId, input.responses);
 
     const auditSubmission = await prisma.formSubmission.create({
       data: {
@@ -770,6 +772,8 @@ export const createWorkflowSubmission = async (
     select: { id: true, versionId: true },
   });
   if (!latest) throw NotFound('Form not found');
+  // Drafts may be incomplete; final answers may not.
+  if (input.status === 'SUBMITTED') await assertAnswersValid(formId, input.responses);
 
   const submission = await prisma.formSubmission.create({
     data: {

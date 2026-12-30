@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Modal as AntModal, Select as AntSelect, Input as AntInput, message } from 'antd';
@@ -110,7 +111,7 @@ export default function CapaDetailPage() {
 
       {/* Workflow flow band (hybrid strip + canvas + transitions) */}
       <div className="mb-4 space-y-3">
-        <CapaWorkflowBand capa={c} />
+        <CapaWorkflowBand capa={c} onOpenForms={() => setTab('forms')} />
       </div>
 
       {/* Body: tabs + sidebar */}
@@ -171,7 +172,7 @@ function DetailsTab({ capa, canEdit }: { capa: Capa; canEdit: boolean }) {
         <Info label="Department" value={capa.department?.name ?? '—'} />
         <Info
           label="Due date"
-          value={capa.due_date ? new Date(capa.due_date).toLocaleDateString() : '—'}
+          value={capa.due_date ? formatDate(capa.due_date) : '—'}
         />
         <Info label="Created by" value={capa.created_by?.name ?? '—'} />
         <Info
@@ -382,7 +383,7 @@ function ActionsTab({ capa }: { capa: Capa }) {
             {
               key: 'due_date',
               header: 'Due',
-              render: (r) => (r.due_date ? new Date(r.due_date).toLocaleDateString() : '—'),
+              render: (r) => (r.due_date ? formatDate(r.due_date) : '—'),
             },
             {
               key: 'status',
@@ -513,7 +514,7 @@ function TrailTab({ capaId }: { capaId: string }) {
                 <span className="text-gray-900">
                   <span className="font-medium">{s.meaning}</span> — {s.user_name}
                 </span>
-                <span className="text-xs text-gray-500">{new Date(s.signed_at).toLocaleString()}</span>
+                <span className="text-xs text-gray-500">{formatDateTime(s.signed_at)}</span>
               </li>
             ))}
           </ul>
@@ -529,7 +530,7 @@ function TrailTab({ capaId }: { capaId: string }) {
             {trail.map((t) => (
               <li key={t.id} className="flex items-start gap-3 text-sm">
                 <span className="w-36 shrink-0 text-xs text-gray-400">
-                  {new Date(t.created_at).toLocaleString()}
+                  {formatDateTime(t.created_at)}
                 </span>
                 <span className="text-gray-800">
                   <span className="font-medium">{t.user_name}</span>{' '}

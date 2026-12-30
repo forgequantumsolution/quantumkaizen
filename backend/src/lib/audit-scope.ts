@@ -70,7 +70,7 @@ export const MANUALLY_AUDITED_MODELS = new Set([
   'RiskFramework', 'RiskRegister', 'RiskReview', 'Sample', 'SampleTest',
   'SamplingPoint', 'SpecVersion', 'Specification', 'StabilityStudy',
   'StorageLocation', 'Supplier', 'TestDefinition', 'TestMethod', 'TestPanel',
-  'TrainingItem', 'UnitOfMeasure', 'Worklist', 'InstrumentImport',
+  'TrainingItem', 'UnitOfMeasure', 'Worklist', 'InstrumentImport', 'RecordLink',
 ]);
 
 /**
