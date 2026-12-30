@@ -1065,6 +1065,12 @@ model Form {
   workflowName String?
   workflowType String?
 
+  /// Set each time this version is published. `publishedById` is a plain column,
+  /// like the other sign-off columns that must outlive the user row.
+  publishedAt   DateTime?
+  publishedById String?
+  changeReason  String?
+
   createdById String?
   createdBy   User?   @relation("FormCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
@@ -1092,6 +1098,7 @@ model FormSection {
   id         String @id @default(uuid())
   sectionId  String // FE-side identifier
   name       String
+  description String?
   position   Int    @default(0)
   dependency Json? // conditional visibility rules
 
@@ -1124,6 +1131,9 @@ model FormField {
   options      Json? // [{label, value}]
   validation   Json? // arbitrary validation blob (see FE validationRules)
   dependency   Json? // conditional visibility
+  helpText     String? // shown under the field
+  placeholder  String? // example shown inside the empty field
+  settings     Json? // display options that need no column of their own
 
   // Dynamic / API-driven options
   dynamic  Boolean @default(false)
@@ -7948,4 +7958,24 @@ model LabColumnConfig {
   updatedById      String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
+}
+
+// ─── Connected records ────────────────────────────────────────────────────────
+// A link between any two records of any modules (docs/MODULE-interconnection-plan.md).
+// Only links people make are kept here; links that follow from the data itself
+// (a sample's OOS, an OOS's CAPA) are read from the owning tables.
+
+model RecordLink {
+  id          String   @id @default(uuid())
+  sourceType  String
+  sourceId    String
+  targetType  String
+  targetId    String
+  relation    String // RELATED | RAISED_FROM | EVIDENCE | GOVERNED_BY
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@unique([sourceType, sourceId, targetType, targetId])
+  @@index([targetType, targetId])
 }

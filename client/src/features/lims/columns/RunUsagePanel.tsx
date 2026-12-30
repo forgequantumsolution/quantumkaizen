@@ -129,7 +129,7 @@ function ColumnPicker({ open, data, onCancel, onPick }: { open: boolean; data: R
                   <div className="flex flex-wrap items-center gap-x-2 text-[13px]">
                     <span className={`font-medium ${allowed ? 'text-gray-900' : 'text-gray-500'}`}>{c.code}</span>
                     <span className="text-gray-600">{c.chemistry}{c.dimensions ? ` · ${c.dimensions}` : ''}</span>
-                    <span className="text-[11px] text-gray-500">{c.status_name} · {c.injections.toLocaleString('en-GB')} of {c.max_injections.toLocaleString('en-GB')} injections</span>
+                    <span className="text-[11px] text-gray-500">{c.status_name} · {c.injections.toLocaleString('en-IN')} of {c.max_injections.toLocaleString('en-IN')} injections</span>
                   </div>
                   {c.dedicated_to.length > 0 && <div className="text-[11px] text-gray-500">Dedicated: {c.dedicated_to.join('; ')}</div>}
                   {c.reasons.map((r) => <div key={r} className="mt-0.5 flex items-start gap-1 text-[12px] text-red-700"><Ban size={12} className="mt-0.5 shrink-0" aria-hidden />{r}</div>)}

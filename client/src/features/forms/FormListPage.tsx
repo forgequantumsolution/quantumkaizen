@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -212,7 +213,7 @@ function FormCard({
 
         <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400">
           <span className="truncate">{f.created_by?.name ?? '—'}</span>
-          <span>{new Date(f.created_on).toLocaleDateString()}</span>
+          <span>{formatDate(f.created_on)}</span>
         </div>
 
         <div className="mt-2.5 -mx-1 flex items-center gap-0.5">
@@ -378,7 +379,7 @@ function FormTable({
                   {f.created_by?.name ?? '—'}
                 </td>
                 <td className="px-4 py-2.5 text-xs text-slate-500 hidden md:table-cell">
-                  {new Date(f.created_on).toLocaleDateString()}
+                  {formatDate(f.created_on)}
                 </td>
                 <td className="px-4 py-2.5 hidden lg:table-cell">
                   <VersionMenu form={f} onSwitch={onSwitchVersion} />

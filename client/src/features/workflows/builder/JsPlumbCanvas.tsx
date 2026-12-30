@@ -19,7 +19,7 @@ import {
 } from '@jsplumb/browser-ui';
 import { Maximize2, Minus, Plus, X } from 'lucide-react';
 import { nodeComponents } from './nodes';
-import type { WorkflowFlowEdge, WorkflowFlowNode } from './builder.types';
+import { NODE_TYPE_LABELS, type WorkflowFlowEdge, type WorkflowFlowNode } from './builder.types';
 import './jsplumb-canvas.css';
 
 const MIN_ZOOM = 0.3;
@@ -51,6 +51,11 @@ interface Props {
   onPaneClick?: () => void;
   /** When provided (and `editable`), each node shows a hover ✕ to delete it. */
   onNodeDelete?: (id: string) => void;
+  /** When provided (and `editable`), each arrow shows a + that calls this with
+   *  the arrow's id and the button's place on screen. */
+  onEdgeMenu?: (edgeId: string, at: { x: number; y: number }) => void;
+  /** Problems per node id, shown as a marker on the card. */
+  markers?: Map<string, { severity: 'error' | 'warning'; count: number }>;
 }
 
 /**
@@ -76,6 +81,8 @@ const JsPlumbCanvas = forwardRef<JsPlumbCanvasHandle, Props>(function JsPlumbCan
     onSelect,
     onPaneClick,
     onNodeDelete,
+    onEdgeMenu,
+    markers,
   },
   ref,
 ) {
@@ -89,13 +96,14 @@ const JsPlumbCanvas = forwardRef<JsPlumbCanvasHandle, Props>(function JsPlumbCan
 
   // Latest callbacks kept in refs so the (mount-only) jsPlumb event bindings
   // never read stale closures.
-  const cbs = useRef({ onConnect, onNodePositionChange });
-  cbs.current = { onConnect, onNodePositionChange };
+  const cbs = useRef({ onConnect, onNodePositionChange, onEdgeMenu });
+  cbs.current = { onConnect, onNodePositionChange, onEdgeMenu };
 
   const [transform, setTransform] = useState<Transform>({ x: 0, y: 0, zoom: 1 });
   const [panning, setPanning] = useState(false);
 
   const canDrag = editable;
+  const edgeMenu = editable && !!onEdgeMenu;
   // Stable across renders so the sync effect below doesn't rebuild every
   // connector on each pan/zoom frame — only when the direction actually flips.
   const anchors = useMemo<[string, string]>(
@@ -254,20 +262,54 @@ const JsPlumbCanvas = forwardRef<JsPlumbCanvasHandle, Props>(function JsPlumbCan
       instance.setPosition(el, { x: n.position.x, y: n.position.y });
     }
 
+    const nameOf = (id: string) => nodes.find((n) => n.id === id)?.data.label ?? '';
     instance.deleteEveryConnection();
     for (const e of edges) {
       const s = nodeEls.current.get(e.source);
       const t = nodeEls.current.get(e.target);
       if (!s || !t) continue;
       const params: Record<string, unknown> = { source: s, target: t, anchors };
+      const overlays: unknown[] = [];
       if (e.label) {
-        params.overlays = [
-          {
-            type: 'Label',
-            options: { label: e.label, cssClass: 'wf-edge-label', location: 0.5 },
+        // A text node, not a string: jsPlumb would insert a string as HTML.
+        const text = e.label;
+        overlays.push({
+          type: 'Custom',
+          options: {
+            location: edgeMenu ? 0.35 : 0.5,
+            create: () => {
+              const el = document.createElement('div');
+              el.className = 'wf-edge-label';
+              el.textContent = text;
+              return el;
+            },
           },
-        ];
+        });
       }
+      if (edgeMenu) {
+        const label = `Add between ${nameOf(e.source)} and ${nameOf(e.target)}`;
+        overlays.push({
+          type: 'Custom',
+          options: {
+            location: e.label ? 0.7 : 0.5,
+            create: () => {
+              const el = document.createElement('button');
+              el.type = 'button';
+              el.className = 'wf-edge-add';
+              el.textContent = '+';
+              el.title = 'Add here';
+              el.setAttribute('aria-label', label);
+              el.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const box = el.getBoundingClientRect();
+                cbs.current.onEdgeMenu?.(e.id, { x: box.left + box.width / 2, y: box.bottom + 4 });
+              });
+              return el;
+            },
+          },
+        });
+      }
+      if (overlays.length) params.overlays = overlays;
       instance.connect(params as never);
     }
 
@@ -278,7 +320,7 @@ const JsPlumbCanvas = forwardRef<JsPlumbCanvasHandle, Props>(function JsPlumbCan
       firstFit.current = true;
       requestAnimationFrame(fitView);
     }
-  }, [nodes, edges, canDrag, anchors, fitView]);
+  }, [nodes, edges, canDrag, anchors, fitView, edgeMenu]);
 
   // Keep jsPlumb's drag geometry aligned with the CSS zoom.
   useEffect(() => {
@@ -293,7 +335,8 @@ const JsPlumbCanvas = forwardRef<JsPlumbCanvasHandle, Props>(function JsPlumbCan
   const onPointerDown = (e: React.PointerEvent) => {
     if (!interactive) return;
     const target = e.target as HTMLElement;
-    if (target.closest('.wf-node') || target.closest('.wf-canvas-controls')) return;
+    if (target.closest('.wf-node') || target.closest('.wf-canvas-controls') || target.closest('.wf-edge-add'))
+      return;
     panState.current = {
       x: e.clientX,
       y: e.clientY,
@@ -378,6 +421,7 @@ const JsPlumbCanvas = forwardRef<JsPlumbCanvasHandle, Props>(function JsPlumbCan
         {nodes.map((n) => {
           const Comp = nodeComponents[n.type] ?? nodeComponents.stage;
           const isSelected = n.id === selectedId;
+          const marker = markers?.get(n.id);
           return (
             <div
               key={n.id}
@@ -389,6 +433,27 @@ const JsPlumbCanvas = forwardRef<JsPlumbCanvasHandle, Props>(function JsPlumbCan
               data-node-id={n.id}
               data-editable={editable ? 'true' : 'false'}
               data-dir={direction}
+              data-selected={isSelected ? 'true' : undefined}
+              role={interactive ? 'button' : undefined}
+              tabIndex={interactive ? 0 : undefined}
+              aria-label={
+                interactive
+                  ? `${NODE_TYPE_LABELS[n.type]}: ${n.data.label || 'no name'}${
+                      marker ? `, ${marker.count} to fix` : ''
+                    }`
+                  : undefined
+              }
+              aria-pressed={interactive ? isSelected : undefined}
+              onKeyDown={(e) => {
+                if (!interactive || e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelect?.(n.id);
+                } else if (editable && (e.key === 'Delete' || e.key === 'Backspace')) {
+                  e.preventDefault();
+                  onNodeDelete?.(n.id);
+                }
+              }}
               onClick={(e) => {
                 if (!interactive) return;
                 e.stopPropagation();
@@ -396,11 +461,18 @@ const JsPlumbCanvas = forwardRef<JsPlumbCanvasHandle, Props>(function JsPlumbCan
               }}
             >
               <Comp data={n.data} selected={isSelected} />
+              {marker && (
+                <span className="wf-node-marker" data-severity={marker.severity} aria-hidden>
+                  {marker.count}
+                </span>
+              )}
               {editable && onNodeDelete && (
                 <button
                   type="button"
                   className="wf-node-delete"
-                  title="Delete node"
+                  title="Delete"
+                  aria-label={`Delete ${n.data.label}`}
+                  tabIndex={-1}
                   // Stop jsPlumb from starting a node drag on press.
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
@@ -419,13 +491,13 @@ const JsPlumbCanvas = forwardRef<JsPlumbCanvasHandle, Props>(function JsPlumbCan
 
       {interactive && (
         <div className="wf-canvas-controls">
-          <button type="button" onClick={() => zoomBy(1.2)} title="Zoom in">
+          <button type="button" onClick={() => zoomBy(1.2)} title="Zoom in" aria-label="Zoom in">
             <Plus size={15} />
           </button>
-          <button type="button" onClick={() => zoomBy(1 / 1.2)} title="Zoom out">
+          <button type="button" onClick={() => zoomBy(1 / 1.2)} title="Zoom out" aria-label="Zoom out">
             <Minus size={15} />
           </button>
-          <button type="button" onClick={fitView} title="Fit to view">
+          <button type="button" onClick={fitView} title="Fit to view" aria-label="Fit to view">
             <Maximize2 size={14} />
           </button>
           <div className="wf-zoom-readout">{Math.round(transform.zoom * 100)}%</div>

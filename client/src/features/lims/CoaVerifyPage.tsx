@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/utils';
 import { useParams } from 'react-router-dom';
 import { Spin } from 'antd';
 import { CheckCircle2, XCircle, ShieldCheck } from 'lucide-react';
@@ -29,7 +30,7 @@ export default function CoaVerifyPage() {
               <Row label="Product" value={data?.product_name} />
               <Row label="Batch" value={data?.batch_no ?? '—'} />
               <Row label="Status" value={data?.status} />
-              <Row label="Issued" value={data?.issued_at ? new Date(data.issued_at).toLocaleString() : '—'} />
+              <Row label="Issued" value={data?.issued_at ? formatDateTime(data.issued_at) : '—'} />
               {data?.conclusion && <Row label="Conclusion" value={data.conclusion} />}
             </dl>
           </div>

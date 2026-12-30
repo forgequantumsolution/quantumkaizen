@@ -75,7 +75,8 @@ export default function AuditMasterFormPage() {
   }, [isEdit, master, hydrated]);
 
   const { data: checklists } = useForms({ kind: 'CHECKLIST', page_size: 200 });
-  const checklistForms = checklists?.forms ?? [];
+  // One that was never published has nothing to fill in yet.
+  const checklistForms = (checklists?.forms ?? []).filter((f) => f.status !== 'DRAFT');
 
   const { data: isoData } = useIsoStandards();
   const isoStandards = isoData?.data ?? [];

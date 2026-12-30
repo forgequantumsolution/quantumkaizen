@@ -22,12 +22,13 @@ export interface NotificationsResponse {
 
 // Deep-link a notification to its entity where we know the route.
 const linkFor = (n: ApiNotification): string | undefined =>
-  n.entityType === 'ticket' && n.entityId ? `/tickets/${n.entityId}` : undefined;
+  (n.entityType === 'ticket' || n.entityType === 'ticket_approval') && n.entityId ? `/tickets/${n.entityId}` : undefined;
 
 /** Map the API shape onto the store's AppNotification shape. */
 export const toAppNotification = (n: ApiNotification): AppNotification => ({
   id: n.id,
-  type: n.type,
+  // An approval's reminder or overdue notice belongs with the approvals too.
+  type: n.entityType === 'ticket_approval' && n.type === 'SYSTEM' ? 'APPROVAL_REQUEST' : n.type,
   title: n.title,
   message: n.body ?? '',
   entityType: n.entityType ?? undefined,

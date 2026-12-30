@@ -87,7 +87,7 @@ export default function NotificationPanel() {
   const filtered = notifications.filter((n) => {
     if (activeTab === 'all') return true;
     if (activeTab === 'unread') return !n.isRead;
-    if (activeTab === 'approvals') return n.type === 'APPROVAL_REQUEST';
+    if (activeTab === 'approvals') return n.type === 'APPROVAL_REQUEST' || n.entityType === 'ticket_approval';
     if (activeTab === 'tasks') return n.type === 'TASK_ASSIGNED';
     return true;
   });

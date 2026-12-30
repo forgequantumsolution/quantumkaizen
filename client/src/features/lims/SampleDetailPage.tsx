@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { App, Button, DatePicker, Input, InputNumber, Modal, Radio, Select, Spin, Table } from 'antd';
 import { ArrowLeft, TestTube, History, Boxes, Plus, ArrowRightLeft, FileBadge, Trash2, PackageCheck, Check, X, Tag, FileText } from 'lucide-react';
@@ -138,8 +139,8 @@ export default function SampleDetailPage() {
             <Field label="Containers" value={containersText(s)} />
             {s.customer_name && <Field label="Customer" value={s.customer_name} />}
             {s.supplier_name && <Field label="Supplier" value={s.supplier_name} />}
-            <Field label="Collected" value={s.collected_at ? new Date(s.collected_at).toLocaleDateString() : '—'} />
-            <Field label="Received" value={s.received_at ? new Date(s.received_at).toLocaleDateString() : '—'} />
+            <Field label="Collected" value={s.collected_at ? formatDate(s.collected_at) : '—'} />
+            <Field label="Received" value={s.received_at ? formatDate(s.received_at) : '—'} />
           </div>
           {s.remarks && <p className="text-sm text-gray-600 mt-3 pt-3 border-t border-gray-100">{s.remarks}</p>}
         </div>
@@ -166,7 +167,7 @@ export default function SampleDetailPage() {
             { title: 'Storage', render: (_: unknown, r) => r.storage_location_name ?? '—' },
             { title: 'Temp', dataIndex: 'temp_zone', width: 100, render: (v: string | null) => v ?? '—' },
             { title: 'Qty', width: 100, render: (_: unknown, r) => (r.quantity != null ? `${r.quantity} ${r.unit ?? ''}` : '—') },
-            { title: 'Expiry', width: 110, render: (_: unknown, r) => (r.expiry_at ? new Date(r.expiry_at).toLocaleDateString() : '—') },
+            { title: 'Expiry', width: 110, render: (_: unknown, r) => (r.expiry_at ? formatDate(r.expiry_at) : '—') },
           ]}
         />
       </div>
@@ -191,13 +192,15 @@ export default function SampleDetailPage() {
                 {(c.from_location_name || c.to_location_name) && (
                   <span className="text-[11px] text-gray-500">{c.from_location_name ?? '—'} → {c.to_location_name ?? '—'}</span>
                 )}
-                <span className="text-[11px] text-gray-400 ml-auto">{new Date(c.occurred_at).toLocaleString()}</span>
+                <span className="text-[11px] text-gray-400 ml-auto">{formatDateTime(c.occurred_at)}</span>
               </div>
               {(c.handler_name || c.remarks) && <div className="text-[11px] text-gray-500 mt-0.5">{[c.handler_name, c.remarks].filter(Boolean).join(' · ')}</div>}
             </li>
           ))}
         </ol>
       </div>
+
+      <ConnectedRecords type="Sample" id={id!} className="mt-4" />
 
       <CustodyModal open={custodyOpen} onClose={() => setCustodyOpen(false)} id={id!} storageOpts={storageOpts} currentLocId={s.current_location_id} />
       <ReceiptModal open={receiptOpen} onClose={() => setReceiptOpen(false)} id={id!} />

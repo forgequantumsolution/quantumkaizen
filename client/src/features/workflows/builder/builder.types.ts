@@ -106,8 +106,29 @@ export interface EmbeddedChildTrigger {
   order?: number;
 }
 
+/** One step of a "One after another" approval. Exactly one of role/user. */
+export interface ApprovalSequenceStep {
+  order: number;
+  roleId?: string;
+  userId?: string;
+  label?: string;
+}
+
+/** Free-form JSON kept with a node on the server. Unknown keys are preserved. */
+export interface NodeAdditionalData {
+  position?: { x: number; y: number };
+  description?: string;
+  defaultAssigneeId?: string;
+  defaultAssigneeName?: string;
+  /** Stage-status ids of actions that use their own approval rule instead of
+   *  the stage's shared one. */
+  customApprovalFor?: string[];
+  [key: string]: unknown;
+}
+
 export interface StageNodeData {
   label: string;
+  additional_data?: NodeAdditionalData;
   is_initial_stage?: boolean;
   email_notification?: boolean;
   primary_actions?: NodeAction[];
@@ -132,6 +153,7 @@ export interface StageNodeData {
 
 export interface ForkNodeData {
   label: string;
+  additional_data?: NodeAdditionalData;
   branchCount: number;
   splitType: SplitType;
   joinStageId?: string | null;
@@ -139,12 +161,14 @@ export interface ForkNodeData {
 
 export interface JoinNodeData {
   label: string;
+  additional_data?: NodeAdditionalData;
   branchCount: number;
   joinType: JoinType;
 }
 
 export interface DecisionNodeData {
   label: string;
+  additional_data?: NodeAdditionalData;
   branchCount: number;
   conditions?: string[];
 }
@@ -185,9 +209,9 @@ export type WorkflowFlowEdge = FlowEdge<FlowEdgeData>;
 
 export const NODE_TYPE_LABELS = {
   stage: 'Stage',
-  fork: 'Fork (parallel split)',
-  join: 'Join (merge branches)',
-  decision: 'Decision (conditional)',
+  fork: 'Parallel work',
+  join: 'Wait for all',
+  decision: 'Choose a path',
 } as const;
 
 export type NodeKind = keyof typeof NODE_TYPE_LABELS;

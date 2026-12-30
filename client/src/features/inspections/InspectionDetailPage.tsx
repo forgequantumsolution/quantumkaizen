@@ -2,6 +2,7 @@
 // stepper; then Details, Requests, Observations, Response and commitments,
 // Readiness, Attachments, Signatures and History.
 import { useState } from 'react';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Button, Form, Input, Modal, Select, Tabs } from 'antd';
 import toast from 'react-hot-toast';
@@ -149,6 +150,7 @@ export default function InspectionDetailPage() {
           { key: 'observations', label: `Observations${i.counts.observations ? ` (${i.counts.observations})` : ''}`, children: <ObservationsPanel inspection={i} busy={action.isPending} run={run} onRespond={() => go('response')} /> },
           { key: 'response', label: 'Response and commitments', children: <ResponsePanel inspection={i} busy={action.isPending} run={run} /> },
           { key: 'readiness', label: 'Readiness', children: <ReadinessPanel inspection={i} busy={action.isPending} run={run} /> },
+          { key: 'connected', label: 'Connected records', children: <ConnectedRecords type="Inspection" id={i.id} /> },
           { key: 'attachments', label: 'Attachments', children: <AttachmentsPanel base={base} canEdit={i.editable.files} /> },
           { key: 'signatures', label: 'Signatures', children: <SignaturesPanel base={base} /> },
           { key: 'history', label: 'History', children: <HistoryPanel base={base} /> },

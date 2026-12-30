@@ -51,7 +51,7 @@ export default function ReportsPage() {
           </F>
           <Button type="primary" icon={<Play size={14} />} disabled={!ready} loading={isFetching} onClick={run}>Run review</Button>
           {report && (
-            <Button icon={<Printer size={14} />} loading={printing} onClick={() => print(<PqrDocument report={report} org={org} printedBy={userName} />, { docNo: `${report.product.code} product quality review`, footerRef })}>
+            <Button icon={<Printer size={14} />} loading={printing} onClick={() => print(<PqrDocument report={report} org={org} printedBy={userName} />, { docNo: `${report.product.code} product quality review`, footerRef, record: { type: 'Product', id: report.product.id } })}>
               Print / Save as PDF
             </Button>
           )}

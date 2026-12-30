@@ -144,9 +144,9 @@ export const NAV_ACCESS: NavModuleAccess[] = [
     description:
       'Set-up-once master data: industry packs, policy and signature rules, instrument ' +
       'categories with their tolerance templates, and calibration providers. This is ' +
-      'where the pharma / automotive / FMCG difference is configured.',
+      'where the GxP compliance pack is configured.',
     tabs: [
-      { key: 'cal.packs',      label: 'Industry Packs',       permission: 'calibration_config.read',   entity: 'calibration_config' },
+      { key: 'cal.packs',      label: 'Compliance Pack',      permission: 'calibration_config.read',   entity: 'calibration_config' },
       { key: 'cal.policy',     label: 'Policy & Rules',       permission: 'calibration_config.read',   entity: 'calibration_config' },
       { key: 'cal.categories', label: 'Instrument Categories', permission: 'calibration_config.read',   entity: 'calibration_config' },
       { key: 'cal.standards',  label: 'Reference Standards',   permission: 'calibration_standard.read',  entity: 'calibration_standard' },

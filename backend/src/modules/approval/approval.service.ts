@@ -5,18 +5,14 @@
  *   listPoliciesForWorkflow / getPolicy / createPolicy / updatePolicy / softDeletePolicy
  *   listApprovalsForTicket / getInstance
  *
- * NOTE: the `/decide` endpoint is intentionally NOT here — it requires the
- * engine intercept (`engine/approval.layer.ts`) which lands in P3.5. This
- * module ships the admin + read surface only; decisions go through the engine.
+ * Decisions are the engine's (`performAction`); this module is the admin and
+ * read surface, and hands `/decide` over to it.
  */
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, Conflict, NotFound } from '../../lib/httpError';
-import * as approvalLayer from '../workflow/engine/approval.layer';
-import { terminateTicketAsRejected } from '../workflow/engine/orchestrator';
+import { performAction } from '../workflow/engine/orchestrator';
 import type { ActorContext } from '../workflow/engine/types';
-import { esignOnApproval, signatureMeaning } from '../workflow/engine/esign.policy';
-import { commitSignature, verifySigner } from '../../lib/lims-kit';
 import type {
   CreateApprovalPolicyInput,
   DecideApprovalInput,
@@ -349,63 +345,29 @@ export const getInstance = async (instanceId: string) => {
 };
 
 /**
- * `POST /api/approvals/:instanceId/decide` — record a decision against an
- * existing PENDING instance via the engine's approval layer. On REJECTED the
- * ticket is terminated (stages cleared, flow marked rejected) — reject means
- * stop. On APPROVED-and-satisfied it flips the instance to SATISFIED.
+ * `POST /api/approvals/:instanceId/decide` — decide on one open approval.
  *
- * The engine's `decide()` does NOT advance the ticket on approval — to move the
- * ticket forward after the policy is satisfied, the user re-invokes the action
- * via `POST /api/tickets/:id/actions/:actionId/perform`, which now sees a
- * SATISFIED instance and falls through to the transition path.
+ * The same thing as performing the approval's action on the ticket, reached
+ * from the approval: it goes through the engine's `performAction`, so the last
+ * approval moves the ticket in the same transaction, a rejection stops it, and
+ * the signature, forms and second-person rules are the same ones.
  */
 export const decideInstance = async (
   instanceId: string,
   input: DecideApprovalInput,
   actor: ActorContext,
 ) => {
-  // An approval decision is an electronic signature (ESIGN_ON_APPROVAL):
-  // password and reason are checked before anything is recorded.
-  const target = esignOnApproval()
-    ? await prisma.approvalInstance.findUnique({
-        where: { id: instanceId },
-        select: { ticketId: true, policy: { select: { stage: { select: { name: true } }, action: { select: { workflowAction: { select: { name: true } } } } } } },
-      })
-    : null;
-  const signMeaning = target ? signatureMeaning(target.policy.action.workflowAction.name, target.policy.stage.name, input.decision) : '';
-  const signReason = (input.comment ?? '').trim();
-  const signer = target
-    ? await verifySigner({ credential: input.credential, reason: signReason, entityType: 'Ticket', entityId: target.ticketId, meaning: signMeaning }, actor.id)
-    : null;
-
-  await prisma.$transaction(async (tx) => {
-    const result = await approvalLayer.decide(tx, {
-      instanceId,
-      decision: input.decision,
-      comment: input.comment ?? null,
-      actor,
-    });
-    // Decision and signature are saved together.
-    if (signer && target) {
-      await commitSignature({ entityType: 'Ticket', entityId: target.ticketId, meaning: signMeaning, reason: signReason }, signer, { tx });
-    }
-    // A rejection is terminal — stop the ticket the instance belongs to.
-    if (result.status === 'rejected') {
-      const inst = await tx.approvalInstance.findUnique({
-        where: { id: instanceId },
-        select: { ticketId: true },
-      });
-      if (inst) {
-        await terminateTicketAsRejected(tx, {
-          ticketId: inst.ticketId,
-          actor,
-          remarks: input.comment ?? null,
-          reason: 'APPROVAL_REJECTED',
-        });
-      }
-    }
+  const instance = await prisma.approvalInstance.findUnique({
+    where: { id: instanceId },
+    select: { ticketId: true, status: true, policy: { select: { actionId: true } } },
   });
-  // Reload via the public read path so the caller sees the post-decision shape
-  // (status + records list). Same select shape as getInstance.
-  return getInstance(instanceId);
+  if (!instance) throw NotFound(`Approval instance ${instanceId} not found`);
+  if (instance.status !== 'PENDING') throw BadRequest(`Approval instance is already ${instance.status}`);
+
+  const transition = await performAction(instance.ticketId, instance.policy.actionId, actor, {
+    approvalDecision: input.decision,
+    approvalComment: input.comment,
+    credential: input.credential,
+  });
+  return { ...(await getInstance(instanceId)), transition };
 };

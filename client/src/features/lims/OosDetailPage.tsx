@@ -1,3 +1,5 @@
+import { formatDateTime } from '@/lib/utils';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { App, Button, DatePicker, Input, Modal, Radio, Select, Spin, Switch } from 'antd';
@@ -146,8 +148,13 @@ export default function OosDetailPage() {
           {inv.title}
         </h2>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
-          <Field label="Sample" value={inv.sample_id ?? '—'} />
-          <Field label="Opened" value={new Date(inv.opened_at).toLocaleString()} />
+          <div>
+            <div className="text-[11px] text-gray-500 uppercase tracking-wide">Sample</div>
+            {inv.sample_id
+              ? <Link to={`/lims/samples/${inv.sample_id}`} className="mt-0.5 inline-block text-sm text-blue-600 hover:text-blue-800">{inv.sample_number ?? 'Open sample'}</Link>
+              : <div className="text-sm text-gray-400 mt-0.5">—</div>}
+          </div>
+          <Field label="Opened" value={formatDateTime(inv.opened_at)} />
           <Field
             label="Classification"
             value={
@@ -158,7 +165,7 @@ export default function OosDetailPage() {
           />
           <Field label="Retest required" value={inv.retest_required ? 'Yes' : 'No'} />
           <Field label="Resample required" value={inv.resample_required ? 'Yes' : 'No'} />
-          <Field label="Closed" value={inv.closed_at ? new Date(inv.closed_at).toLocaleString() : '—'} />
+          <Field label="Closed" value={inv.closed_at ? formatDateTime(inv.closed_at) : '—'} />
           <div>
             <div className="text-[11px] text-gray-500 uppercase tracking-wide">CAPA Workflow Ticket</div>
             {inv.capa_ticket ? (
@@ -187,6 +194,8 @@ export default function OosDetailPage() {
           </div>
         )}
       </div>
+
+      <ConnectedRecords type="OosInvestigation" id={inv.id} className="mb-4" />
 
       <Phase1Card inv={inv} editable={canUpdate && !closed} />
 

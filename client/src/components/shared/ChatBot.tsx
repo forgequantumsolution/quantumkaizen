@@ -10,108 +10,108 @@ interface Message {
 
 const RULES: { patterns: RegExp[]; response: string }[] = [
   {
-    patterns: [/\b(hello|hi|hey|good morning|good afternoon|good evening)\b/i],
-    response: "Hello! I'm QMS Assistant, your guide to Quantum Kairoz. Ask me about modules like Non-Conformances, CAPA, FMEA, Audits, Complaints, Document Management, Inspection, Calibration, and GMP standards. What would you like to know?",
+    patterns: [/\b(hello|hi|hey|namaste|good morning|good afternoon|good evening)\b/i],
+    response: "Hello! I'm the QMS Assistant, your guide to Quantum Kairoz. Ask me about deviations, CAPA, OOS, documents, audits, market complaints, recalls, calibration, training, or GMP requirements such as Schedule M.",
   },
   {
     patterns: [/what.*platform|about.*quantum kairoz|overview.*system|what.*modules/i],
-    response: "**Quantum Kairoz** is a pharma QMS platform covering:\n• **QMS**: Non-Conformances, CAPA, FMEA, Risk, Change Control, Complaints, Suppliers, Audits\n• **DMS**: Document lifecycle (SOPs, BMRs, specs, protocols)\n• **Inspection**: Incoming, in-process & final inspection records\n• **Calibration**: Equipment calibration scheduling & certificates\n• **LMS**: Training & GMP compliance tracking\n• **Analytics**: Real-time KPI dashboard",
+    response: "**Quantum Kairoz** is a quality and laboratory platform for pharmaceutical companies:\n• **Quality events**: deviations, CAPA, change control\n• **DMS**: SOPs, specifications, protocols\n• **LIMS**: samples, testing, OOS, stability, CoA\n• **Audits, inspections and risk**\n• **Market complaints and product recall**\n• **Supplier qualification, calibration and training**\nWhat you see depends on your licence and access rights.",
   },
   {
-    patterns: [/\bnc\b|non.?conform/i],
-    response: "**Non-Conformance (NC) Module**\nTrack product and process deviations:\n• Classify by severity: Critical / Major / Minor\n• Link to CAPA for root cause analysis\n• Dashboard shows NC trend and severity breakdown\n• Products: Paracetamol 500mg, Metformin 500mg, Amoxicillin 250mg, Ondansetron 4mg, Ceftriaxone 1g, Omeprazole 20mg\n• Navigate: QMS → Non-Conformances",
+    patterns: [/schedule m|indian gmp|\bcdsco\b|drugs and cosmetics/i],
+    response: "**Revised Schedule M (Indian GMP)**\nNotified as G.S.R. 922(E) on 28 December 2023 under the Drugs Rules. It strengthens requirements for:\n• Pharmaceutical quality system and quality risk management\n• Product quality review\n• Qualification and validation\n• Change control, complaints, recall and self-inspection\n• Computerised systems and documentation\nCheck the CDSCO website for current compliance dates.",
+  },
+  {
+    patterns: [/\brecall\b|mock recall/i],
+    response: "**Product Recall**\n• Class I, II and III recalls, and mock recalls\n• Batches, distribution list and quantity reconciliation\n• Authority notifications with deadlines\n• CDSCO's recall guideline sets maximum times by class; confirm them in the current version\n• Open: Product Recall",
+  },
+  {
+    patterns: [/complaint/i],
+    response: "**Market Complaints**\n• Log by product, batch, market and reporter\n• Classify as critical, major or minor\n• Check the batch record and retained sample\n• Link to a deviation, CAPA or recall\n• Open: Market Complaints",
+  },
+  {
+    patterns: [/\boos\b|\boot\b|out.of.spec|out.of.trend/i],
+    response: "**Out-of-Specification (OOS)**\n• Phase I: laboratory investigation (analyst, instrument, standard, sample preparation)\n• Phase II: full investigation, including manufacturing review\n• Results are not discarded without a documented, assignable cause\n• A confirmed OOS can lead to a deviation or CAPA\n• Open: LIMS → OOS Investigations",
   },
   {
     patterns: [/\bcapa\b|corrective.*preventive|corrective action/i],
-    response: "**CAPA Module**\nCorrective and Preventive Action management:\n• 7-stage workflow: Initiated → Containment → Root Cause → Action Defn → Implementation → Effectiveness → Closed\n• 5-Why and Fishbone analysis built-in\n• CAPA closure rate KPI tracked on dashboard\n• Navigate: QMS → CAPA",
+    response: "**CAPA**\n• Raise from a deviation, audit finding, OOS, complaint or risk\n• 5-Why and fishbone investigation\n• Action plan with owners and due dates\n• Effectiveness check before closure\n• Open CAPA from the left menu",
   },
   {
-    patterns: [/\bfmea\b|failure mode|risk analysis.*product/i],
-    response: "**FMEA Module**\nFailure Mode & Effects Analysis (ICH Q9):\n• PFMEA (Process) and DFMEA (Design) types\n• RPN = Severity × Occurrence × Detection\n• Products: Paracetamol Compression, Ondansetron Aseptic Fill, Amoxicillin Encapsulation, Purified Water System, Metformin Wet Granulation\n• Navigate: QMS → FMEA",
-  },
-  {
-    patterns: [/\brisk\b(?!.*analysis.*product)|risk management|risk register/i],
-    response: "**Risk Register**\nQuality risk management per ICH Q9:\n• 5 categories: Quality, Operational, Safety, Environmental, Financial\n• Likelihood × Impact scoring matrix\n• Risk scatter plot visualization on dashboard\n• 14 pharma risks tracked\n• Navigate: QMS → Risk Register",
-  },
-  {
-    patterns: [/complaint|customer complaint/i],
-    response: "**Complaints Module**\nCustomer complaint management:\n• Log by product, batch number, and customer\n• Auto-link to CAPA for Grade 1 complaints\n• Received vs. Resolved trend on dashboard\n• Navigate: QMS → Complaints",
+    patterns: [/deviation|\bnc\b|non.?conform/i],
+    response: "**Deviations and Non-Conformances**\n• Classify as critical, major or minor\n• Record immediate action and affected batches\n• Check for similar past deviations\n• Link to CAPA\nAudit non-conformances are tracked in the Audit module.",
   },
   {
     patterns: [/change control|change request|\bccr\b|\bmoc\b/i],
-    response: "**Change Control Module**\nManaged change per ICH Q10 §3.3:\n• Types: Equipment, Process, Method, Supplier, Software, Facility\n• 4-stage approval: Initiated → Under Review → Approved/Rejected → Implemented\n• Risk assessment and impact analysis required\n• Navigate: QMS → Change Control",
+    response: "**Change Control**\n• Assess impact on documents, training, validation, regulatory filings and suppliers\n• Action plan with owners and due dates\n• Approval, implementation and post-implementation review\n• Follows the change management principles of ICH Q10\n• Open Change Control from the left menu",
   },
   {
-    patterns: [/supplier|vendor|qualification|approved.*supplier/i],
-    response: "**Supplier Management**\nQualified supplier register:\n• Suppliers tracked: Divi's Laboratories (API), Hikal Ltd (API), Colorcon (HPMC), Uflex (foils), Schott AG (vials), BASF (excipients), Piramal Critical Care, Vimta Labs\n• Performance radar: Quality, Delivery, Cost, Responsiveness, Innovation, Compliance\n• Statuses: APPROVED / CONDITIONAL / PENDING / DISQUALIFIED\n• Navigate: QMS → Suppliers",
+    patterns: [/\bfmea\b|failure mode|\brisk\b|ich q9/i],
+    response: "**Quality Risk Management (ICH Q9)**\n• Risk registers and assessments\n• Risk matrix and FMEA scoring\n• Controls, residual risk and periodic review\n• Links to CAPA, change control, documents and training\n• Open Risk from the left menu",
   },
   {
-    patterns: [/\baudit\b|gmp audit|regulatory audit|inspection.*authority/i],
-    response: "**Audit Management**\nInternal, external, and regulatory audits:\n• Types: Internal GMP, Regulatory, Supplier, Certification, Data Integrity\n• Authorities: CDSCO, EU GMP (EDQM), WHO Prequalification, ISO 9001\n• Findings tracked by: Major / Minor / OFI\n• Navigate: QMS → Audits",
+    patterns: [/supplier|vendor/i],
+    response: "**Supplier Qualification**\n• API, excipient, packaging and service suppliers\n• Approved supplier list by material and site\n• Certificates, quality agreements and expiry dates\n• Corrective action requests and scorecards\n• Open: Supplier Qualification",
+  },
+  {
+    patterns: [/stability|retained sample/i],
+    response: "**Stability**\n• Studies with long-term and accelerated conditions\n• Pull schedule and results by time point\n• Excursion records\n• Long-term storage for India is commonly 30 °C / 75 % RH (Zone IVb)\n• Open: LIMS → Stability",
+  },
+  {
+    patterns: [/\blims\b|sample|\bcoa\b|certificate of analysis|laborator/i],
+    response: "**LIMS**\n• Sample registration, worklists and result entry\n• Specifications and test methods (IP, BP, USP, in-house)\n• Reagents, reference standards, working standards and columns\n• OOS, stability, environmental and water monitoring\n• Certificates of Analysis",
+  },
+  {
+    patterns: [/batch|lot number|\brelease\b/i],
+    response: "**Batches and Release**\n• Batches are registered in LIMS with samples and results\n• Batch release is recorded with an electronic signature\n• Deviations, complaints and recalls refer to the batch number\n• Open: LIMS → Batches",
+  },
+  {
+    patterns: [/calibrat|instrument/i],
+    response: "**Calibration**\n• Instrument register, plans and due dates\n• As-found and as-left results against tolerance\n• Out-of-tolerance impact assessment\n• Daily and in-use checks\n• Open: Calibration",
+  },
+  {
+    patterns: [/training|\blms\b|learning|qualification/i],
+    response: "**Training and Qualification**\n• Courses, SOP read-and-understand, and exams\n• On-the-job training sign-off\n• Training matrix, certificates and expiry\n• Open: Training & Qualification",
+  },
+  {
+    patterns: [/regulatory inspection|inspection|us ?fda|who.?gmp|mhra/i],
+    response: "**Inspection Management**\n• CDSCO, State FDA, WHO, US FDA, EU, MHRA and customer inspections\n• Request log during the inspection\n• Observations, responses and commitments with due dates\n• Open: Inspection Management",
+  },
+  {
+    patterns: [/\baudit\b(?!.*trail)|self.?inspection/i],
+    response: "**Audit Management**\n• Self-inspections, supplier audits and process audits\n• Pharma checklists such as GMP, data integrity, GLP, GDP and cleaning validation\n• Findings linked to non-conformances and CAPA\n• Open: Audit",
+  },
+  {
+    patterns: [/alcoa|data integrity|audit trail|part 11|e.?signature/i],
+    response: "**Data Integrity (ALCOA+)**\nRecords should be attributable, legible, contemporaneous, original and accurate, and also complete, consistent, enduring and available.\n• Changes are kept in the audit trail with user, date and time\n• Key approvals use an electronic signature\n• Open: Audit Trail",
   },
   {
     patterns: [/document|dms|\bsop\b|\bbmr\b|protocol|specification/i],
-    response: "**Document Management System (DMS)**\nControlled document lifecycle:\n• Statuses: Draft → Under Review → Pending Approval → Approved → Published → Obsolete\n• Types: SOPs, BMRs, Specifications, Validation Protocols, Master Batch Records\n• 21 CFR Part 11 compliant e-signatures and audit trail\n• Navigate: DMS",
-  },
-  {
-    patterns: [/inspection|incoming inspection|in.?process|final inspection/i],
-    response: "**Inspection Management**\nProduct inspection records:\n• Types: Incoming (API/excipients), In-Process (compression, granulation), Final (batch release), Receiving (WFI, packaging)\n• Results: Pass / Fail / Conditional Pass / Pending\n• First-pass inspection rate tracked as KPI (target: 95%)\n• Navigate: Inspection",
-  },
-  {
-    patterns: [/calibrat|equipment.*schedule|instrument.*calibrat/i],
-    response: "**Calibration Management**\nEquipment calibration tracking:\n• Equipment: HPLC (Agilent 1260), Dissolution (Electrolab EDT-08), Analytical Balance (Mettler Toledo XPE205), Autoclave (Getinge HS6610), Particle Counter (Lighthouse SOLAIR 3100), Temperature Loggers\n• Statuses: Current / Due Soon / Overdue / Out of Service\n• Navigate: Calibration",
-  },
-  {
-    patterns: [/training|\blms\b|learning|compliance.*training|gmp.*training/i],
-    response: "**Learning Management System (LMS)**\nEmployee training & GMP compliance:\n• Course types: GMP, SOP, safety, technical, regulatory\n• Departmental compliance tracked (target: 90%)\n• QA leads at 98% compliance; Warehouse at 85%\n• Navigate: LMS → Training",
-  },
-  {
-    patterns: [/dashboard|kpi|key.*indicator|overview.*data|summary.*stats/i],
-    response: "**Dashboard KPIs** (pharma, 90-day view):\n• Open NCs: 33 | Open CAPAs: 18\n• Pending Approvals: 12 | Expiring Docs: 8\n• Training Compliance: 93%\n• Supplier Score: 86% | Audit Compliance: 91%\n• CAPA Closure Rate: 87% | First-Pass: 94.2%\nUse the 7D/30D/90D/1Y selector to adjust the date range.",
-  },
-  {
-    patterns: [/\boos\b|out.of.spec|out.of.specification/i],
-    response: "**OOS (Out-of-Specification) Handling**\nPer 21 CFR 211.192 and USP <1058>:\n• Phase I: Laboratory investigation (analyst error, instrument)\n• Phase II: Full production investigation\n• Log as NC with severity based on risk\n• Critical OOS → immediate CAPA initiation\n• OOS rate tracked as KPI on dashboard (current: 2.3%)",
-  },
-  {
-    patterns: [/alcoa|data integrity|audit trail/i],
-    response: "**ALCOA+ & Data Integrity**\nPlatform designed for ALCOA+ compliance:\n• **A**ttributable — all actions linked to user accounts\n• **L**egible — structured, human-readable records\n• **C**ontemporaneous — auto-timestamped at creation\n• **O**riginal — immutable audit trail\n• **A**ccurate — validated data entry\n• **+**: Complete, Consistent, Enduring, Available\nAudit log available at: QMS → Audit Log",
-  },
-  {
-    patterns: [/schedule m|indian gmp|\bcdsco\b/i],
-    response: "**Schedule M (Revised) — Indian GMP**\nEffective January 2024. Key requirements:\n• Premises and plant design with classified areas\n• Equipment qualification (DQ/IQ/OQ/PQ)\n• Documentation and batch record controls\n• Personnel training and hygiene\n• Product recall and self-inspection\nPlatform audit module includes CDSCO GMP Inspection checklist.",
+    response: "**Document Management (DMS)**\n• SOPs, specifications, protocols and forms\n• Review, approval, effective date and periodic review\n• Controlled copies and print control\n• Read-and-understand acknowledgement\n• Open: DMS",
   },
   {
     patterns: [/ich q10|pharmaceutical quality system|\bpqs\b/i],
-    response: "**ICH Q10 — Pharmaceutical Quality System**\nPlatform implements all ICH Q10 elements:\n• §3.1 Process performance & product quality monitoring\n• §3.2 CAPA system → CAPA module\n• §3.3 Change management → Change Control module\n• §3.4 Management review → Dashboard KPIs\n• §3.5 Knowledge management → DMS",
+    response: "**ICH Q10: Pharmaceutical Quality System**\nIts four elements are:\n• Process performance and product quality monitoring\n• CAPA\n• Change management\n• Management review\nKnowledge management and quality risk management are the enablers.",
   },
   {
-    patterns: [/ich q8|quality by design|\bqbd\b|design space/i],
-    response: "**ICH Q8 — Quality by Design**\nSupported through FMEA module:\n• Critical Quality Attributes (CQA) identification\n• Critical Process Parameters (CPP) in control plans\n• Design space documentation\n• Link FMEA records to process specifications in DMS",
+    patterns: [/eu gmp|annex 1\b|annex 11/i],
+    response: "**EU GMP**\n• Annex 1: manufacture of sterile medicinal products\n• Annex 11: computerised systems\n• Annex 15: qualification and validation\nThe Audit module includes a sterile manufacturing checklist based on Annex 1.",
   },
   {
-    patterns: [/ich q9|quality risk/i],
-    response: "**ICH Q9 — Quality Risk Management**\nSupported through Risk and FMEA modules:\n• Risk assessment tools: FMEA, HACCP, Risk ranking & filtering\n• Risk control and residual risk evaluation\n• Risk communication via risk register\n• RPN threshold alerts for high-risk items",
-  },
-  {
-    patterns: [/batch|lot number|\brelease\b|batch record/i],
-    response: "**Batch Management**\nBatch-linked quality records across modules:\n• NCs linked to specific batch numbers\n• Inspection records per batch/lot\n• BMR (Batch Manufacturing Records) controlled in DMS\n• Batch release on-time rate: 91% (current KPI)\n• Batch disposition recorded in inspection final results",
-  },
-  {
-    patterns: [/eu gmp|annex 1|edqm|mhra/i],
-    response: "**EU GMP Compliance**\nEU GMP Annex 1 (Manufacture of Sterile Medicinal Products):\n• Grade B aseptic fill facility for Ondansetron injection\n• Environmental monitoring and microbial limits\n• Media fill validation\nAudit module includes EU GMP Annex 1 checklist (EDQM inspection record present).",
+    patterns: [/dashboard|kpi|key.*indicator/i],
+    response: "**Dashboards**\nLive figures are shown on the main dashboard, and each module has its own dashboard. Click a figure to open the records behind it.",
   },
   {
     patterns: [/navigate|where.*find|how.*go|go to|which.*menu/i],
-    response: "**Platform Navigation** (left sidebar):\n• **QMS** → NC, CAPA, FMEA, Risk, Change Control, Complaints, Suppliers, Audits\n• **DMS** → Documents, Folders\n• **Inspection** → Inspection Records\n• **Calibration** → Equipment Records\n• **LMS** → Training, Courses\n• **Analytics** → Dashboard, Scorecards\nUse keyboard shortcut ⌘K / Ctrl+K to open the command palette.",
+    response: "**Finding your way**\nUse the left menu to open a module. **My work** lists what is waiting for you. Setup screens are under Configuration.",
   },
   {
     patterns: [/help|support|contact|report.*issue/i],
-    response: "**Getting Help**\n• Ask me for module guidance or GMP questions\n• Contact your QA Administrator for user access issues\n• Report bugs to: info@forgequantumsolution.com\n• Platform: **Quantum Kairoz** by Forge Quantum Solutions",
+    response: "**Getting help**\n• Ask me about a module or a GMP topic\n• For access problems, contact your QA or system administrator\n• To report a fault: info@forgequantumsolution.com",
   },
 ];
 
-const DEFAULT = "I'm not sure about that. You can ask me about:\n• QMS modules (NC, CAPA, FMEA, Risk, Audits, Complaints)\n• DMS, Inspection, Calibration, LMS\n• GMP standards (Schedule M, ICH Q8/Q9/Q10, ALCOA+, EU GMP)\n• Dashboard KPIs and navigation";
+const DEFAULT = "I don't have an answer for that. You can ask me about:\n• Deviations, CAPA, change control and risk\n• LIMS, OOS, stability and CoA\n• DMS, training, calibration and suppliers\n• Market complaints, recall, audits and inspections\n• Schedule M, ICH Q9 / Q10, ALCOA+ and EU GMP";
 
 function getResponse(query: string): string {
   for (const rule of RULES) {
@@ -134,10 +134,10 @@ function BotText({ text }: { text: string }) {
 const INIT: Message = {
   id: 'init',
   role: 'bot',
-  text: "Hi! I'm QMS Assistant. Ask me anything about Quantum Kairoz — modules, GMP standards, navigation, or platform data.",
+  text: "Hi! I'm the QMS Assistant. Ask me about Quantum Kairoz modules, GMP requirements, or where to find something.",
 };
 
-const SUGGESTIONS = ['What modules are available?', 'Explain CAPA workflow', 'ALCOA+ data integrity', 'OOS handling'];
+const SUGGESTIONS = ['What modules are available?', 'Revised Schedule M', 'OOS handling', 'ALCOA+ data integrity'];
 
 export default function ChatBot() {
   const [open, setOpen] = useState(false);

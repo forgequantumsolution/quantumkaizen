@@ -21,6 +21,7 @@
  * The scales come from the framework the assessment was scored against: the
  * immutable `framework_snapshot` once approved, the live framework before that.
  */
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -83,7 +84,7 @@ import { AssessmentStatusBadge, RiskLevelBadge } from './riskStatusBadge';
 
 const fmtDate = (iso: string | null | undefined) =>
   iso
-    ? new Date(iso).toLocaleDateString(undefined, {
+    ? new Date(iso).toLocaleDateString('en-GB', {
         day: '2-digit',
         month: 'short',
         year: 'numeric',
@@ -1006,6 +1007,7 @@ export default function RiskAssessmentDetailPage() {
           placeholder="e.g. New failure mode identified during change control CC-2041"
         />
       </Drawer>
+      <ConnectedRecords type="RiskAssessment" id={assessment.id} />
     </div>
   );
 }

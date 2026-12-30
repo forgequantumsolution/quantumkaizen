@@ -2,11 +2,14 @@ import type { Request, Response } from 'express';
 import * as service from './ticket.service';
 import {
   getEffectivePermissionKeys,
+  hasTicketAction,
   ticketReadScope,
   resolveSiteScope,
   canUseSite,
 } from '../../middleware/permissions';
+import { myWork as loadMyWork } from './ticket-work.service';
 import { Forbidden, NotFound } from '../../lib/httpError';
+import { downloadRecordFile, listRecordFiles, uploadRecordFile, withdrawRecordFile, downloadType } from '../../lib/record-files';
 import type {
   AddCommentInput,
   AssignTicketInput,
@@ -15,6 +18,7 @@ import type {
   ListCommentsQuery,
   ListTicketsQuery,
   RaiseTicketInput,
+  SendBackBody,
   SpawnChildInput,
   TransitionBody,
   UpdateTicketInput,
@@ -90,6 +94,16 @@ export const transition = async (req: Request, res: Response) => {
   res.json(
     await service.transition(req.params.id as string, req.body as TransitionBody, userId(req))
   );
+};
+
+export const sendBack = async (req: Request, res: Response) => {
+  res.json(await service.sendBack(req.params.id as string, req.body as SendBackBody, userId(req)));
+};
+
+/** GET /api/my-work */
+export const myWork = async (req: Request, res: Response) => {
+  const siteId = (req.query as { siteId?: string }).siteId;
+  res.json(await loadMyWork(userId(req), await resolveSiteScope(userId(req)), siteId));
 };
 
 export const hold = async (req: Request, res: Response) => {
@@ -183,4 +197,41 @@ export const listChildren = async (req: Request, res: Response) => {
 // runtime "Raise child ticket" options.
 export const listStageChildTriggers = async (req: Request, res: Response) => {
   res.json(await service.listStageChildTriggers(req.params.id as string));
+};
+
+// ─── Files ──────────────────────────────────────────────────────────────────
+
+const FILE_ENTITY = 'Ticket';
+
+export const listFiles = async (req: Request, res: Response) => {
+  res.json(await listRecordFiles(FILE_ENTITY, req.params.id as string));
+};
+
+export const uploadFile = async (req: Request, res: Response) => {
+  const id = req.params.id as string;
+  const { createdById, typeId } = await service.assertFilesOpen(id);
+  const me = userId(req);
+  if (createdById !== me && !hasTicketAction(new Set(await getEffectivePermissionKeys(me)), typeId, 'update')) {
+    throw Forbidden('Only the person who raised this ticket, or someone who may edit it, can attach files');
+  }
+  res.status(201).json(await uploadRecordFile(FILE_ENTITY, id, req.body, me));
+};
+
+export const downloadFile = async (req: Request, res: Response) => {
+  const f = await downloadRecordFile(FILE_ENTITY, req.params.id as string, req.params.fileId as string);
+  res.setHeader('Content-Type', downloadType(f.mimeType));
+  res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(f.fileName)}"`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Content-SHA256', f.sha256);
+  res.send(Buffer.from(f.content));
+};
+
+export const withdrawFile = async (req: Request, res: Response) => {
+  const id = req.params.id as string;
+  await service.assertFilesOpen(id);
+  res.json(await withdrawRecordFile(FILE_ENTITY, id, req.params.fileId as string, req.body.reason, userId(req)));
+};
+
+export const steps = async (req: Request, res: Response) => {
+  res.json(await service.listSteps(req.params.id as string));
 };

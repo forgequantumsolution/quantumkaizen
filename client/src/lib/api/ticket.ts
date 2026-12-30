@@ -134,6 +134,39 @@ export interface AllowedAction {
   canPerformReason?: string;
   /** An approval-type action: the server needs the password and a reason of 10+ characters. */
   requiresSignature?: boolean;
+  /** This action collects approvals before the ticket moves. */
+  requiresApproval?: boolean;
+  /** …and the signed-in person's approval would count now. */
+  isApprover?: boolean;
+  alreadyDecided?: boolean;
+  /** Set when this person may decide but not move records: use POST /approvals/:id/decide. */
+  decideInstanceId?: string | null;
+  /** What must be done first (forms, child tickets), in words. */
+  blockedReason?: string | null;
+  nextStages?: { id: string; name: string }[];
+  endsTicket?: boolean;
+}
+
+export interface StageApprovalView {
+  instanceId: string | null;
+  actionId: string;
+  actionName: string;
+  mode: 'SINGLE' | 'ANY' | 'QUORUM' | 'ALL_REQUIRED' | 'SEQUENTIAL';
+  approvedCount: number;
+  requiredCount: number;
+  approvedBy: { name: string; at: string; comment: string | null }[];
+  waitingOn: { kind: 'user' | 'role'; id: string; name: string }[];
+  startedAt: string | null;
+  deadlineAt: string | null;
+}
+
+export interface UnmetForm {
+  bindingId: string;
+  formId: string;
+  title: string;
+  mode: string;
+  expectedCount?: number;
+  submittedCount?: number;
 }
 
 export interface StageActionsView {
@@ -142,6 +175,12 @@ export interface StageActionsView {
   stageCanonicalId: string;
   stageType: TicketCurrentStage['stageType'];
   actions: AllowedAction[];
+  approvals: StageApprovalView[];
+  unmetForms: UnmetForm[];
+  blockingChildren: { id: string; uniqueId: string; title: string; workflowName: string | null }[];
+  returnTargets: { id: string; name: string; lastPerson: string | null }[];
+  canSendBack: boolean;
+  sendBackNeedsSignature?: boolean;
 }
 
 export type TicketClassification =
@@ -171,6 +210,8 @@ export interface RaiseTicketInput {
   severityId?: string | null;
   dueDate?: string | null;
   classification?: TicketClassification | null;
+  /** Who will look after it. Left empty, the first step's default owner applies. */
+  assigneeId?: string | null;
 }
 
 export interface UpdateTicketInput {
@@ -196,19 +237,59 @@ export interface TransitionInput {
   remarks?: string;
   returnToStageId?: string;
   reassignToUserId?: string;
-  reassignToRoleId?: string;
+  /** On an action that collects approvals: approve (default) or reject. */
+  approvalDecision?: 'APPROVED' | 'REJECTED';
   /** Electronic signature for approval-type actions: password or signature PIN, and the reason. */
   credential?: string;
   reason?: string;
 }
 
 export interface TransitionResult {
-  status: 'transitioned' | 'completed' | 'held' | 'returned' | 'reassigned' | 'rejected';
+  status: 'transitioned' | 'completed' | 'held' | 'returned' | 'reassigned' | 'pending_approval' | 'rejected';
   ticketId: string;
   flowId: string;
   enteredStages: { id: string; name: string }[];
   exitedStages: { id: string; name: string }[];
   isCompleted: boolean;
+  /** With status 'pending_approval': whose approval is still needed. */
+  approval?: { remaining?: { waitingOn?: string[] } };
+}
+
+export interface SendBackInput {
+  returnToStageId: string;
+  reason: string;
+  credential?: string;
+  stageId?: string;
+}
+
+export interface WorkItem {
+  ticketId: string;
+  uniqueId: string;
+  title: string;
+  module: string | null;
+  workflowName: string | null;
+  stageName: string;
+  waitingSince: string;
+  dueAt: string | null;
+  priority: string | null;
+  raisedBy: string | null;
+  assignee: string | null;
+  isOnHold: boolean;
+  detail: string | null;
+}
+export type WorkList = 'approvals' | 'forms' | 'assigned' | 'raised';
+export interface MyWork {
+  counts: Record<WorkList | 'actionable', number>;
+  items: Record<WorkList, WorkItem[]>;
+}
+
+export interface TicketList {
+  items: TicketSummary[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Counts over everything the filters match, not just this page. */
+  summary?: { open: number; completed: number; rejected: number };
 }
 
 export interface ListTicketsQuery {
@@ -221,7 +302,8 @@ export interface ListTicketsQuery {
   siteId?: string;
   /** A user id, or the literal 'unassigned', to filter by responsible individual. */
   assigneeId?: string;
-  status?: 'open' | 'completed' | 'all';
+  priorityId?: string;
+  status?: 'open' | 'completed' | 'rejected' | 'all';
   mine?: 'true' | 'false';
   includeDeleted?: 'true' | 'false';
 }
@@ -287,6 +369,7 @@ export const ticketKeys = {
   comments: (id: string) => ['tickets', 'comments', id] as const,
   docs: (id: string) => ['tickets', 'docs', id] as const,
   childTriggers: (id: string) => ['tickets', 'child-triggers', id] as const,
+  myWork: (siteId: string | null) => ['tickets', 'my-work', siteId] as const,
 };
 
 // ─── Child-workflow triggers (runtime "Raise child ticket" options) ────────────
@@ -319,7 +402,7 @@ export const useTickets = (filters: ListTicketsQuery = {}) => {
   const activeSiteId = useSiteStore((s) => s.selectedSiteId);
   const merged: ListTicketsQuery =
     activeSiteId && !filters.siteId ? { ...filters, siteId: activeSiteId } : filters;
-  return useQuery<{ items: TicketSummary[]; total: number; page: number; pageSize: number }>({
+  return useQuery<TicketList>({
     queryKey: ticketKeys.list(merged),
     queryFn: () => api.get('/tickets', { params: merged }).then((r) => r.data),
   });
@@ -383,23 +466,62 @@ export const useAllowedActions = (id: string | undefined) =>
     enabled: !!id,
   });
 
-export const useTransition = (id: string) => {
+/** Everything that shows where a ticket stands: refetched after it moves. */
+const useRefreshTicket = (id: string) => {
   const qc = useQueryClient();
+  return () => {
+    qc.invalidateQueries({ queryKey: ticketKeys.all }); // detail, actions, history, lists and My work
+    qc.invalidateQueries({ queryKey: approvalKeys.ticketInstances(id) });
+    qc.invalidateQueries({ queryKey: slaKeys.ticketSla(id) });
+    qc.invalidateQueries({ queryKey: stageFormKeys.ticket(id) });
+  };
+};
+
+export const useTransition = (id: string) => {
+  const refresh = useRefreshTicket(id);
   return useMutation<TransitionResult, unknown, TransitionInput>({
     mutationFn: (body) => api.post(`/tickets/${id}/transition`, body).then((r) => r.data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ticketKeys.detail(id) });
-      qc.invalidateQueries({ queryKey: ticketKeys.allowedActions(id) });
-      qc.invalidateQueries({ queryKey: ticketKeys.track(id) });
-      qc.invalidateQueries({ queryKey: ticketKeys.timeline(id) });
-      qc.invalidateQueries({ queryKey: ticketKeys.all });
-      // Phase 3 — a transition can spawn approvals (intercept) and start/settle
-      // SLA timers (stage cross). Without these the awaiting card + SLA panel
-      // would lag by up to a full poll window.
-      qc.invalidateQueries({ queryKey: approvalKeys.ticketInstances(id) });
-      qc.invalidateQueries({ queryKey: slaKeys.ticketSla(id) });
-      qc.invalidateQueries({ queryKey: stageFormKeys.ticket(id) });
-    },
+    onSuccess: refresh,
+  });
+};
+
+/** Return the ticket to an earlier step to be corrected. It stays open. */
+export const useSendBack = (id: string) => {
+  const refresh = useRefreshTicket(id);
+  return useMutation<TransitionResult, unknown, SendBackInput>({
+    mutationFn: (body) => api.post(`/tickets/${id}/send-back`, body).then((r) => r.data),
+    onSuccess: refresh,
+  });
+};
+
+/** For approvers who may decide but not move records. */
+export const useDecide = (id: string) => {
+  const refresh = useRefreshTicket(id);
+  return useMutation<{ transition?: TransitionResult }, unknown, { instanceId: string; decision: 'APPROVED' | 'REJECTED'; comment: string; credential?: string }>({
+    mutationFn: ({ instanceId, ...body }) => api.post(`/approvals/${instanceId}/decide`, body).then((r) => r.data),
+    onSuccess: refresh,
+  });
+};
+
+export interface TicketStep { id: string; canonicalId: string; name: string; isInitial: boolean }
+
+/** The ticket's steps in order. Needs only the right to read the ticket. */
+export const useTicketSteps = (id: string) =>
+  useQuery<{ items: TicketStep[] }>({
+    queryKey: ['ticket-steps', id],
+    queryFn: () => api.get(`/tickets/${id}/steps`).then((r) => r.data),
+    staleTime: 5 * 60_000, // a ticket keeps the workflow version it was raised on
+  });
+
+/** What is waiting for the signed-in person, in the site chosen in the top bar. */
+export const useMyWork = () => {
+  const siteId = useSiteStore((s) => s.selectedSiteId);
+  return useQuery<MyWork>({
+    queryKey: ticketKeys.myWork(siteId),
+    queryFn: () => api.get('/my-work', { params: siteId ? { siteId } : {} }).then((r) => r.data),
+    staleTime: 30_000,
+    refetchInterval: 120_000,
+    refetchOnWindowFocus: true,
   });
 };
 
@@ -427,26 +549,18 @@ export const useSpawnChild = (id: string) => {
 };
 
 export const useHoldTicket = (id: string) => {
-  const qc = useQueryClient();
+  const refresh = useRefreshTicket(id);
   return useMutation<void, unknown, { reason: string }>({
     mutationFn: (body) => api.post(`/tickets/${id}/hold`, body).then(() => undefined),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ticketKeys.detail(id) });
-      qc.invalidateQueries({ queryKey: ticketKeys.all });
-      qc.invalidateQueries({ queryKey: slaKeys.ticketSla(id) });
-    },
+    onSuccess: refresh,
   });
 };
 
 export const useResumeTicket = (id: string) => {
-  const qc = useQueryClient();
+  const refresh = useRefreshTicket(id);
   return useMutation<void, unknown, void>({
     mutationFn: () => api.post(`/tickets/${id}/resume`).then(() => undefined),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ticketKeys.detail(id) });
-      qc.invalidateQueries({ queryKey: ticketKeys.all });
-      qc.invalidateQueries({ queryKey: slaKeys.ticketSla(id) });
-    },
+    onSuccess: refresh,
   });
 };
 

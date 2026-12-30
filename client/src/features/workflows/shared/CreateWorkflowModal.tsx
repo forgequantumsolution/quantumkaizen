@@ -3,9 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Plus } from 'lucide-react';
 import { Button, Input, Select, Modal } from '@/components/ui';
-import { useCreateWorkflow } from '@/lib/api/workflow';
-import { useCreateWorkflowType, useWorkflowTypes } from '@/lib/api/workflowLookups';
+import { api } from '@/lib/api';
+import { useCreateWorkflow, workflowErrorMessage } from '@/lib/api/workflow';
+import { useCreateWorkflowType, useStageStatuses, useWorkflowTypes } from '@/lib/api/workflowLookups';
+import { cn } from '@/lib/utils';
 import { useAuthStore, useHasPermission } from '@/stores/authStore';
+import { serializeFlow } from '../builder/builder.serializer';
+import { buildTemplate, TEMPLATES } from '../builder/lib/templates';
 
 interface Props {
   isOpen: boolean;
@@ -20,6 +24,10 @@ export default function CreateWorkflowModal({ isOpen, onClose }: Props) {
   const [newTypeOpen, setNewTypeOpen] = useState(false);
   const { data: types = [], isLoading: typesLoading } = useWorkflowTypes();
   const create = useCreateWorkflow();
+  const { data: statuses = [] } = useStageStatuses();
+  const [templateId, setTemplateId] = useState('blank');
+  const [filling, setFilling] = useState(false);
+  const busy = create.isPending || filling;
 
   // Only Super Admin (site.view_all) chooses the owning site; scoped users' new
   // workflows are forced to their own site server-side (workflow-site-ownership).
@@ -31,16 +39,18 @@ export default function CreateWorkflowModal({ isOpen, onClose }: Props) {
     setTypeId('');
     setSiteId('');
     setNewTypeOpen(false);
+    setTemplateId('blank');
   };
 
   const handleClose = () => {
-    if (create.isPending) return;
+    if (busy) return;
     reset();
     onClose();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (!name.trim()) return toast.error('Name is required');
     if (!typeId) return toast.error('Type is required');
     try {
@@ -51,15 +61,26 @@ export default function CreateWorkflowModal({ isOpen, onClose }: Props) {
         // Scoped creators omit it → server forces their own site.
         ...(canPickSite ? { siteId: siteId || null } : {}),
       });
-      toast.success('Workflow created');
+      const template = TEMPLATES.find((t) => t.id === templateId);
+      if (template?.stages.length) {
+        setFilling(true);
+        const g = buildTemplate(template, statuses);
+        try {
+          await api.post(`/workflows/${result.workflow.id}/draft`, {
+            flow_json: serializeFlow(g.nodes, g.edges),
+          });
+        } catch {
+          // The workflow itself exists, so carry on to an empty builder.
+          toast.error('The workflow was created, but the template could not be added. Start from an empty page.');
+        }
+      }
       reset();
       onClose();
       navigate(`/workflows/${result.workflow.id}/builder`);
     } catch (err) {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
-          ?.error?.message ?? 'Failed to create workflow';
-      toast.error(msg);
+      toast.error(workflowErrorMessage(err, 'Could not create the workflow'));
+    } finally {
+      setFilling(false);
     }
   };
 
@@ -68,28 +89,63 @@ export default function CreateWorkflowModal({ isOpen, onClose }: Props) {
       <Modal
         isOpen={isOpen}
         onClose={handleClose}
-        title="Create Workflow"
-        size="md"
+        title="Create workflow"
+        size="lg"
         footer={
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={handleClose} disabled={create.isPending}>
+            <Button variant="ghost" onClick={handleClose} disabled={busy}>
               Cancel
             </Button>
             <Button
               variant="primary"
               onClick={handleSubmit}
-              isLoading={create.isPending}
-              disabled={create.isPending || !name.trim() || !typeId}
+              isLoading={busy}
+              disabled={busy || !name.trim() || !typeId}
             >
-              Create &amp; open builder
+              Create and open
             </Button>
           </div>
         }
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          <fieldset>
+            <legend className="text-sm font-medium text-gray-700 mb-1">Start from</legend>
+            <div className="grid sm:grid-cols-2 gap-2">
+              {TEMPLATES.map((t) => (
+                <label
+                  key={t.id}
+                  className={cn(
+                    'flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-gold-500',
+                    templateId === t.id ? 'border-gold-500 bg-gold-50' : 'border-gray-200 hover:border-gray-400',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="template"
+                    className="mt-1"
+                    checked={templateId === t.id}
+                    onChange={() => setTemplateId(t.id)}
+                  />
+                  <span>
+                    <span className="block text-sm font-medium text-gray-900">{t.name}</span>
+                    <span className="block text-xs text-gray-600">
+                      {t.summary}
+                      {t.stages.length > 0 && ` ${t.stages.length} stages.`}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {templateId !== 'blank' && (
+              <p className="text-xs text-gray-600 mt-1.5">
+                You choose the approvers yourself before publishing.
+              </p>
+            )}
+          </fieldset>
           <div>
             <label className="text-sm font-medium text-gray-700 mb-1 block">Name</label>
             <Input
+              aria-label="Name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. CAPA Approval"
@@ -112,6 +168,7 @@ export default function CreateWorkflowModal({ isOpen, onClose }: Props) {
               </button>
             </div>
             <Select
+              aria-label="Type"
               value={typeId}
               onChange={(e) => setTypeId(e.target.value)}
               disabled={typesLoading}
@@ -119,7 +176,7 @@ export default function CreateWorkflowModal({ isOpen, onClose }: Props) {
               options={types.map((t) => ({ value: t.id, label: t.name }))}
             />
             <p className="text-xs text-gray-500 mt-1">
-              Type provides the ticket-id prefix (e.g. <code>DOC</code>).
+              Sets the start of the ticket number, such as <code>DOC</code>.
             </p>
           </div>
           {canPickSite && (
@@ -129,13 +186,12 @@ export default function CreateWorkflowModal({ isOpen, onClose }: Props) {
                 value={siteId}
                 onChange={(e) => setSiteId(e.target.value)}
                 options={[
-                  { value: '', label: 'Global (all sites)' },
+                  { value: '', label: 'All sites' },
                   ...allowedSites.map((s) => ({ value: s.id, label: `${s.name} (${s.code})` })),
                 ]}
               />
               <p className="text-xs text-gray-500 mt-1">
-                <strong>Global</strong> is usable by every site. Pinning to a site limits
-                this workflow — and its role/user pickers — to that site.
+                Choose one site to limit the workflow, and the people you can pick, to that site.
               </p>
             </div>
           )}
@@ -205,7 +261,7 @@ function NewWorkflowTypeModal({ isOpen, onClose, onCreated }: NewTypeProps) {
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title="New Workflow Type"
+      title="New workflow type"
       size="sm"
       footer={
         <div className="flex justify-end gap-2">

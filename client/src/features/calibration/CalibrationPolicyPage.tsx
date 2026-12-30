@@ -127,7 +127,7 @@ export default function CalibrationPolicyPage() {
           </Row>
           <Row
             label="Impact window"
-            hint="Where the suspect period begins. FMCG measures from the last passing shift check — hours ago, not months."
+            hint="Where the suspect period begins. Measure from the last calibration, or from the last passing daily check where one is recorded."
           >
             <Select
               disabled={!canUpdate}
@@ -141,10 +141,10 @@ export default function CalibrationPolicyPage() {
               ]}
             />
           </Row>
-          <Row label="Customer notification" hint="IATF 16949 §7.1.5.2.1 — suspect product may already have shipped.">
+          <Row label="Customer notification" hint="Tell the customer or loan-licence / contract giver when an affected batch may already be released.">
             <Toggle k="oot_requires_customer_notification" />
           </Row>
-          <Row label="Product hold" hint="BRCGS / FSSC — product produced inside the window goes on hold.">
+          <Row label="Product hold" hint="Batches made or tested inside the window go on hold until QA disposition.">
             <Toggle k="oot_requires_product_hold" />
           </Row>
         </Section>
@@ -156,18 +156,18 @@ export default function CalibrationPolicyPage() {
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8">
             <div>
-              <Row label="MSA / Gage R&R" hint="Automotive. Gates plan activation on an acceptable study.">
+              <Row label="MSA / Gage R&R" hint="Blocks plan activation until an acceptable measurement study exists.">
                 <Toggle k="enable_msa" />
               </Row>
-              <Row label="In-use verification checks" hint="FMCG shift checks and pharma daily balance checks.">
+              <Row label="In-use verification checks" hint="Daily balance, pH meter and in-process instrument checks.">
                 <Toggle k="enable_in_use_checks" />
               </Row>
             </div>
             <div>
-              <Row label="Legal metrology" hint="FMCG weights & measures stamp validity, tracked separately from calibration.">
+              <Row label="Legal metrology" hint="Legal Metrology Department stamp validity for weighing balances, tracked separately from calibration.">
                 <Toggle k="enable_legal_metrology" />
               </Row>
-              <Row label="AIQ groups" hint="Pharma USP ⟨1058⟩ A / B / C instrument classification.">
+              <Row label="AIQ groups" hint="USP ⟨1058⟩ A / B / C instrument classification.">
                 <Toggle k="enable_aiq_groups" />
               </Row>
             </div>

@@ -18,7 +18,7 @@ import {
 export const fmtDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 export const fmtDateTime = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
-export const fmtQty = (n?: number | null) => (n === null || n === undefined ? '—' : n.toLocaleString('en-GB', { maximumFractionDigits: 2 }));
+export const fmtQty = (n?: number | null) => (n === null || n === undefined ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: 2 }));
 /** "IN_PERSON" → "In person". */
 export const words = (s?: string | null) => (s ? s.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) : '—');
 export const options = (values: readonly string[], labels: Record<string, string> = {}) => values.map((v) => ({ value: v, label: labels[v] ?? words(v) }));
@@ -315,7 +315,7 @@ export function LinkedRecordsPanel({ links, kinds, canEdit, busy, onAdd, onRemov
 
 const size = (n: number) => (n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-export function AttachmentsPanel({ base, canEdit }: { base: string; canEdit: boolean }) {
+export function AttachmentsPanel({ base, canEdit, canWithdraw = canEdit, hint = 'Attach the complaint letter, photographs or reports' }: { base: string; canEdit: boolean; canWithdraw?: boolean; hint?: string }) {
   const q = useRecordFiles(base);
   const upload = useUploadRecordFile(base);
   const withdraw = useWithdrawRecordFile(base);
@@ -338,7 +338,7 @@ export function AttachmentsPanel({ base, canEdit }: { base: string; canEdit: boo
   return (
     <Section title="Attachments" aside={picker}>
       {q.isLoading ? <Loading label="Loading attachments" /> : q.isError ? <ErrorState error={q.error} what="The attachments" onRetry={() => q.refetch()} /> : (q.data?.data.length ?? 0) === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={canEdit ? 'No files yet. Attach the complaint letter, photographs or reports (up to 10 MB each).' : 'No files attached.'} />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={canEdit ? `No files yet. ${hint} (up to 10 MB each).` : 'No files attached.'} />
       ) : (
         <Table
           size="small" rowKey="id" pagination={false} dataSource={q.data!.data} scroll={{ x: 'max-content' }}
@@ -353,7 +353,7 @@ export function AttachmentsPanel({ base, canEdit }: { base: string; canEdit: boo
               title: '', width: 170, render: (_, f) => (
                 <span className="flex items-center gap-1">
                   <Button size="small" type="link" icon={<Download size={13} />} onClick={() => downloadRecordFile(base, f).catch((e) => toast.error(apiError(e, 'The file could not be downloaded.')))}>Download</Button>
-                  {canEdit && f.status === 'ACTIVE' && <Button size="small" type="link" danger onClick={() => setWithdrawing(f.id)}>Withdraw</Button>}
+                  {canWithdraw && f.status === 'ACTIVE' && <Button size="small" type="link" danger onClick={() => setWithdrawing(f.id)}>Withdraw</Button>}
                 </span>
               ),
             },

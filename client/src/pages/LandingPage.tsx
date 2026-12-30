@@ -150,7 +150,7 @@ export default function LandingPage() {
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', border: '1px solid #E5E7EB', borderRadius: '4px', padding: '6px 14px', marginBottom: '32px' }}>
             <span style={{ width: '20px', height: '1px', background: '#C9A84C', display: 'inline-block' }} />
             <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#6B7280' }}>
-              Quality Management for Manufacturing & Production
+              Quality & Laboratory Management for Indian Pharma
             </span>
           </div>
 
@@ -159,13 +159,13 @@ export default function LandingPage() {
             Built for the
           </h1>
           <h1 style={{ fontFamily: 'Georgia, serif', fontSize: '56px', lineHeight: 1.08, fontWeight: 400, fontStyle: 'italic', color: '#C9A84C', margin: '0 0 32px' }}>
-            Shop Floor.
+            GMP Floor.
           </h1>
 
           <p style={{ fontSize: '16px', color: '#6B7280', lineHeight: 1.7, maxWidth: '480px', marginBottom: '40px' }}>
-            Quantum Kairoz is a Quality Management System purpose-built for manufacturing
-            and production facilities — connecting non-conformances, CAPA, production audits,
-            equipment, supplier quality, and workforce training in one operational platform.
+            Quantum Kairoz brings QMS, LIMS, DMS and training together for formulation, API
+            and biotech plants — connecting deviations, CAPA, change control, OOS, market
+            complaints, recalls and GMP audits in one platform, from QC lab to batch release.
           </p>
 
           {/* CTAs */}
@@ -176,7 +176,7 @@ export default function LandingPage() {
               onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#A88937'; }}
               onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = '#C9A84C'; }}
             >
-              GET STARTED FREE
+              GET STARTED
               <ArrowRight size={15} />
             </button>
             <button
@@ -193,7 +193,7 @@ export default function LandingPage() {
         {/* Right — floating cards */}
         <div style={{ position: 'relative', height: '420px' }}>
           {/* NC & CAPA */}
-          <FloatCard title="CAPA Resolution" style={{ position: 'absolute', top: '0', right: '0', width: '240px' }}>
+          <FloatCard title="CAPA Closure — sample view" style={{ position: 'absolute', top: '0', right: '0', width: '240px' }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginBottom: '8px' }}>
               <AlertTriangle size={15} style={{ color: '#F59E0B' }} />
               <span style={{ fontSize: '28px', fontWeight: 700, color: '#111827' }}>3</span>
@@ -206,7 +206,7 @@ export default function LandingPage() {
           </FloatCard>
 
           {/* Quality Score */}
-          <FloatCard title="Overall Quality Score" style={{ position: 'absolute', top: '140px', left: '0', width: '220px' }}>
+          <FloatCard title="GMP Compliance — sample view" style={{ position: 'absolute', top: '140px', left: '0', width: '220px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
               <CheckCircle size={18} style={{ color: '#22C55E' }} />
               <span style={{ fontSize: '28px', fontWeight: 700, color: '#22C55E' }}>94%</span>
@@ -220,7 +220,7 @@ export default function LandingPage() {
           </FloatCard>
 
           {/* Audit Score */}
-          <FloatCard title="Internal Audit" style={{ position: 'absolute', bottom: '20px', right: '20px', width: '230px' }}>
+          <FloatCard title="Self-Inspection — sample view" style={{ position: 'absolute', bottom: '20px', right: '20px', width: '230px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
               <div style={{ width: '28px', height: '28px', borderRadius: '6px', background: '#EBF3FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <FileText size={15} style={{ color: '#3B82F6' }} />
@@ -245,10 +245,10 @@ export default function LandingPage() {
       <section style={{ background: '#F9F7F2', borderTop: '1px solid #EDE9DC', borderBottom: '1px solid #EDE9DC' }}>
         <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '40px 32px', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '32px', textAlign: 'center' }}>
           {[
-            { num: '15+', label: 'Integrated QMS Modules' },
-            { num: '100%', label: 'Digital Traceability' },
-            { num: '40%', label: 'Reduction in Defect Escapes' },
-            { num: 'ISO', label: '9001:2015 Ready' },
+            { num: '4-in-1', label: 'QMS, LIMS, DMS & Training' },
+            { num: 'ALCOA+', label: 'Data Integrity by Design' },
+            { num: 'Part 11', label: 'E-Signatures & Audit Trail' },
+            { num: 'Sch. M', label: 'Built Around Revised Indian GMP' },
           ].map(s => (
             <div key={s.num}>
               <p style={{ fontFamily: 'Georgia, serif', fontSize: '36px', fontWeight: 700, color: '#C9A84C', marginBottom: '4px' }}>{s.num}</p>
@@ -263,34 +263,34 @@ export default function LandingPage() {
         <div style={{ textAlign: 'center', marginBottom: '56px' }}>
           <p style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#C9A84C', marginBottom: '12px' }}>QMS Modules</p>
           <h2 style={{ fontFamily: 'Georgia, serif', fontSize: '38px', fontWeight: 700, color: '#111827', marginBottom: '16px' }}>
-            Every Quality Process.<br />One Production Platform.
+            Every GxP Process.<br />One Connected Platform.
           </h2>
           <p style={{ fontSize: '15px', color: '#6B7280', maxWidth: '560px', margin: '0 auto', lineHeight: 1.7 }}>
-            From the production line to the board room — Quantum Kairoz gives manufacturing
-            and production teams a single system to manage, measure, and improve quality
-            at every stage of operations.
+            From raw material sampling to market complaint — Quantum Kairoz gives QA, QC,
+            production and regulatory teams a single system to manage, measure and improve
+            quality across the product lifecycle.
           </p>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '20px' }}>
-          <FeatureCard icon={AlertTriangle} accent="#EF4444" title="Non-Conformance & CAPA"
-            desc="Log production deviations, scrap, and rework events. Drive root cause analysis and corrective actions through to verified closure — right from the shop floor." />
+          <FeatureCard icon={AlertTriangle} accent="#EF4444" title="Deviation & CAPA"
+            desc="Record and classify deviations as critical, major or minor, assess batch impact, run 5-Why or fishbone analysis, and drive CAPA through to a verified effectiveness check." />
           <FeatureCard icon={FileText} accent="#C9A84C" title="Document Control"
-            desc="Centralise work instructions, SOPs, drawings, and inspection plans with version control, controlled distribution, and e-signature workflows." />
-          <FeatureCard icon={Shield} accent="#3B82F6" title="Risk Management & FMEA"
-            desc="Run process and design FMEAs, quantify risk with severity-occurrence-detection matrices, and link risks directly to control plans." />
-          <FeatureCard icon={BarChart3} accent="#8B5CF6" title="Audit Management"
-            desc="Schedule internal process audits, layered process audits (LPA), and third-party inspections. Track findings and closure rates in real time." />
-          <FeatureCard icon={Users} accent="#F59E0B" title="Supplier Quality"
-            desc="Qualify suppliers, track incoming inspection results, raise supplier CAPAs, and maintain a live approved vendor list with performance scorecards." />
+            desc="Manage SOPs, STPs, specifications, protocols and BMR templates with version control, controlled copies, periodic review and e-signature approval." />
+          <FeatureCard icon={Shield} accent="#3B82F6" title="Quality Risk Management"
+            desc="Assess product, process and data integrity risks per ICH Q9 with risk matrices and FMEA, and link each risk to its controls, CAPA and change controls." />
+          <FeatureCard icon={BarChart3} accent="#8B5CF6" title="Audits & Inspections"
+            desc="Plan self-inspections and vendor audits, and manage CDSCO, State FDA, WHO-GMP, US FDA and EU GMP inspections with observations and commitments tracked to closure." />
+          <FeatureCard icon={Users} accent="#F59E0B" title="Vendor Qualification"
+            desc="Qualify API, excipient and packaging material vendors, track certificates and quality agreements, raise corrective actions, and maintain a live approved vendor list." />
           <FeatureCard icon={RefreshCw} accent="#06B6D4" title="Change Control"
-            desc="Manage engineering change notices (ECN), process change requests, and production line modifications through structured approval workflows." />
-          <FeatureCard icon={Activity} accent="#22C55E" title="Equipment & Calibration"
-            desc="Track equipment calibration schedules, preventive maintenance, out-of-tolerance alerts, and full equipment history for every asset on the floor." />
-          <FeatureCard icon={Award} accent="#EC4899" title="Training & Competency"
-            desc="Map operator skill requirements to production roles, track training completions, and generate competency records for audits and compliance reviews." />
-          <FeatureCard icon={CheckCircle} accent="#14B8A6" title="Customer Complaints"
-            desc="Capture field complaints and customer returns, link to production batches, run 8D or 5-Why investigations, and issue formal 8D reports." />
+            desc="Assess changes to process, equipment, facility, method or vendor for validation, stability and regulatory filing impact, then approve and verify them in one workflow." />
+          <FeatureCard icon={Activity} accent="#22C55E" title="LIMS, Stability & Calibration"
+            desc="Run samples, OOS investigations, stability studies and Certificates of Analysis, with calibration status and out-of-tolerance impact for every lab instrument." />
+          <FeatureCard icon={Award} accent="#EC4899" title="GMP Training & Qualification"
+            desc="Assign SOP and GMP training by role, run assessments and on-the-job qualification, and keep inspection-ready training records for every employee." />
+          <FeatureCard icon={CheckCircle} accent="#14B8A6" title="Market Complaints & Recall"
+            desc="Log market complaints against batch numbers, check retained samples, and run Class I, II and III recalls or mock recalls with distribution reconciliation." />
         </div>
       </section>
 
@@ -299,14 +299,14 @@ export default function LandingPage() {
         <div style={{ maxWidth: '900px', margin: '0 auto', textAlign: 'center', marginBottom: '56px' }}>
           <p style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#C9A84C', marginBottom: '12px' }}>How It Works</p>
           <h2 style={{ fontFamily: 'Georgia, serif', fontSize: '38px', fontWeight: 700, color: '#111827', marginBottom: '16px' }}>
-            From Production Line<br />to Closed Issue — Fast
+            From Deviation<br />to Verified Closure
           </h2>
         </div>
         <div style={{ maxWidth: '900px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '32px' }}>
           {[
-            { step: '01', title: 'Detect & Log', desc: 'Operators log defects, scrap, downtime events, or near-misses on the spot — via mobile, tablet, or workstation.' },
-            { step: '02', title: 'Investigate & Act', desc: 'Quality engineers run 5-Why or Fishbone analysis, assign CAPA tasks, and track progress against deadlines.' },
-            { step: '03', title: 'Verify & Close', desc: 'Validate effectiveness of corrective actions, sign off digitally, and archive the full record for your next audit.' },
+            { step: '01', title: 'Detect & Log', desc: 'Production and QC teams record deviations, OOS results and complaints at the time they happen, linked to the batch.' },
+            { step: '02', title: 'Investigate & Act', desc: 'QA runs 5-Why or fishbone analysis, assesses batch and product impact, assigns CAPA, and tracks progress against due dates.' },
+            { step: '03', title: 'Verify & Close', desc: 'Check the effectiveness of each action, sign electronically, and keep the full record ready for the next inspection.' },
           ].map(item => (
             <div key={item.step} style={{ textAlign: 'center', padding: '32px 24px' }}>
               <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: '#1A1A2E', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
@@ -325,15 +325,15 @@ export default function LandingPage() {
           <div>
             <p style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#C9A84C', marginBottom: '16px' }}>Standards & Compliance</p>
             <h2 style={{ fontFamily: 'Georgia, serif', fontSize: '38px', fontWeight: 700, color: '#fff', lineHeight: 1.2, marginBottom: '20px' }}>
-              Audit-Ready.<br />Every Single Day.
+              Inspection-Ready.<br />Every Single Day.
             </h2>
             <p style={{ fontSize: '15px', color: '#9CA3AF', lineHeight: 1.7, marginBottom: '36px' }}>
-              Quantum Kairoz keeps your manufacturing facility permanently audit-ready —
-              with structured records, e-signatures, and traceability baked into every
-              workflow, not bolted on at the last minute.
+              Quantum Kairoz helps your site stay prepared for regulatory inspection —
+              with structured records, e-signatures and audit trails designed to support
+              Indian and international GxP requirements.
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-              {['ISO 9001:2015', 'IATF 16949', 'AS9100D', 'ISO 14001', 'ISO 45001', 'GMP / GLP', 'BRC / FSSC 22000', 'FDA 21 CFR'].map(b => (
+              {['Revised Schedule M', 'CDSCO', 'WHO-GMP', '21 CFR Part 11', '21 CFR 210 / 211', 'EU GMP Annex 11', 'ICH Q7 / Q9 / Q10', 'ALCOA+'].map(b => (
                 <ComplianceBadge key={b} label={b} />
               ))}
             </div>
@@ -343,7 +343,7 @@ export default function LandingPage() {
               { icon: Shield, label: 'E-Signature & Approvals', color: '#C9A84C' },
               { icon: Clock, label: 'Automated Audit Trail', color: '#3B82F6' },
               { icon: CheckCircle, label: 'Role-Based Access Control', color: '#22C55E' },
-              { icon: Zap, label: 'Real-Time Quality Alerts', color: '#F59E0B' },
+              { icon: Zap, label: 'Due-Date & Overdue Alerts', color: '#F59E0B' },
             ].map(item => (
               <div key={item.label} style={{ background: 'rgba(255,255,255,0.05)', borderRadius: '12px', padding: '24px', border: '1px solid rgba(255,255,255,0.08)' }}>
                 <item.icon size={22} style={{ color: item.color, marginBottom: '12px' }} strokeWidth={1.75} />
@@ -361,9 +361,8 @@ export default function LandingPage() {
             Stop Chasing Quality.<br />Start Building It In.
           </h2>
           <p style={{ fontSize: '15px', color: '#6B7280', marginBottom: '36px', lineHeight: 1.7 }}>
-            Manufacturing teams use Quantum Kairoz to cut defect escape rates, reduce audit
-            preparation time, and build a measurable culture of continuous improvement
-            across every shift and production line.
+            Bring QA, QC, production and regulatory affairs onto one system, and replace
+            paper registers and spreadsheets with controlled, traceable GxP records.
           </p>
           <div style={{ display: 'flex', gap: '14px', justifyContent: 'center', flexWrap: 'wrap' }}>
             <button
@@ -372,7 +371,7 @@ export default function LandingPage() {
               onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#A88937'; }}
               onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = '#C9A84C'; }}
             >
-              START FREE TRIAL
+              GET STARTED
               <ChevronRight size={16} />
             </button>
             <button
@@ -401,7 +400,7 @@ export default function LandingPage() {
               </div>
             </div>
             <div style={{ display: 'flex', gap: '32px' }}>
-              {['Non-Conformance', 'Document Control', 'Audit Management', 'Risk & FMEA', 'Training'].map(l => (
+              {['Deviation & CAPA', 'Document Control', 'LIMS', 'Audits & Inspections', 'GMP Training'].map(l => (
                 <a key={l} href="#" style={{ color: '#6B7280', fontSize: '12px', textDecoration: 'none', fontWeight: 500 }}
                   onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = '#C9A84C'; }}
                   onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = '#6B7280'; }}
@@ -411,7 +410,7 @@ export default function LandingPage() {
           </div>
           <div style={{ borderTop: '1px solid #1F2937', paddingTop: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
             <p style={{ color: '#4B5563', fontSize: '12px', margin: 0 }}>© 2026 Forge Quantum Solutions. All rights reserved.</p>
-            <p style={{ color: '#4B5563', fontSize: '12px', margin: 0 }}>ISO 9001:2015 · QMS for Manufacturing & Production</p>
+            <p style={{ color: '#4B5563', fontSize: '12px', margin: 0 }}>QMS · LIMS · DMS · Training for the Indian Pharmaceutical Industry</p>
           </div>
         </div>
       </footer>

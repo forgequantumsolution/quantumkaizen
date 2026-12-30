@@ -4,6 +4,7 @@
 //  • useCoaPrint()             prints only the certificate (dedicated print root), 15 mm margins, page x of y
 // The document is monochrome-safe: status colour is a bonus, never the only signal.
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { savePrintedReport } from '@/lib/saveReport';
 import { createPortal } from 'react-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import DOMPurify from 'dompurify';
@@ -309,6 +310,7 @@ export function useCoaPrint() {
     const t = window.setTimeout(() => {
       document.title = job.doc.coa_number; // becomes the default PDF file name
       window.addEventListener('afterprint', done, { once: true });
+      savePrintedReport({ type: 'Coa', id: job.doc.id, name: `${job.doc.coa_number} certificate` }, document.getElementById(DOC_ROOT_ID));
       window.print();
       window.setTimeout(done, 800);
     }, 120);

@@ -169,7 +169,7 @@ function CalendarForm({ isOpen, onClose, editing }: FormProps) {
             <Input
               value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-              placeholder="e.g. Standard EU Business Hours"
+              placeholder="e.g. General shift, Mon to Sat"
             />
           </div>
           <div>
@@ -179,7 +179,7 @@ function CalendarForm({ isOpen, onClose, editing }: FormProps) {
             <Input
               value={form.timezone}
               onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))}
-              placeholder="e.g. Europe/Berlin"
+              placeholder="e.g. Asia/Kolkata"
             />
           </div>
         </div>

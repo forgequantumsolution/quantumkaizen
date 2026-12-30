@@ -3,6 +3,7 @@ import api from '@/lib/api';
 import type {
   FieldType,
   FormDetailResponse,
+  FormDraftResponse,
   FormKind,
   FormListItem,
   FormSectionDef,
@@ -68,61 +69,87 @@ export function useCreateForm() {
   });
 }
 
-export type SaveFormFieldsResult = {
+/** Builder only. Everyone else reads the published form with `useFormDetail`. */
+export function useFormDraft(id: string) {
+  return useQuery({
+    queryKey: ['form-draft', id],
+    queryFn: () => unwrap<FormDraftResponse>(`/forms/form_draft/get/${id}/`),
+    // Always load afresh: an old copy would be refused when saved.
+    gcTime: 0,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+export interface FormContent {
+  title: string;
+  description: string | null;
+  formTypeId: string | null;
+  sections: FormSectionDef[];
+}
+
+export interface PublishFormResult {
   form_id: string;
   version: number;
   version_id: string;
   version_bumped: boolean;
-};
+  still_on_old_version: {
+    workflows: Array<{ id: string; name: string }>;
+    audit_masters: Array<{ id: string; name: string }>;
+  } | null;
+}
 
-export function useSaveFormFields() {
+const details = (c: FormContent) => ({
+  title: c.title,
+  description: c.description,
+  form_type: c.formTypeId,
+});
+
+export function usePublishForm(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (input: {
-      id: string;
-      sections: FormSectionDef[];
-      title?: string;
-      description?: string | null;
-      form_type?: string | null;
-    }): Promise<SaveFormFieldsResult> => {
-      const r = await api.post(`/forms/form/fields/create/${input.id}/`, {
-        sections: input.sections,
-        form_details: {
-          title: input.title,
-          description: input.description,
-          form_type: input.form_type,
-        },
+      content: FormContent;
+      reason: string;
+      baseUpdatedAt: string | null;
+    }): Promise<PublishFormResult> => {
+      const r = await api.post(`/forms/form/fields/create/${id}/`, {
+        sections: input.content.sections,
+        form_details: details(input.content),
+        change_reason: input.reason || null,
+        base_updated_at: input.baseUpdatedAt,
       });
-      return r.data?.data as SaveFormFieldsResult;
+      return r.data?.data as PublishFormResult;
     },
-    onSuccess: (result, vars) => {
+    onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: ['forms'] });
-      qc.invalidateQueries({ queryKey: ['form', vars.id] });
-      // When the publish cloned into a new version row, the old form id no
-      // longer reflects the latest schema — invalidate that cache key too.
-      if (result.version_bumped) {
-        qc.invalidateQueries({ queryKey: ['form', result.form_id] });
-      }
+      qc.invalidateQueries({ queryKey: ['form', id] });
+      if (result.version_bumped) qc.invalidateQueries({ queryKey: ['form', result.form_id] });
     },
   });
 }
 
-export function useSaveDraft() {
+export function useSaveDraft(id: string) {
   return useMutation({
     mutationFn: async (input: {
-      id: string;
-      sections: FormSectionDef[];
-      title?: string;
-      description?: string | null;
-    }) => {
-      const r = await api.post(`/forms/form_draft/save/${input.id}/`, {
-        draft_data: { sections: input.sections },
-        form_details: {
-          title: input.title,
-          description: input.description,
-        },
+      content: FormContent;
+      baseUpdatedAt: string | null;
+    }): Promise<{ draft_updated_at: string }> => {
+      const r = await api.post(`/forms/form_draft/save/${id}/`, {
+        draft_data: { sections: input.content.sections },
+        form_details: details(input.content),
+        base_updated_at: input.baseUpdatedAt,
       });
-      return r.data;
+      return r.data?.data as { draft_updated_at: string };
+    },
+  });
+}
+
+export function useDiscardDraft(id: string) {
+  return useMutation({
+    mutationFn: async () => {
+      await api.delete(`/forms/form_draft/delete/${id}/`);
     },
   });
 }

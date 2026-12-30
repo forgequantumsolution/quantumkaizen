@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import { Button as AntButton, Input as AntInput, Select as AntSelect } from 'antd';
 import OptionsEditor from './OptionsEditor';
 import { fieldUsesOptions } from '../fieldCatalog';
+import { slug, unique } from '../lib/formOps';
 import type { FormFieldDef } from '../types';
 
 const COLUMN_TYPES = [
@@ -22,9 +23,6 @@ const COLUMN_TYPES = [
   { value: 'color',    label: 'Color' },
   { value: 'file',     label: 'File / Upload' },
 ];
-
-const slug = (s: string) =>
-  s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 
 interface Props {
   columns: FormFieldDef[];
@@ -51,7 +49,7 @@ export default function TableColumnsEditor({ columns, onChange }: Props) {
       ...columns,
       {
         field_id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        name: `column_${n}`,
+        name: unique(`column_${n}`, columns.map((c) => c.name)),
         label: `Column ${n}`,
         type: 'text',
         required: false,
@@ -145,7 +143,7 @@ export default function TableColumnsEditor({ columns, onChange }: Props) {
                     }
                     update(idx, patch);
                   }}
-                  options={COLUMN_TYPES}
+                  options={COLUMN_TYPES.filter((t) => t.value !== 'password' || col.type === 'password')}
                   style={{ width: '100%' }}
                 />
               </div>
@@ -161,6 +159,16 @@ export default function TableColumnsEditor({ columns, onChange }: Props) {
                 />
               </div>
             </div>
+
+            <label className="flex items-center gap-2 pl-1 text-xs text-gray-700 cursor-pointer">
+              <input
+                type="checkbox"
+                className="h-3.5 w-3.5 accent-gold-600"
+                checked={!!col.required}
+                onChange={(e) => update(idx, { required: e.target.checked })}
+              />
+              Must be filled in every row
+            </label>
 
             {usesOptions && (
               <div className="bg-white border border-slate-200 rounded-md p-2 space-y-2">

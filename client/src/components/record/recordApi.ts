@@ -43,7 +43,7 @@ export const useRecordSignatures = (base: string, enabled = true) =>
 export const useRecordFiles = (base: string, enabled = true) =>
   useQuery<{ data: RecordFile[] }>({ queryKey: ['record', base, 'files'], queryFn: () => api.get(`${base}/files`).then((r) => r.data), enabled, retry: retryUnlessRefused });
 
-const toBase64 = (file: File) =>
+export const fileToBase64 = (file: File) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -55,7 +55,7 @@ export const useUploadRecordFile = (base: string) => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (file: File) =>
-      api.post(`${base}/files`, { file_name: file.name, mime_type: file.type || 'application/octet-stream', content_base64: await toBase64(file) }).then((r) => r.data as RecordFile),
+      api.post(`${base}/files`, { file_name: file.name, mime_type: file.type || 'application/octet-stream', content_base64: await fileToBase64(file) }).then((r) => r.data as RecordFile),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['record', base] }),
   });
 };

@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Input, Modal } from 'antd';
@@ -187,7 +188,7 @@ const REGISTER_COLUMNS: Column<AuditRegister>[] = [
   {
     key: 'planned_date',
     header: 'Planned',
-    render: (r) => (r.planned_date ? new Date(r.planned_date).toLocaleDateString() : '—'),
+    render: (r) => (r.planned_date ? formatDate(r.planned_date) : '—'),
   },
   {
     key: 'auditor',

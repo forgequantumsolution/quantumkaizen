@@ -3,6 +3,7 @@
 // audits, corrective actions, scorecard and history. The open tab is kept in
 // the address so a link can point at it.
 import { useState } from 'react';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, Tabs } from 'antd';
 import { ArrowLeft, Pencil, Wrench } from 'lucide-react';
@@ -77,6 +78,7 @@ export default function SupplierDetailPage() {
           { key: 'certificates', label: `Certificates (${s.certificates.filter((c) => c.is_active).length})`, children: <CertificatesTab supplier={s} canEdit={canEdit} /> },
           { key: 'audits', label: 'Audits', children: <AuditsTab supplier={s} canEdit={canEdit} /> },
           { key: 'scars', label: `Corrective actions (${sum.scars_open})`, children: <ScarsTab supplier={s} canRaise={canScar} /> },
+          { key: 'connected', label: 'Connected records', children: <ConnectedRecords type="Supplier" id={s.id} /> },
           { key: 'scorecard', label: 'Scorecard', children: <ScorecardTab supplier={s} canEdit={canEdit} /> },
           { key: 'history', label: 'History', children: <HistoryTab supplierId={s.id} /> },
         ]} />

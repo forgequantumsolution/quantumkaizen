@@ -2,6 +2,7 @@
 // actions; a stage stepper; the request, the supplier's response, verification
 // and closure. Closing is signed.
 import { useState } from 'react';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { Link, useParams } from 'react-router-dom';
 import { Button, Input, Modal, Select, Steps } from 'antd';
 import { ArrowLeft, Pencil } from 'lucide-react';
@@ -136,6 +137,7 @@ export default function ScarDetailPage() {
         </div>
       </div>
 
+      <ConnectedRecords type="SupplierCorrectiveAction" id={s.id} />
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
         <Card title="Request">
           <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">

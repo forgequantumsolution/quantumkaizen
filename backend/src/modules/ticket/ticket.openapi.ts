@@ -1,12 +1,16 @@
 import { registry, z } from '../../openapi/registry';
 import { errorResponses } from '../../openapi/common';
+import { RecordFileUploadSchema, RecordFileWithdrawSchema } from '../../lib/record-files';
 import {
   AddCommentSchema,
   AttachDocSchema,
+  FileIdParamSchema,
   HoldBodySchema,
   ListCommentsQuerySchema,
   ListTicketsQuerySchema,
+  MyWorkQuerySchema,
   RaiseTicketSchema,
+  SendBackBodySchema,
   SpawnChildSchema,
   TransitionBodySchema,
   UpdateTicketSchema,
@@ -155,7 +159,7 @@ registry.registerPath({
   method: 'get',
   path: '/tickets/{id}/allowed-actions',
   tags: ['Tickets'],
-  summary: 'Stage actions filtered by RBAC for the requester',
+  summary: 'What can happen next on each current stage: actions, approvals given and awaited, missing forms, open child tickets',
   security: [{ bearerAuth: [] }],
   request: { params: idParam },
   responses: { 200: { description: 'OK' }, 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
@@ -304,3 +308,73 @@ registry.registerPath({
   },
 });
 
+
+registry.registerPath({
+  method: 'post',
+  path: '/tickets/{id}/send-back',
+  tags: ['Tickets'],
+  summary: 'Return the ticket to an earlier step to be corrected',
+  security: [{ bearerAuth: [] }],
+  request: { params: idParam, body: { content: { 'application/json': { schema: SendBackBodySchema } } } },
+  responses: { 200: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/tickets/{id}/steps',
+  tags: ['Tickets'],
+  summary: 'The ticket’s steps in order',
+  security: [{ bearerAuth: [] }],
+  request: { params: idParam },
+  responses: { 200: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/tickets/{id}/files',
+  tags: ['Tickets'],
+  summary: 'Files attached to the ticket',
+  security: [{ bearerAuth: [] }],
+  request: { params: idParam },
+  responses: { 200: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/tickets/{id}/files',
+  tags: ['Tickets'],
+  summary: 'Attach a file (up to 10 MB, base64). The raiser, or anyone who may edit the ticket',
+  security: [{ bearerAuth: [] }],
+  request: { params: idParam, body: { content: { 'application/json': { schema: RecordFileUploadSchema } } } },
+  responses: { 201: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/tickets/{id}/files/{fileId}/download',
+  tags: ['Tickets'],
+  summary: 'Download a file',
+  security: [{ bearerAuth: [] }],
+  request: { params: FileIdParamSchema },
+  responses: { 200: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/tickets/{id}/files/{fileId}/withdraw',
+  tags: ['Tickets'],
+  summary: 'Withdraw a file with a reason; it stays listed',
+  security: [{ bearerAuth: [] }],
+  request: { params: FileIdParamSchema, body: { content: { 'application/json': { schema: RecordFileWithdrawSchema } } } },
+  responses: { 200: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/my-work',
+  tags: ['Tickets'],
+  summary: 'What is waiting for the signed-in person: approvals, forms, assigned and raised tickets',
+  security: [{ bearerAuth: [] }],
+  request: { query: MyWorkQuerySchema },
+  responses: { 200: { description: 'OK' }, 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+});

@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useState } from 'react';
 import { App, Button, Select } from 'antd';
 import { CheckCircle2, UserPlus, BookOpenCheck } from 'lucide-react';
@@ -117,7 +118,7 @@ export default function AcknowledgementPanel({ documentId, canAssign }: Props) {
               <span className="flex-1 text-gray-800 truncate">{r.user_name ?? r.user_id}</span>
               <span className={`text-[11px] ${r.status === 'ACKNOWLEDGED' ? 'text-emerald-700' : 'text-gray-400'}`}>
                 {r.status === 'ACKNOWLEDGED'
-                  ? `Acknowledged ${r.acknowledged_at ? new Date(r.acknowledged_at).toLocaleDateString() : ''}`
+                  ? `Acknowledged ${r.acknowledged_at ? formatDate(r.acknowledged_at) : ''}`
                   : 'Pending'}
               </span>
             </li>

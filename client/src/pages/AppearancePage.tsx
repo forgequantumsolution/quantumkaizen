@@ -1,3 +1,4 @@
+import Select from '@/components/ui/Select';
 import { useMemo, useRef, useState } from 'react';
 import {
   Palette, Type as TypeIcon, SwatchBook, Save, Check, RotateCcw,
@@ -606,29 +607,27 @@ function TypographyTab({ typography: t, patch }: TypographyTabProps) {
       {/* Sans family */}
       <section>
         <h3 className="text-sm font-semibold text-gray-900 mb-3">Sans-serif family</h3>
-        <select
+        <div className="max-w-xs">
+          <Select
+          aria-label="Sans-serif family"
           value={t.sansFamily}
           onChange={(e) => patch({ sansFamily: e.target.value as SansFamily })}
-          className="w-full max-w-xs h-10 px-3 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-gold focus:border-gold"
-        >
-          {sansOptions.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
+          options={sansOptions}
+          />
+        </div>
       </section>
 
       {/* Mono family */}
       <section>
         <h3 className="text-sm font-semibold text-gray-900 mb-3">Monospace family</h3>
-        <select
+        <div className="max-w-xs">
+          <Select
+          aria-label="Monospace family"
           value={t.monoFamily}
           onChange={(e) => patch({ monoFamily: e.target.value as MonoFamily })}
-          className="w-full max-w-xs h-10 px-3 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-gold focus:border-gold"
-        >
-          {monoOptions.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
+          options={monoOptions}
+          />
+        </div>
       </section>
 
       {/* Heading weight */}

@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { App, Button, DatePicker, Select, Spin, Table } from 'antd';
@@ -132,8 +133,8 @@ export default function TrainingDetailPage() {
                 {r.status === 'COMPLETED' ? 'Completed' : 'Assigned'}
               </span>
             ) },
-            { title: 'Due', width: 120, render: (_: unknown, r) => (r.due_date ? new Date(r.due_date).toLocaleDateString() : '—') },
-            { title: 'Completed', width: 140, render: (_: unknown, r) => (r.completed_at ? new Date(r.completed_at).toLocaleDateString() : '—') },
+            { title: 'Due', width: 120, render: (_: unknown, r) => (r.due_date ? formatDate(r.due_date) : '—') },
+            { title: 'Completed', width: 140, render: (_: unknown, r) => (r.completed_at ? formatDate(r.completed_at) : '—') },
           ]}
         />
       </div>

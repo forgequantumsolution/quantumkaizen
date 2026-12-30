@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
+import { useSearchParams } from 'react-router-dom';
 import { App, Button, DatePicker, Drawer, Input, InputNumber, Modal, Select, Space, Spin, Table } from 'antd';
 import { Edit3, Eye, Layers, Plus, ShieldCheck } from 'lucide-react';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -64,7 +66,10 @@ export default function BatchesPage() {
   const rows = data?.data ?? [];
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [viewingId, setViewingId] = useState<string | null>(null);
+  // The open batch lives in the address, so other records can link straight to it.
+  const [params, setParams] = useSearchParams();
+  const viewingId = params.get('batch');
+  const setViewingId = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set('batch', id); else n.delete('batch'); return n; }, { replace: true });
   const [editing, setEditing] = useState<Batch | null>(null);
   const [releasingId, setReleasingId] = useState<string | null>(null);
 
@@ -250,7 +255,7 @@ function BatchFormFields({ form, patch, materialType, productMarkets, shelfLifeM
         <F label="Retest date"><DatePicker value={form.retest} onChange={(d) => patch({ retest: d })} className="w-full" /></F>
       </div>
       <F label="Markets" hint={productMarkets ? `The product's markets: ${productMarkets}. Only these are accepted.` : 'Comma-separated.'}>
-        <Input value={form.markets} onChange={(e) => patch({ markets: e.target.value })} maxLength={500} placeholder="Comma-separated, e.g. US, EU, IN" />
+        <Input value={form.markets} onChange={(e) => patch({ markets: e.target.value })} maxLength={500} placeholder="Comma-separated, e.g. IN, US, EU" />
       </F>
 
       {received && (
@@ -468,6 +473,8 @@ function BatchDrawer({ id, onClose, canEdit, onEdit }: { id: string | null; onCl
             <Field label="Containers" value={batch.containers ?? '—'} />
           </Section>
         )}
+
+        <ConnectedRecords type="Batch" id={batch.id} />
 
         {(batch.material_type === 'FP' || batch.components.length > 0) && (
           <div>

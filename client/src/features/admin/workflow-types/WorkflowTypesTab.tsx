@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/utils';
 import { useMemo, useState } from 'react';
 import {
   Button as AntButton,
@@ -36,7 +37,7 @@ const ICON_HINTS = [
 
 const formatDate = (iso: string) => {
   try {
-    return new Date(iso).toLocaleString();
+    return formatDateTime(iso);
   } catch {
     return iso;
   }

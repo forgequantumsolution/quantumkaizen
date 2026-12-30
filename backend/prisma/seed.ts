@@ -65,10 +65,10 @@ const ROLES = [
 const ORGANIZATION = {
   name: 'Forge Quantum Solutions',
   tenantCode: 'FORGE-QS',
-  industry: 'Manufacturing',
+  industry: 'Pharmaceuticals',
   website: 'https://forgequantum.com',
   address: '123 Industrial Zone, Pune, Maharashtra 411001, India',
-  standards: ['ISO 9001'],
+  standards: ['Schedule M', 'WHO-GMP', '21 CFR Part 11', 'ICH Q9', 'ICH Q10'],
   timezone: 'Asia/Kolkata',
   dateFormat: 'DD/MM/YYYY',
 };

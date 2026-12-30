@@ -58,7 +58,7 @@ export function t(key: TranslationKey, fallback?: string): string {
 }
 
 export const SUPPORTED_LOCALES = [
-  { code: 'en', label: 'English', flag: '🇺🇸' },
+  { code: 'en', label: 'English (India)', flag: '🇮🇳' },
   { code: 'ja', label: '日本語', flag: '🇯🇵' },
   { code: 'de', label: 'Deutsch', flag: '🇩🇪' },
   { code: 'ko', label: '한국어', flag: '🇰🇷' },

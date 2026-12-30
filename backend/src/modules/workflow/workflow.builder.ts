@@ -16,7 +16,7 @@ const NODE_TYPE_TO_STAGE_TYPE: Record<string, StageType> = {
 const getNodeType = (node: WorkflowNode): string =>
   node.type ?? node.data.nodeType ?? 'stage';
 
-const stripWorkflowTypesKey = (data: Record<string, unknown> | undefined) => {
+const stripWorkflowTypesKey = (data: Record<string, unknown> | null | undefined) => {
   if (!data) return undefined;
   const { workflow_types: _ignored, ...rest } = data;
   return rest;
@@ -332,6 +332,10 @@ export const buildWorkflowGraph = async (
   }
 
   if (actionRows.length > 0) {
+    // Inserted together they would all carry the same time, and the order the
+    // author gave them (which is what they are read back by) would be lost.
+    const base = Date.now();
+    actionRows.forEach((row, i) => { row.createdAt = new Date(base + i); });
     await tx.workflowStageAction.createMany({ data: actionRows });
   }
 
@@ -416,9 +420,10 @@ export const buildWorkflowGraph = async (
       const viewRoleIds = pruneRoles(data.viewRoleIds, 'view');
       const viewUserIds = pruneUsers(data.viewUserIds, 'view');
 
-      if (fillRoleIds.length === 0 && fillUserIds.length === 0) {
+      const restricted = data.isRestricted ?? true;
+      if (restricted && fillRoleIds.length === 0 && fillUserIds.length === 0) {
         warnings.push(
-          `Form '${data.formId}' on stage '${stageLabel}': no valid fill audience — anyone will be able to read & fill it`,
+          `Stage '${stageLabel}': nobody is chosen to fill in one of its forms, so only an administrator can`,
         );
       }
 
@@ -431,6 +436,7 @@ export const buildWorkflowGraph = async (
           stageId,
           formId: data.formId,
           isRequired: data.isRequired ?? true,
+          isRestricted: restricted,
           position: data.position ?? 0,
           fillMode: data.fillMode ?? 'ANYONE',
           allowedFillRoles: connect(fillRoleIds),
@@ -503,7 +509,7 @@ export const buildWorkflowGraph = async (
         allowSelfApproval: pending.data.allowSelfApproval,
         requireUniqueApprovers: pending.data.requireUniqueApprovers,
         approvalSequence:
-          pending.data.approvalSequence === undefined
+          pending.data.approvalSequence == null
             ? Prisma.JsonNull
             : (pending.data.approvalSequence as Prisma.InputJsonValue),
         approvalSlaHours: pending.data.approvalSlaHours ?? null,

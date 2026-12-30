@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button, Drawer, Input, Modal, Select, Space, Spin, message } from 'antd';
@@ -151,7 +152,7 @@ export default function AuditProgramExecutionPage() {
                 label="Planned"
                 value={
                   p.register.planned_date
-                    ? new Date(p.register.planned_date).toLocaleDateString()
+                    ? formatDate(p.register.planned_date)
                     : '—'
                 }
               />
@@ -188,7 +189,7 @@ export default function AuditProgramExecutionPage() {
               label="Planned"
               value={
                 p.register.planned_date
-                  ? new Date(p.register.planned_date).toLocaleDateString()
+                  ? formatDate(p.register.planned_date)
                   : '—'
               }
             />
@@ -196,11 +197,11 @@ export default function AuditProgramExecutionPage() {
             <Field label="Checklist" value={p.register.checklist_form?.title ?? '—'} />
             <Field
               label="Started"
-              value={p.started_at ? new Date(p.started_at).toLocaleString() : '—'}
+              value={p.started_at ? formatDateTime(p.started_at) : '—'}
             />
             <Field
               label="Completed"
-              value={p.completed_at ? new Date(p.completed_at).toLocaleString() : '—'}
+              value={p.completed_at ? formatDateTime(p.completed_at) : '—'}
             />
             <Field label="Score" value={p.score == null ? '—' : String(p.score)} />
           </div>

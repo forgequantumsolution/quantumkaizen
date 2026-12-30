@@ -18,7 +18,7 @@ import permissionRoutes from './modules/permission/permission.routes';
 import organizationRoutes from './modules/organization/organization.routes';
 import workflowRoutes from './modules/workflow/workflow.routes';
 import workflowLookupRoutes from './modules/workflow/lookups/lookups.routes';
-import ticketRoutes from './modules/ticket/ticket.routes';
+import ticketRoutes, { myWorkRouter } from './modules/ticket/ticket.routes';
 import dynamicFormRoutes from './modules/dynamic-form/dynamic-form.routes';
 import formSubmissionRoutes from './modules/dynamic-form/submission.routes';
 import auditRoutes from './modules/audit/audit.routes';
@@ -60,6 +60,7 @@ import { moduleRouter, licenseRouter } from './modules/module-admin/module-admin
 import { moduleGate } from './middleware/moduleGate';
 import searchRoutes from './modules/search/search.routes';
 import accessRoutes from './modules/access/access.routes';
+import recordLinkRoutes from './modules/record-link/record-link.routes';
 import riskRoutes from './modules/risk/risk.routes';
 import riskAnalyticsRoutes from './modules/risk/risk-analytics.routes';
 import riskAssessmentRoutes from './modules/risk/risk-assessment.routes';
@@ -172,6 +173,8 @@ export const buildApp = () => {
   app.use('/api/workflows', workflowRoutes);
   app.use('/api/workflow-lookups', workflowLookupRoutes);
   app.use('/api/tickets', ticketRoutes);
+  app.use('/api/my-work', myWorkRouter);
+  app.use('/api/records', recordLinkRoutes); // connected records across every module
   app.use('/api/forms', dynamicFormRoutes);
   app.use('/api/form-submissions', formSubmissionRoutes);
   app.use('/api', auditRoutes); // ISO standards + audit schedules

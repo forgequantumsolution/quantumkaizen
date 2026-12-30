@@ -105,11 +105,11 @@ function MaterialDrawer({ open, onClose, material }: { open: boolean; onClose: (
     <Drawer title={material ? `Edit ${material.code}` : 'New Control Material'} open={open} onClose={onClose} width={440} destroyOnClose
       footer={<Space className="flex justify-end"><Button onClick={onClose}>Cancel</Button><Button type="primary" onClick={submit} loading={createMut.isPending || updateMut.isPending}>{material ? 'Save' : 'Create'}</Button></Space>}>
       <div className="space-y-3">
-        <F label="Name *"><Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Level 1 QC Serum" /></F>
-        <F label="Analyte"><Input value={form.analyte_name ?? ''} onChange={(e) => set('analyte_name', e.target.value)} placeholder="e.g. Glucose" /></F>
+        <F label="Name *"><Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Paracetamol control sample" /></F>
+        <F label="Analyte"><Input value={form.analyte_name ?? ''} onChange={(e) => set('analyte_name', e.target.value)} placeholder="e.g. Paracetamol" /></F>
         <div className="grid grid-cols-2 gap-3">
           <F label="Lot No"><Input value={form.lot_no ?? ''} onChange={(e) => set('lot_no', e.target.value)} /></F>
-          <F label="Unit"><UnitSelect value={form.unit} onChange={(v) => set('unit', v)} placeholder="mg/dL, %…" /></F>
+          <F label="Unit"><UnitSelect value={form.unit} onChange={(v) => set('unit', v)} placeholder="%, mg/mL…" /></F>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <F label="Target Mean"><InputNumber value={form.target_mean ?? undefined} onChange={(v) => set('target_mean', v ?? null)} className="w-full" /></F>

@@ -24,6 +24,8 @@ export interface Investigation {
   phase1_checklist?: Phase1Check[];
   title: string;
   sample_id: string | null;
+  /** Present on the detail response. */
+  sample_number?: string | null;
   sample_test_id: string | null;
   result_id: string | null;
   phase: OosPhase;

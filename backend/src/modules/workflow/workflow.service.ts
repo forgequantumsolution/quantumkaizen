@@ -1,20 +1,28 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
-import { BadRequest, NotFound } from '../../lib/httpError';
+import { BadRequest, Conflict, HttpError, NotFound } from '../../lib/httpError';
 import type { TicketTypeScope, SiteScope } from '../../middleware/permissions';
 import { resolveSiteScope } from '../../middleware/permissions';
-import { validateWorkflowStructure } from './workflow.validator';
+import { env } from '../../config/env';
+import { recordAudit } from '../../lib/audit';
+import { mailEnabled } from '../../lib/mailer';
+import { isApprovalAction } from './engine/esign.policy';
+import { findWorkflowIssues, type WorkflowIssue } from './workflow.validator';
 import { applyWorkflowSettings, buildWorkflowGraph } from './workflow.builder';
 import { cloneIntoNewVersion } from './workflow.versioning';
+import { SaveWorkflowBodySchema } from './workflow.schema';
 import type {
   CreateWorkflowShellInput,
   ListWorkflowsQuery,
   SaveWorkflowBody,
+  WorkflowNode,
 } from './workflow.schema';
 
 export class WorkflowValidationError extends Error {
-  constructor(public errors: string[]) {
+  readonly errors: string[];
+  constructor(public issues: WorkflowIssue[]) {
     super('Workflow validation failed');
+    this.errors = issues.map((i) => i.message);
     this.name = 'WorkflowValidationError';
   }
 }
@@ -121,6 +129,7 @@ const workflowDetailSelect = {
         select: {
           id: true,
           formId: true,
+          isRestricted: true,
           isRequired: true,
           position: true,
           // Hydrate the form's display name + version so the builder
@@ -264,6 +273,7 @@ const toFlowJson = (wf: WorkflowDetail) => {
       formBindings: stage.formBindings.map((fb) => ({
         formId: fb.formId,
         isRequired: fb.isRequired,
+        isRestricted: fb.isRestricted,
         position: fb.position,
         formTitle: fb.form.title,
         formVersion: fb.form.version,
@@ -304,13 +314,12 @@ const toFlowJson = (wf: WorkflowDetail) => {
         order: ct.order,
       })),
       parallelConfig:
-        stage.stageType === 'FORK' || stage.stageType === 'JOIN'
+        stage.stageType !== 'STAGE' && stage.stageType !== 'AUDIT_FORMS'
           ? {
-              splitType: stage.splitType,
-              joinType: stage.joinType,
-              joinStageId: stage.joinPointId
-                ? stageById.get(stage.joinPointId)?.canonicalId ?? null
-                : null,
+              branchCount: wf.transitions.filter((t) => (stage.stageType === 'JOIN' ? t.toStage : t.fromStage).id === stage.id).length,
+              splitType: stage.splitType ?? undefined,
+              joinType: stage.joinType ?? undefined,
+              joinStageId: (stage.joinPointId && stageById.get(stage.joinPointId)?.canonicalId) || undefined,
             }
           : undefined,
       additional_data: stage.additionalData,
@@ -412,6 +421,26 @@ export const list = async (
   };
 };
 
+/** The working steps in the order a ticket meets them (routing nodes left out). */
+export const stepsInOrder = <S extends { id: string; stageType: string; isInitialStage: boolean }>(
+  stages: S[],
+  transitions: { fromStageId: string; toStageId: string }[],
+): S[] => {
+  const byId = new Map(stages.map((s) => [s.id, s]));
+  const queue = stages.filter((s) => s.isInitialStage).map((s) => s.id);
+  const seen = new Set(queue);
+  const steps: S[] = [];
+  while (queue.length > 0) {
+    const s = byId.get(queue.shift()!);
+    if (!s) continue;
+    if (!['FORK', 'JOIN', 'DECISION'].includes(s.stageType)) steps.push(s);
+    for (const t of transitions) {
+      if (t.fromStageId === s.id && !seen.has(t.toStageId)) { seen.add(t.toStageId); queue.push(t.toStageId); }
+    }
+  }
+  return steps;
+};
+
 /**
  * Lightweight picker directory of ACTIVE, latest-version workflows. Readable by
  * any authenticated user (see workflow.routes) — used by operational forms that
@@ -452,10 +481,12 @@ export const directory = async (
       workflowStatus: true,
       type: { select: { id: true, name: true } },
       site: { select: { id: true, code: true, name: true } },
+      stages: { where: { isDeleted: false }, select: { id: true, name: true, stageType: true, isInitialStage: true } },
+      transitions: { where: { isDeleted: false }, orderBy: { branchOrder: 'asc' }, select: { fromStageId: true, toStageId: true } },
     },
     orderBy: [{ name: 'asc' }],
   });
-  return { items };
+  return { items: items.map(({ stages, transitions, ...w }) => ({ ...w, steps: stepsInOrder(stages, transitions).map((s) => s.name) })) };
 };
 
 export const getById = async (id: string) => {
@@ -550,14 +581,61 @@ export const createShell = async (
   };
 };
 
+/** Marks the audit entry that says who published a version, and why. */
+const PUBLISH_FIELD = 'workflowPublish';
+
+/** Worth knowing, but no reason to refuse. */
+const publishWarnings = (nodes: WorkflowNode[]): string[] => {
+  const out: string[] = [];
+  const names = (list: string[]) => list.map((n) => `'${n}'`).join(', ');
+  const isStage = (n: WorkflowNode) => !['fork', 'join', 'decision'].includes(n.type ?? n.data.nodeType ?? 'stage');
+  const stuck = nodes.filter((n) => isStage(n) && (n.data.primary_actions ?? []).length + (n.data.secondary_actions ?? []).length === 0);
+  if (stuck.length > 0) out.push(`No actions on ${names(stuck.map((n) => n.data.label))}: a record that gets there cannot be moved on or closed`);
+
+  const open: string[] = [];
+  for (const n of nodes) {
+    (['primary', 'secondary'] as const).forEach((kind) => {
+      (n.data[`${kind}_actions`] ?? []).forEach((a, i) => {
+        const name = (a as { stage_status_name?: unknown }).stage_status_name;
+        const limited = (a.roles_id?.length ?? 0) + (a.employees_id?.length ?? 0) > 0;
+        const approved = (n.data.approvalPolicies ?? []).some((p) => p.actionType === kind && p.actionIndex === i && p.isActive !== false);
+        if (typeof name === 'string' && !limited && !approved && isApprovalAction({ name, hasApprovalPolicy: false })) open.push(`${name} (${n.data.label})`);
+      });
+    });
+  }
+  if (open.length > 0) out.push(`Anyone who can work on these records can do this: ${open.join(', ')}`);
+  if (!mailEnabled() && nodes.some((n) => n.data.basic_details?.email_notification === true)) {
+    out.push('E-mail is not set up on this server, so stages with e-mail switched on send in-app notifications only');
+  }
+  return out;
+};
+
 export const save = async (
   id: string,
   body: SaveWorkflowBody,
   userId: string | null
 ) => {
+  // With publish review on, what is published is the reviewed draft as it was
+  // submitted, never what the publisher's browser happens to send.
+  const reviewed = env.WORKFLOW_PUBLISH_REVIEW === 'true' ? await loadReviewed(id, userId) : null;
+  const flowJson = reviewed?.flowJson ?? body.flow_json;
+  const changeReason = (reviewed?.reason ?? body.change_reason ?? '').trim();
+  body = { ...body, flow_json: flowJson };
+
   // Step 1 — structural validation (outside the transaction)
-  const errors = validateWorkflowStructure(body.flow_json.nodes, body.flow_json.edges);
-  if (errors.length > 0) throw new WorkflowValidationError(errors);
+  const issues = findWorkflowIssues(flowJson.nodes, flowJson.edges);
+  if (issues.length > 0) throw new WorkflowValidationError(issues);
+  const notes = publishWarnings(flowJson.nodes);
+
+  const recordPublish = (tx: Prisma.TransactionClient, workflowId: string) =>
+    recordAudit(
+      {
+        entityType: 'Workflow', entityId: workflowId, action: 'UPDATE', module: 'WORKFLOW', criticality: 'CRITICAL',
+        field: PUBLISH_FIELD, newValue: 'PUBLISHED', reason: changeReason || null,
+        diff: { previousVersionId: workflowId === id ? null : id, submittedForReviewBy: reviewed?.requestedById ?? null } as Prisma.InputJsonValue,
+      },
+      { tx, userId: userId ?? undefined },
+    );
 
   // Step 2 — transaction
   return prisma.$transaction(
@@ -592,7 +670,10 @@ export const save = async (
           body.flow_json.edges,
         );
 
-        const warnings = [...graphWarnings];
+        await recordPublish(tx, id);
+        await tx.temporaryWorkflow.deleteMany({ where: { workflowId: id } });
+
+        const warnings = [...notes, ...graphWarnings];
         if ((body.workflow_roles ?? []).length > 0) {
           warnings.push('Participant roles deferred to compliance phase');
         }
@@ -605,6 +686,9 @@ export const save = async (
         };
       }
 
+      if (changeReason.length < 5) {
+        throw BadRequest('Say in a few words why the workflow is changed', { code: 'CHANGE_REASON_REQUIRED' });
+      }
       const { newWorkflowId, warnings } = await cloneIntoNewVersion(
         tx,
         id,
@@ -612,11 +696,14 @@ export const save = async (
         userId,
       );
 
+      await recordPublish(tx, newWorkflowId);
+      await tx.temporaryWorkflow.deleteMany({ where: { workflowId: id } });
+
       return {
         status: true,
         msg: 'Workflow saved as new version',
         workflow: { id: newWorkflowId, previousVersionId: id },
-        meta: { warnings, versionBumped: true },
+        meta: { warnings: [...notes, ...warnings], versionBumped: true },
       };
     },
     { timeout: 30_000, maxWait: 5_000 }
@@ -698,6 +785,16 @@ export const upsertDraft = async (workflowId: string, flowJson: unknown) => {
   return { status: true, msg: 'Draft saved' };
 };
 
+interface DraftReview { requestedById: string; requestedAt: string; reason: string }
+/** The review request is kept inside the draft, so any later change to the draft withdraws it. */
+const REVIEW_KEY = '_review';
+
+const splitDraft = (json: Prisma.JsonValue | null | undefined): { flowJson: Record<string, unknown> | null; review: DraftReview | null } => {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return { flowJson: null, review: null };
+  const { [REVIEW_KEY]: review, ...flowJson } = json as Record<string, unknown>;
+  return { flowJson, review: (review as DraftReview | undefined) ?? null };
+};
+
 export const getDraft = async (workflowId: string) => {
   const wf = await prisma.workflow.findUnique({
     where: { id: workflowId },
@@ -705,10 +802,48 @@ export const getDraft = async (workflowId: string) => {
   });
   if (!wf) throw NotFound(`Workflow ${workflowId} not found`);
 
-  const draft = await prisma.temporaryWorkflow.findUnique({
-    where: { workflowId },
+  const draft = await prisma.temporaryWorkflow.findUnique({ where: { workflowId } });
+  const { flowJson, review } = splitDraft(draft?.flowJson);
+  const requestedBy = review ? await prisma.user.findUnique({ where: { id: review.requestedById }, select: { name: true } }) : null;
+  return {
+    flow_json: flowJson,
+    updatedAt: draft?.updatedAt.toISOString() ?? null,
+    review: review ? { ...review, requestedByName: requestedBy?.name ?? 'Unknown user' } : null,
+  };
+};
+
+const parseFlow = (json: unknown): SaveWorkflowBody['flow_json'] => {
+  const parsed = SaveWorkflowBodySchema.shape.flow_json.safeParse(json);
+  if (!parsed.success) throw BadRequest('The draft is not complete yet', { issues: parsed.error.issues.slice(0, 20) });
+  return parsed.data;
+};
+
+/** Ask a second person to check the draft and publish it. The draft must already be publishable. */
+export const submitDraft = async (workflowId: string, reason: string, userId: string) => {
+  const draft = await prisma.temporaryWorkflow.findUnique({ where: { workflowId } });
+  const { flowJson } = splitDraft(draft?.flowJson);
+  if (!flowJson) throw BadRequest('There are no unpublished changes to submit');
+  const flow = parseFlow(flowJson);
+  const issues = findWorkflowIssues(flow.nodes, flow.edges);
+  if (issues.length > 0) throw new WorkflowValidationError(issues);
+
+  const review: DraftReview = { requestedById: userId, requestedAt: new Date().toISOString(), reason };
+  await prisma.$transaction(async (tx) => {
+    await tx.temporaryWorkflow.update({ where: { workflowId }, data: { flowJson: { ...flowJson, [REVIEW_KEY]: review } as unknown as Prisma.InputJsonValue } });
+    await recordAudit(
+      { entityType: 'Workflow', entityId: workflowId, action: 'UPDATE', module: 'WORKFLOW', field: PUBLISH_FIELD, newValue: 'SUBMITTED_FOR_REVIEW', reason },
+      { tx, userId },
+    );
   });
-  return { flow_json: draft?.flowJson ?? null };
+  return getDraft(workflowId);
+};
+
+const loadReviewed = async (workflowId: string, userId: string | null) => {
+  const draft = await prisma.temporaryWorkflow.findUnique({ where: { workflowId } });
+  const { flowJson, review } = splitDraft(draft?.flowJson);
+  if (!flowJson || !review) throw new HttpError(403, 'Submit the changes for review first; a second person then publishes them.', { code: 'REVIEW_REQUIRED' });
+  if (review.requestedById === userId) throw new HttpError(403, 'You submitted these changes, so a second person has to publish them.', { code: 'SECOND_PERSON_REQUIRED' });
+  return { flowJson: parseFlow(flowJson), reason: review.reason, requestedById: review.requestedById };
 };
 
 /**
@@ -720,3 +855,112 @@ export const deleteDraft = async (workflowId: string) => {
   await prisma.temporaryWorkflow.deleteMany({ where: { workflowId } });
 };
 
+
+// ─── Name, copies, versions, insights ─────────────────────────────────────────
+
+export const capabilities = () => ({ email: mailEnabled(), publishReview: env.WORKFLOW_PUBLISH_REVIEW === 'true' });
+
+/** Every version of the workflow that `id` is one of, newest first. */
+const lineage = async (id: string) => {
+  const wf = await prisma.workflow.findUnique({ where: { id }, select: { id: true, parentWorkflowId: true } });
+  if (!wf) throw NotFound(`Workflow ${id} not found`);
+  const rootId = wf.parentWorkflowId ?? wf.id;
+  return prisma.workflow.findMany({
+    where: { isDeleted: false, OR: [{ id: rootId }, { parentWorkflowId: rootId }] },
+    orderBy: { version: 'desc' },
+    select: {
+      id: true, version: true, workflowStatus: true, isLatestVersion: true, createdAt: true, createdBy: { select: { id: true, name: true } },
+      _count: { select: { flows: { where: { isCompleted: false, ticket: { isDeleted: false } } } } },
+    },
+  });
+};
+
+export const updateDetails = async (id: string, input: { name?: string; typeId?: string }) => {
+  const wf = await prisma.workflow.findUnique({ where: { id }, select: { isDeleted: true, isLatestVersion: true, typeId: true } });
+  if (!wf || wf.isDeleted) throw NotFound(`Workflow ${id} not found`);
+  if (!wf.isLatestVersion) throw BadRequest('Only the latest version can be changed');
+  if (input.typeId && input.typeId !== wf.typeId) {
+    const type = await prisma.workflowType.findUnique({ where: { id: input.typeId }, select: { isDeleted: true } });
+    if (!type || type.isDeleted) throw NotFound('Workflow type not found');
+    // A record's module, and who may see it, follow from its workflow's type.
+    const versions = await lineage(id);
+    const used = await prisma.ticketFlow.count({ where: { workflowId: { in: versions.map((v) => v.id) } } });
+    if (used > 0) throw Conflict('Records have been raised on this workflow, so its module cannot change. Make a copy instead.');
+  }
+  return prisma.workflow.update({
+    where: { id },
+    data: { ...(input.name ? { name: input.name } : {}), ...(input.typeId ? { typeId: input.typeId } : {}) },
+    select: { id: true, name: true, type: { select: { id: true, name: true } } },
+  });
+};
+
+/** A new workflow whose unpublished draft is a copy of this one as published (or of its draft, if never published). */
+export const duplicate = async (id: string, name: string, userId: string | null) => {
+  const source = await getById(id);
+  if (source.workflow.isDeleted) throw NotFound(`Workflow ${id} not found`);
+  const flow = source.flow_json.nodes.length > 0 ? source.flow_json : (await getDraft(id)).flow_json;
+  const copy = await createShell({ name, typeId: source.workflow.type?.id ?? null, siteId: source.workflow.site?.id ?? null }, userId);
+  if (flow) {
+    // Ids of the original's rows mean nothing in the copy.
+    const clean = JSON.parse(JSON.stringify(flow, (key, value) => (key === 'persistedStageId' ? undefined : value)));
+    await upsertDraft(copy.workflow.id, clean);
+  }
+  return copy;
+};
+
+export const versions = async (id: string) => {
+  const rows = await lineage(id);
+  const reasons = await prisma.auditTrailEntry.findMany({
+    where: { entityType: 'Workflow', entityId: { in: rows.map((r) => r.id) }, field: PUBLISH_FIELD, newValue: 'PUBLISHED' },
+    orderBy: { seq: 'desc' }, select: { entityId: true, reason: true },
+  });
+  return {
+    items: rows.map((r) => ({
+      id: r.id, version: r.version, workflowStatus: r.workflowStatus, isLatestVersion: r.isLatestVersion,
+      createdAt: r.createdAt.toISOString(), createdBy: r.createdBy,
+      changeReason: reasons.find((x) => x.entityId === r.id)?.reason ?? null,
+      openTickets: r._count.flows,
+    })),
+  };
+};
+
+/** Where records wait, over all versions: a stage keeps its identity from one version to the next. */
+export const insights = async (id: string) => {
+  const ids = (await lineage(id)).map((v) => v.id);
+  const live = { isDeleted: false };
+  const [stages, tracking, overdue] = await Promise.all([
+    prisma.workflowStage.findMany({
+      where: { workflowId: { in: ids }, isDeleted: false, stageType: { in: ['STAGE', 'AUDIT_FORMS'] } },
+      orderBy: { workflow: { version: 'desc' } }, // the current name of a renamed stage wins
+      select: {
+        id: true, name: true, canonicalId: true,
+        _count: { select: { currentForFlows: { where: { isCompleted: false, ticket: live } } } },
+      },
+    }),
+    prisma.ticketStageTracking.groupBy({
+      by: ['stageId'], where: { stage: { is: { workflowId: { in: ids } } }, ticket: live }, _count: { _all: true, durationSec: true }, _sum: { durationSec: true },
+    }),
+    prisma.slaTimer.groupBy({
+      by: ['stageId'],
+      where: { stage: { workflowId: { in: ids } }, ticket: live, completedAt: null, OR: [{ status: 'BREACHED' }, { status: { in: ['RUNNING', 'EXTENDED'] }, deadline: { lt: new Date() } }] },
+      _count: { _all: true },
+    }),
+  ]);
+  const byStage = new Map(tracking.map((t) => [t.stageId, t]));
+  const lateBy = new Map(overdue.map((o) => [o.stageId, o._count._all]));
+  const out = new Map<string, { canonicalId: string; name: string; openCount: number; overdueCount: number; visits: number; sec: number; finished: number }>();
+  for (const s of stages) {
+    const key = s.canonicalId || s.id;
+    const row = out.get(key) ?? { canonicalId: key, name: s.name, openCount: 0, overdueCount: 0, visits: 0, sec: 0, finished: 0 };
+    const t = byStage.get(s.id);
+    row.openCount += s._count.currentForFlows;
+    row.overdueCount += lateBy.get(s.id) ?? 0;
+    row.visits += t?._count._all ?? 0;
+    row.finished += t?._count.durationSec ?? 0;
+    row.sec += t?._sum.durationSec ?? 0;
+    out.set(key, row);
+  }
+  return {
+    stages: [...out.values()].map(({ sec, finished, ...r }) => ({ ...r, avgHours: finished > 0 ? Math.round((sec / finished / 3600) * 10) / 10 : null })),
+  };
+};

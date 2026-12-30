@@ -1,10 +1,4 @@
-/**
- * Canvas-state SLA editor.
- *
- * Reads / writes a single `EmbeddedSla` object on the selected stage node.
- * No API calls — the SLA materialises as a `SlaPolicy` (+ `SlaThreshold` rows)
- * on Publish via workflow.builder.buildWorkflowGraph.
- */
+/** Time limit for a stage. Changes stay in the draft until it is published. */
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Plus, Trash2 } from 'lucide-react';
@@ -68,15 +62,15 @@ export default function SlaPolicyEditor({
   const handleSave = () => {
     const hours = Number(durationHours);
     if (!Number.isFinite(hours) || hours <= 0) {
-      toast.error('Duration must be a positive number of hours');
+      toast.error('Enter a time limit in hours');
       return;
     }
     if (thresholds.some((t) => !t.name.trim())) {
-      toast.error('Every threshold needs a name');
+      toast.error('Every reminder needs a name');
       return;
     }
     if (thresholds.some((t) => t.percentage < 1 || t.percentage > 100)) {
-      toast.error('Threshold percentages must be 1–100');
+      toast.error('Reminder percentages must be between 1 and 100');
       return;
     }
 
@@ -92,7 +86,7 @@ export default function SlaPolicyEditor({
         targetStageCanonicalId: null,
       })),
     });
-    toast.success(value ? 'SLA updated' : 'SLA attached');
+    toast.success(value ? 'Time limit updated' : 'Time limit set');
     onClose();
   };
 
@@ -100,12 +94,12 @@ export default function SlaPolicyEditor({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`${value ? 'Edit' : 'Add'} SLA — ${stageName}`}
+      title={`${value ? 'Edit' : 'Set'} time limit — ${stageName}`}
     >
       <div className="space-y-4">
         <div>
           <label className="text-xs font-medium text-gray-700 mb-1 block">
-            Duration (hours)
+            Time limit (hours)
           </label>
           <Input
             type="number"
@@ -115,19 +109,19 @@ export default function SlaPolicyEditor({
             onChange={(e) => setDurationHours(e.target.value)}
           />
           <p className="text-xs text-gray-500 mt-1">
-            Total time a ticket has in this stage before breaching.
+            How long a ticket may stay in this stage before it is overdue.
           </p>
         </div>
 
         <div>
           <label className="text-xs font-medium text-gray-700 mb-1 block">
-            Business calendar
+            Working hours
           </label>
           <Select
             value={calendarId}
             onChange={(e) => setCalendarId(e.target.value)}
             options={[
-              { value: '', label: '24/7 (no calendar)' },
+              { value: '', label: 'Every hour counts (24/7)' },
               ...calendars.map((c) => ({
                 value: c.id,
                 label: `${c.name} (${c.timezone})`,
@@ -158,7 +152,7 @@ export default function SlaPolicyEditor({
         <div>
           <div className="flex items-center justify-between mb-2">
             <h4 className="text-xs font-semibold text-gray-700 uppercase tracking-wide">
-              Thresholds
+              Reminders before it is due
             </h4>
             <Button
               variant="ghost"
@@ -174,7 +168,7 @@ export default function SlaPolicyEditor({
           <div className="space-y-2">
             {thresholds.length === 0 && (
               <p className="text-xs text-gray-400 italic">
-                No thresholds — only the breach event will fire.
+                No reminders. People are told only when the ticket is overdue.
               </p>
             )}
             {thresholds.map((t, i) => (
@@ -205,12 +199,12 @@ export default function SlaPolicyEditor({
                     )
                   }
                 />
-                <span className="text-xs text-gray-500">%</span>
+                <span className="text-xs text-gray-500">% used</span>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => setThresholds((arr) => arr.filter((_, idx) => idx !== i))}
-                  aria-label="remove threshold"
+                  aria-label="Remove reminder"
                 >
                   <Trash2 size={14} className="text-red-500" />
                 </Button>
@@ -224,7 +218,7 @@ export default function SlaPolicyEditor({
             Cancel
           </Button>
           <Button variant="primary" onClick={handleSave}>
-            {value ? 'Save' : 'Attach'}
+            {value ? 'Save' : 'Set time limit'}
           </Button>
         </div>
       </div>

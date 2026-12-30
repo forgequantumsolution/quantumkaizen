@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { useNavigate, useParams } from 'react-router-dom';
 import { App, Alert, Button, Descriptions, Empty, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag } from 'antd';
 import { ArrowLeft, ClipboardCheck, Play, Send, CheckCircle2, XCircle, ShieldCheck, Plus, AlertTriangle } from 'lucide-react';
@@ -493,6 +494,8 @@ export default function CalibrationEventPage() {
           ]}
         />
       </div>
+
+      <ConnectedRecords type="CalibrationEvent" id={ev.id} />
 
       <AddStandardModal open={stdOpen} onClose={() => setStdOpen(false)} eventId={ev.id} />
       {signer.element}

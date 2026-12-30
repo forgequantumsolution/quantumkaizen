@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/utils';
 import { useState } from 'react';
 import { DatePicker, Input, Select, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -76,7 +77,7 @@ export default function DataReviewPage() {
       dataIndex: 'created_at',
       width: 160,
       render: (v: string) => (
-        <span className="text-xs text-gray-600 whitespace-nowrap">{new Date(v).toLocaleString()}</span>
+        <span className="text-xs text-gray-600 whitespace-nowrap">{formatDateTime(v)}</span>
       ),
     },
     {

@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -243,7 +244,7 @@ function NcCard({
           title={overdue ? 'Overdue' : undefined}
         >
           <CalendarClock size={13} />
-          {nc.due_date ? new Date(nc.due_date).toLocaleDateString() : 'No due date'}
+          {nc.due_date ? formatDate(nc.due_date) : 'No due date'}
         </span>
 
         {nc.capa ? (

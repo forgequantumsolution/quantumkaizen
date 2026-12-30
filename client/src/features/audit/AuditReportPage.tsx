@@ -1,3 +1,6 @@
+import { formatDate, formatDateTime } from '@/lib/utils';
+import { savePrintedReport } from '@/lib/saveReport';
+import { useRef } from 'react';
 import { Link, useParams } from "react-router-dom";
 import { Spin } from "antd";
 import { ArrowLeft, Printer } from "lucide-react";
@@ -5,6 +8,7 @@ import { useAuditReport, type AuditReport } from "@/lib/api/audit";
 
 export default function AuditReportPage() {
   const { id } = useParams<{ id: string }>();
+  const page = useRef<HTMLDivElement>(null);
   const { data, isLoading } = useAuditReport(id);
   const r = data?.data;
 
@@ -28,7 +32,10 @@ export default function AuditReportPage() {
           Back to register
         </Link>
         <button
-          onClick={() => window.print()}
+          onClick={() => {
+            savePrintedReport({ type: 'AuditRegister', id: id!, name: `${r.register.register_number} audit report` }, page.current);
+            window.print();
+          }}
           className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 text-white px-3 py-1.5 text-sm font-medium hover:bg-blue-700"
         >
           <Printer size={14} />
@@ -36,7 +43,7 @@ export default function AuditReportPage() {
         </button>
       </div>
 
-      <div className="bg-white rounded-xl border border-gray-200 print:border-0 p-8 print:p-0 text-gray-900">
+      <div ref={page} className="bg-white rounded-xl border border-gray-200 print:border-0 p-8 print:p-0 text-gray-900">
         {/* Header */}
         <div className="border-b-2 border-gray-800 pb-4 mb-6">
           <div className="flex items-start justify-between">
@@ -48,7 +55,7 @@ export default function AuditReportPage() {
               <div className="font-mono text-sm text-gray-800">
                 {r.register.register_number}
               </div>
-              <div>Generated {new Date(r.generated_at).toLocaleString()}</div>
+              <div>Generated {formatDateTime(r.generated_at)}</div>
             </div>
           </div>
         </div>
@@ -246,7 +253,7 @@ export default function AuditReportPage() {
                     {s.user_name}
                   </span>
                   <span className="text-gray-500">
-                    {new Date(s.signed_at).toLocaleString()}
+                    {formatDateTime(s.signed_at)}
                   </span>
                 </li>
               ))}
@@ -306,7 +313,7 @@ function Tag({ children }: { children: React.ReactNode }) {
 }
 
 function fmtDate(d: string) {
-  return new Date(d).toLocaleDateString();
+  return formatDate(d);
 }
 
 export type { AuditReport };

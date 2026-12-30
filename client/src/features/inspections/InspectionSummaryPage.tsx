@@ -2,9 +2,10 @@
 // browser's print dialog. Built from the same record as the detail page:
 // nothing is calculated here.
 import { Link, useParams } from 'react-router-dom';
+import { savePrintedReport } from '@/lib/saveReport';
 import { Button } from 'antd';
 import { ArrowLeft, Printer } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import PageContainer from '@/components/layout/PageContainer';
 import { useRecordSignatures } from '@/components/record/recordApi';
 import { ErrorState, Loading, fmtDate, fmtDateTime } from '@/components/record/RecordParts';
@@ -25,6 +26,7 @@ const none = (text: string) => <p className="text-[12.5px] text-gray-600">{text}
 
 export default function InspectionSummaryPage() {
   const { id = '' } = useParams<{ id: string }>();
+  const page = useRef<HTMLElement>(null);
   const { data: i, isLoading, isError, error, refetch } = useInspection(id);
   const sigs = useRecordSignatures(`/inspections/${id}`, !!i);
 
@@ -44,10 +46,10 @@ export default function InspectionSummaryPage() {
     <PageContainer maxWidth="5xl">
       <div className="no-print flex flex-wrap items-center justify-between gap-3 print:hidden">
         {back}
-        <Button type="primary" icon={<Printer size={14} />} onClick={() => exportToPrint(`${i.inspection_no} inspection summary`)}>Print or save as PDF</Button>
+        <Button type="primary" icon={<Printer size={14} />} onClick={() => { savePrintedReport({ type: 'Inspection', id: i.id, name: `${i.inspection_no} inspection summary` }, page.current); exportToPrint(`${i.inspection_no} inspection summary`); }}>Print or save as PDF</Button>
       </div>
 
-      <article className="space-y-5 rounded-lg border border-gray-200 bg-white p-8 print:border-0 print:p-0">
+      <article ref={page} className="space-y-5 rounded-lg border border-gray-200 bg-white p-8 print:border-0 print:p-0">
         <header className="border-b-2 border-gray-800 pb-3">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>

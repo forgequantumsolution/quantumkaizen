@@ -1,311 +1,232 @@
-import { useState } from 'react';
-import {
-  ArrowRight,
-  CircleDot,
-  GitBranch,
-  Merge,
-  MousePointer2,
-  Plus,
-  Spline,
-  Split,
-  Trash2,
-} from 'lucide-react';
-import { Button, Select } from '@/components/ui';
-import StageInspector from './StageInspector';
-import ForkInspector from './ForkInspector';
-import JoinInspector from './JoinInspector';
-import DecisionInspector from './DecisionInspector';
-import type {
-  DecisionNodeData,
-  ForkNodeData,
-  JoinNodeData,
-  NodeKind,
-  StageNodeData,
-  WorkflowFlowEdge,
-  WorkflowFlowNode,
-  WorkflowNodeData,
-} from '../builder.types';
+/** Side panel for whatever is selected on the canvas. */
+import { useEffect, useState } from 'react';
+import { Trash2, X } from 'lucide-react';
+import { Button, Input, Select } from '@/components/ui';
 import type { WorkflowStageStatus } from '@/lib/api/workflowLookups';
+import type { JoinNodeData, StageNodeData, WorkflowNodeData } from '../builder.types';
+import type { CheckIssue } from '../lib/checks';
+import { connect, connectProblem, disconnect, findJoin, setInitial, type AddKind, type Graph } from '../lib/graphOps';
+import { KIND_HELP, KIND_LABEL } from '../lib/wording';
+import PathEditor from './PathEditor';
+import StagePanel, { type StageTab } from './StagePanel';
+import { AddButton, Block, IconButton } from './parts';
 
 interface Props {
   workflowId: string;
-  /** Owning site of the workflow (null = global) — scopes stage role/user pickers. */
-  workflowSiteId?: string | null;
-  selectedNode: WorkflowFlowNode | null;
-  onNodeUpdate: (id: string, data: WorkflowNodeData) => void;
-  onNodeDelete: (id: string) => void;
-  allNodes: WorkflowFlowNode[];
+  siteId: string | null;
+  graph: Graph;
+  selectedId: string | null;
+  issues: CheckIssue[];
   stageStatuses: WorkflowStageStatus[];
-  edges: WorkflowFlowEdge[];
-  onConnect: (source: string, target: string) => void;
-  onDisconnect: (source: string, target: string) => void;
+  onCommit: (update: (g: Graph) => Graph, key?: string) => void;
+  onAdd: (kind: AddKind, where: { edgeId?: string; afterId?: string }) => void;
+  onDelete: (id: string) => void;
+  onSelect: (id: string | null) => void;
 }
 
-const nodeLabel = (n: WorkflowFlowNode): string =>
-  (n.data as { label?: string }).label || 'Untitled';
+export default function InspectorPanel({
+  workflowId,
+  siteId,
+  graph,
+  selectedId,
+  issues,
+  stageStatuses,
+  onCommit,
+  onAdd,
+  onDelete,
+  onSelect,
+}: Props) {
+  const [tab, setTab] = useState<StageTab>('steps');
+  const node = graph.nodes.find((n) => n.id === selectedId);
 
-/**
- * Panel-side alternative to dragging the gold handle on the canvas: pick a
- * target stage and wire the selected node to it. Outgoing links can be added or
- * removed here; incoming links are listed read-only (remove from their source).
- */
-function ConnectionsSection({
-  selectedNode,
-  allNodes,
-  edges,
-  onConnect,
-  onDisconnect,
-}: {
-  selectedNode: WorkflowFlowNode;
-  allNodes: WorkflowFlowNode[];
-  edges: WorkflowFlowEdge[];
-  onConnect: (source: string, target: string) => void;
-  onDisconnect: (source: string, target: string) => void;
-}) {
-  const [targetId, setTargetId] = useState('');
-  const byId = (id: string) => allNodes.find((n) => n.id === id);
-  const outgoing = edges.filter((e) => e.source === selectedNode.id);
-  const incoming = edges.filter((e) => e.target === selectedNode.id);
-  const candidates = allNodes.filter(
-    (n) => n.id !== selectedNode.id && !outgoing.some((e) => e.target === n.id),
+  useEffect(() => {
+    setTab('steps');
+  }, [selectedId]);
+
+  if (!node) {
+    return (
+      <div className="p-5 text-sm text-gray-600 space-y-3">
+        <h2 className="text-base font-semibold text-gray-900">
+          {graph.nodes.length ? 'Nothing selected' : 'Start here'}
+        </h2>
+        {graph.nodes.length ? (
+          <p>Select a stage to set what happens there, who does it, its forms and its time limit.</p>
+        ) : (
+          <>
+            <p>A workflow is a chain of stages. Add the first one: that is where tickets start.</p>
+            <Button onClick={() => onAdd('stage', {})}>Add the first stage</Button>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  const setData = (data: WorkflowNodeData, key?: string) =>
+    onCommit(
+      (g) => ({ ...g, nodes: g.nodes.map((n) => (n.id === node.id ? { ...n, data } : n)) }),
+      key ? `${node.id}:${key}` : undefined,
+    );
+
+  const own = issues.filter((i) => i.nodeId === node.id);
+  const connections = (
+    <Connections graph={graph} nodeId={node.id} onCommit={onCommit} onAdd={onAdd} onSelect={onSelect} />
   );
 
   return (
-    <div className="rounded-xl border border-gray-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-100 bg-gray-50/40">
-        <span
-          className="w-6 h-6 rounded-lg flex items-center justify-center"
-          style={{ background: '#EEF2FF', color: '#6366F1' }}
-        >
-          <Spline size={13} strokeWidth={2} />
-        </span>
-        <h4 className="text-[11px] font-bold text-gray-700 uppercase tracking-wider">
-          Connections
-        </h4>
-      </div>
-      <div className="p-3 space-y-3">
-        <div>
-          <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">
-            Connects to
-          </div>
-          {outgoing.length === 0 ? (
-            <p className="text-[11px] text-gray-400 italic px-0.5">
-              No outgoing connections yet.
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {outgoing.map((e) => {
-                const t = byId(e.target);
-                return (
-                  <div
-                    key={e.id}
-                    className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50/60 p-1.5"
-                  >
-                    <ArrowRight size={13} className="text-indigo-500 shrink-0" />
-                    <span className="flex-1 min-w-0 text-[13px] text-gray-800 truncate">
-                      {t ? nodeLabel(t) : 'Unknown'}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="remove connection"
-                      onClick={() => onDisconnect(e.source, e.target)}
-                      className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+    <div className="flex flex-col h-full">
+      <header className="flex items-center gap-2 px-4 py-3 border-b border-gray-200">
+        <div className="flex-1 min-w-0">
+          <h2 className="text-base font-semibold text-gray-900 truncate">{node.data.label || 'No name'}</h2>
+          <p className="text-xs text-gray-600">{KIND_HELP[node.type]}</p>
         </div>
+        <IconButton label={`Delete ${node.data.label}`} danger onClick={() => onDelete(node.id)}>
+          <Trash2 size={15} />
+        </IconButton>
+        <IconButton label="Close panel" onClick={() => onSelect(null)}>
+          <X size={16} />
+        </IconButton>
+      </header>
 
-        <div className="flex items-center gap-1.5">
-          <Select
-            value={targetId}
-            onChange={(e) => setTargetId(e.target.value)}
-            disabled={candidates.length === 0}
-            options={[
-              {
-                value: '',
-                label: candidates.length ? 'Select a stage…' : 'No stages available',
-              },
-              ...candidates.map((n) => ({ value: n.id, label: nodeLabel(n) })),
-            ]}
-            className="flex-1 !bg-white"
+      <div className="flex-1 overflow-y-auto px-4 pb-24">
+        {/* The bottom space keeps the last control clear of the chat button. */}
+        {own.length > 0 && (
+          <ul className="mt-3 rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 space-y-1 text-xs">
+            {own.map((i) => (
+              <li key={i.id} className={i.severity === 'error' ? 'text-red-700' : 'text-amber-800'}>
+                <span className="font-semibold">{i.severity === 'error' ? 'Fix: ' : 'Check: '}</span>
+                {i.message}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {node.type === 'stage' ? (
+          <StagePanel
+            // A new stage starts with fresh open/closed sections.
+            key={node.id}
+            workflowId={workflowId}
+            siteId={siteId}
+            data={node.data as StageNodeData}
+            stageStatuses={stageStatuses}
+            onChange={setData}
+            onMakeStart={() => onCommit((g) => ({ ...g, nodes: setInitial(g.nodes, node.id) }))}
+            connections={connections}
+            tab={tab}
+            onTabChange={setTab}
           />
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!targetId}
-            onClick={() => {
-              if (!targetId) return;
-              onConnect(selectedNode.id, targetId);
-              setTargetId('');
-            }}
-          >
-            <Plus size={14} />
-            <span className="ml-1">Connect</span>
-          </Button>
-        </div>
+        ) : (
+          <>
+            <section className="py-4 border-b border-gray-100">
+              <Input
+                label="Name"
+                aria-label="Name"
+                value={node.data.label}
+                maxLength={100}
+                onChange={(e) => setData({ ...node.data, label: e.target.value }, 'label')}
+              />
+            </section>
 
-        {incoming.length > 0 && (
-          <div>
-            <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">
-              Connected from
-            </div>
-            <div className="space-y-1.5">
-              {incoming.map((e) => {
-                const s = byId(e.source);
-                return (
-                  <div
-                    key={e.id}
-                    className="flex items-center gap-2 rounded-lg border border-gray-100 bg-white p-1.5"
-                  >
-                    <ArrowRight size={13} className="text-gray-300 shrink-0" />
-                    <span className="flex-1 min-w-0 text-[12px] text-gray-500 truncate">
-                      {s ? nodeLabel(s) : 'Unknown'}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="remove connection"
-                      onClick={() => onDisconnect(e.source, e.target)}
-                      className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+            {node.type === 'decision' && (
+              <Block title="Paths" hint="Checked from top to bottom. The first rule that matches wins.">
+                <PathEditor
+                  graph={graph}
+                  decisionId={node.id}
+                  onChange={(u, key) => onCommit(u, key ? `${node.id}:${key}` : undefined)}
+                />
+              </Block>
+            )}
+
+            {node.type === 'join' && (
+              <Block title="Continue when">
+                <Select
+                  aria-label="Continue when"
+                  value={(node.data as JoinNodeData).joinType}
+                  onChange={(e) =>
+                    setData({ ...(node.data as JoinNodeData), joinType: e.target.value as JoinNodeData['joinType'] })
+                  }
+                  options={[
+                    { value: 'AND', label: 'Every branch is finished' },
+                    { value: 'OR', label: 'The first branch is finished' },
+                  ]}
+                />
+              </Block>
+            )}
+
+            <Block
+              title={node.type === 'fork' ? 'Branches' : node.type === 'decision' ? 'Goes to' : 'What comes next'}
+              hint={
+                node.type === 'fork'
+                  ? findJoin(graph, node.id)
+                    ? 'All of these start together.'
+                    : `Each branch must lead to a "${KIND_LABEL.join}".`
+                  : undefined
+              }
+            >
+              {connections}
+            </Block>
+          </>
         )}
       </div>
     </div>
   );
 }
 
-const KIND_META: Record<
-  NodeKind,
-  { label: string; icon: React.ElementType; color: string; tint: string; ring: string }
-> = {
-  stage: { label: 'Stage', icon: CircleDot, color: '#475569', tint: '#F1F5F9', ring: '#E2E8F0' },
-  fork: { label: 'Fork', icon: Split, color: '#7C3AED', tint: '#F5F3FF', ring: '#DDD6FE' },
-  join: { label: 'Join', icon: Merge, color: '#6D28D9', tint: '#EDE9FE', ring: '#DDD6FE' },
-  decision: {
-    label: 'Decision',
-    icon: GitBranch,
-    color: '#D97706',
-    tint: '#FFFBEB',
-    ring: '#FDE68A',
-  },
-};
-
-const Shell = ({ children }: { children: React.ReactNode }) => (
-  <div className="h-full rounded-2xl border border-gray-200/80 bg-white/90 backdrop-blur shadow-sm overflow-hidden flex flex-col">
-    {children}
-  </div>
-);
-
-export default function InspectorPanel({
-  workflowId,
-  workflowSiteId,
-  selectedNode,
-  onNodeUpdate,
-  onNodeDelete,
-  allNodes,
-  stageStatuses,
-  edges,
-  onConnect,
-  onDisconnect,
-}: Props) {
-  if (!selectedNode) {
-    return (
-      <Shell>
-        <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-3">
-          <span className="w-12 h-12 rounded-2xl bg-gray-50 ring-1 ring-gray-100 flex items-center justify-center text-gray-300">
-            <MousePointer2 size={22} />
-          </span>
-          <div>
-            <h3 className="text-sm font-semibold text-gray-800">Inspector</h3>
-            <p className="text-xs text-gray-400 mt-1 max-w-[200px]">
-              Select a node on the canvas to edit its properties.
-            </p>
-          </div>
-        </div>
-      </Shell>
-    );
-  }
-
-  const kind = (selectedNode.type ?? 'stage') as NodeKind;
-  const meta = KIND_META[kind] ?? KIND_META.stage;
-  const Icon = meta.icon;
-  const handleChange = (data: WorkflowNodeData) => onNodeUpdate(selectedNode.id, data);
+function Connections({
+  graph,
+  nodeId,
+  onCommit,
+  onAdd,
+  onSelect,
+}: Pick<Props, 'graph' | 'onCommit' | 'onAdd' | 'onSelect'> & { nodeId: string }) {
+  const node = graph.nodes.find((n) => n.id === nodeId)!;
+  const out = graph.edges.filter((e) => e.source === nodeId);
+  const single = node.type === 'stage' || node.type === 'join';
+  const targets = graph.nodes.filter((n) => connectProblem(graph, nodeId, n.id) === null);
+  const word = node.type === 'fork' ? 'branch' : node.type === 'decision' ? 'path' : 'stage';
 
   return (
-    <Shell>
-      {/* Header with node-type identity + delete. */}
-      <div
-        className="px-4 py-3.5 border-b border-gray-100"
-        style={{ background: `linear-gradient(180deg, ${meta.tint} 0%, #FFFFFF 100%)` }}
-      >
-        <div className="flex items-center gap-3">
-          <span
-            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ring-1"
-            style={{ backgroundColor: '#fff', color: meta.color, boxShadow: `0 0 0 1px ${meta.ring}` }}
-          >
-            <Icon size={18} strokeWidth={2} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: meta.color }}>
-              {meta.label} settings
-            </div>
-            <div className="text-sm font-semibold text-gray-900 truncate">
-              {(selectedNode.data as { label?: string }).label || 'Untitled'}
-            </div>
-          </div>
-          <button
-            onClick={() => onNodeDelete(selectedNode.id)}
-            className="shrink-0 flex items-center gap-1 text-xs font-medium text-red-600 hover:text-white hover:bg-red-500 border border-red-200 hover:border-red-500 rounded-lg px-2 py-1.5 transition-colors"
-            title="Delete this node"
-          >
-            <Trash2 size={13} />
-            <span>Delete</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="flex-1 min-h-0 overflow-auto p-4 space-y-3.5">
-        <ConnectionsSection
-          selectedNode={selectedNode}
-          allNodes={allNodes}
-          edges={edges}
-          onConnect={onConnect}
-          onDisconnect={onDisconnect}
+    <>
+      {out.length === 0 && (
+        <p className="text-sm text-gray-600">
+          {node.type === 'stage' ? 'Nothing. The ticket is completed after this stage.' : 'Nothing yet.'}
+        </p>
+      )}
+      <ul className="space-y-1.5">
+        {out.map((e) => {
+          const label = graph.nodes.find((n) => n.id === e.target)?.data.label || 'No name';
+          return (
+            <li key={e.id} className="flex items-center rounded-lg border border-gray-200 pl-3 pr-1 py-1">
+              <button
+                type="button"
+                className="flex-1 min-w-0 text-left text-sm text-gray-900 truncate hover:underline"
+                onClick={() => onSelect(e.target)}
+              >
+                {label}
+              </button>
+              <IconButton label={`Remove the arrow to ${label}`} danger onClick={() => onCommit((g) => disconnect(g, e.id))}>
+                <Trash2 size={13} />
+              </IconButton>
+            </li>
+          );
+        })}
+      </ul>
+      <AddButton
+        label={out.length && single ? 'Add a stage in between' : `Add a ${word}`}
+        onClick={() => onAdd('stage', { afterId: nodeId })}
+      />
+      {/* A stage has one arrow out, so linking to an existing node is only
+          offered while it has none. */}
+      {targets.length > 0 && (!single || out.length === 0) && (
+        <Select
+          aria-label="Connect to an existing stage"
+          value=""
+          onChange={(e) => e.target.value && onCommit((g) => connect(g, nodeId, e.target.value))}
+          options={[
+            { value: '', label: 'Or connect to…' },
+            ...targets.map((t) => ({ value: t.id, label: t.data.label || 'No name' })),
+          ]}
         />
-        {kind === 'stage' && (
-          <StageInspector
-            workflowId={workflowId}
-            workflowSiteId={workflowSiteId}
-            data={selectedNode.data as StageNodeData}
-            onChange={handleChange}
-            stageStatuses={stageStatuses}
-          />
-        )}
-        {kind === 'fork' && (
-          <ForkInspector
-            data={selectedNode.data as ForkNodeData}
-            onChange={handleChange}
-            allNodes={allNodes}
-          />
-        )}
-        {kind === 'join' && (
-          <JoinInspector data={selectedNode.data as JoinNodeData} onChange={handleChange} />
-        )}
-        {kind === 'decision' && (
-          <DecisionInspector data={selectedNode.data as DecisionNodeData} onChange={handleChange} />
-        )}
-      </div>
-    </Shell>
+      )}
+    </>
   );
 }

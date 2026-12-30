@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Input, Modal, Select, Tooltip, message } from 'antd';
@@ -308,7 +309,7 @@ const CAPA_BASE_COLUMNS: Column<Capa>[] = [
   {
     key: 'due_date',
     header: 'Due',
-    render: (r) => (r.due_date ? new Date(r.due_date).toLocaleDateString() : '—'),
+    render: (r) => (r.due_date ? formatDate(r.due_date) : '—'),
   },
 ];
 

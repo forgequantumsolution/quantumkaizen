@@ -27,6 +27,7 @@ router.get('/form_draft/get/:id/', requirePermission('form.read'), validate(IdPa
 router.post('/form/create/', requirePermission('form.create'), validate(CreateFormSchema), asyncHandler(ctrl.createForm));
 router.post('/form/fields/create/:id/', requirePermission('form.update'), validate(IdParamSchema, 'params'), validate(SaveFormFieldsSchema), asyncHandler(ctrl.saveFormFields));
 router.post('/form_draft/save/:id/', requirePermission('form.update'), validate(IdParamSchema, 'params'), validate(SaveDraftSchema), asyncHandler(ctrl.saveDraft));
+router.delete('/form_draft/delete/:id/', requirePermission('form.update'), validate(IdParamSchema, 'params'), asyncHandler(ctrl.deleteDraft));
 router.delete('/form/delete/:id/', requirePermission('form.delete'), validate(IdParamSchema, 'params'), asyncHandler(ctrl.deleteForm));
 
 // Form types (checklist categories)

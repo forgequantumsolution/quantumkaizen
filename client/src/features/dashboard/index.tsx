@@ -4,7 +4,7 @@
 // /dashboard/records, and each module's own overview. A module the signed-in
 // user may not read is never requested, and its tiles and charts are left out.
 import type { ReactElement } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Select, Segmented } from 'antd';
 import { ShieldCheck, RefreshCw, Printer, FolderOpen, Hourglass, Percent, FileText, GraduationCap, Ruler, ShieldAlert, Microscope } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, LabelList } from 'recharts';
@@ -22,6 +22,7 @@ import { attentionItems as limsAlerts } from '@/features/lims/LimsDashboardPage'
 import { alerts as lmsAlerts } from '@/features/lms/LmsDashboardPage';
 import { alertItems as calibrationAlerts } from '@/features/calibration/CalibrationDashboardPage';
 import { alerts as riskAlerts } from '@/features/risk/RiskDashboardPage';
+import { useMyWork } from '@/lib/api/ticket';
 import { useQualityRecords } from './api';
 
 const PERIODS = [
@@ -44,6 +45,28 @@ function TallChart({ rows, empty, children }: { rows: number; empty?: string | f
   const height = Math.max(200, rows * 30 + 40);
   if (empty) return <div className="flex items-center justify-center text-center text-sm text-gray-400" style={{ height }}>{empty}</div>;
   return <div style={{ height }}><ResponsiveContainer>{children}</ResponsiveContainer></div>;
+}
+
+/** What needs the signed-in person, above the company-wide figures. Hidden when nothing does. */
+function MyWorkStrip() {
+  const { data } = useMyWork();
+  if (!data || data.counts.actionable === 0) return null;
+  const parts = [
+    { list: 'approvals', n: data.counts.approvals, text: 'to approve' },
+    { list: 'forms', n: data.counts.forms, text: data.counts.forms === 1 ? 'form to fill in' : 'forms to fill in' },
+    { list: 'assigned', n: data.counts.assigned, text: 'assigned to you' },
+  ].filter((p) => p.n > 0);
+  return (
+    <section aria-label="My work" className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-gray-200 border-l-4 border-l-[#C9A84C] bg-white px-4 py-3">
+      <h2 className="text-sm font-semibold text-gray-900">Waiting for you</h2>
+      {parts.map((p) => (
+        <Link key={p.list} to={`/my-work?list=${p.list}`} className="text-sm text-gray-700 hover:text-blue-700 hover:underline">
+          <span className="font-semibold tabular-nums text-gray-900">{p.n}</span> {p.text}
+        </Link>
+      ))}
+      <Link to="/my-work" className="ml-auto text-sm font-medium text-blue-700 hover:underline">Open My work</Link>
+    </section>
+  );
 }
 
 export default function QualityDashboard() {
@@ -193,6 +216,8 @@ export default function QualityDashboard() {
             <p className="text-sm text-gray-700">Your account does not have read access to any module that reports here. Ask an administrator to grant it in Access Control.</p>
           </Widget>
         )}
+
+        <MyWorkStrip />
 
         {/* ── KPI strip ── */}
         <KpiStrip>

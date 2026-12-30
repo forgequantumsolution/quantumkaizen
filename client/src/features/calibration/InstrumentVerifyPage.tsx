@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime } from '@/lib/utils';
 import { useParams } from 'react-router-dom';
 import { Spin } from 'antd';
 import { CheckCircle2, XCircle, AlertTriangle, Ruler } from 'lucide-react';
@@ -61,14 +62,14 @@ export default function InstrumentVerifyPage() {
               <Row label="Status" value={data.calibration_status.replace(/_/g, ' ')} />
               <Row
                 label="Last calibrated"
-                value={data.last_calibrated_at ? new Date(data.last_calibrated_at).toLocaleDateString() : '—'}
+                value={data.last_calibrated_at ? formatDate(data.last_calibrated_at) : '—'}
               />
               <Row
                 label="Next due"
                 value={
                   data.calibration_due_at ? (
                     <span className={data.days_until_due !== null && data.days_until_due < 0 ? 'text-red-600 font-semibold' : ''}>
-                      {new Date(data.calibration_due_at).toLocaleDateString()}
+                      {formatDate(data.calibration_due_at)}
                       {data.days_until_due !== null && (
                         <span className="text-gray-400 font-normal ml-1">
                           ({data.days_until_due < 0 ? `${-data.days_until_due} days overdue` : `in ${data.days_until_due} days`})
@@ -83,7 +84,7 @@ export default function InstrumentVerifyPage() {
             </dl>
 
             <p className="text-[10px] text-gray-400 mt-5">
-              Checked live at {new Date(data.verified_at).toLocaleString()} — not read from the sticker.
+              Checked live at {formatDateTime(data.verified_at)} — not read from the sticker.
             </p>
           </div>
         )}

@@ -295,7 +295,7 @@ export default function GeneralTab() {
             <AntInput />
           </AppForm.Item>
           <AppForm.Item label="Address" name="address" className="col-span-2">
-            <AntInput.TextArea rows={2} placeholder="Street, city, state, country" />
+            <AntInput.TextArea rows={2} placeholder="Plot / survey no., industrial area, city, state, PIN code" />
           </AppForm.Item>
           <AppForm.Item
             label="Website"
@@ -310,7 +310,7 @@ export default function GeneralTab() {
               },
             ]}
           >
-            <AntInput placeholder="https://example.com" />
+            <AntInput placeholder="https://www.example.in" />
           </AppForm.Item>
         </div>
       </div>
@@ -323,15 +323,15 @@ export default function GeneralTab() {
         </p>
         <div className="grid grid-cols-2 gap-x-4">
           <AppForm.Item
-            label="Manufacturing / Testing Licence No."
+            label="Drug Manufacturing / Testing Licence No."
             name="licenceNo"
             className="col-span-2"
             rules={[{ max: 80, message: 'Must be at most 80 characters' }]}
           >
-            <AntInput maxLength={80} />
+            <AntInput maxLength={80} placeholder="As printed on the licence issued by the State Licensing Authority" />
           </AppForm.Item>
           <AppForm.Item label="Phone" name="phone" rules={[{ max: 40, message: 'Must be at most 40 characters' }]}>
-            <AntInput maxLength={40} />
+            <AntInput maxLength={40} placeholder="+91 ..." />
           </AppForm.Item>
           <AppForm.Item
             label="Email"
@@ -341,7 +341,7 @@ export default function GeneralTab() {
               { max: 120, message: 'Must be at most 120 characters' },
             ]}
           >
-            <AntInput maxLength={120} placeholder="qc@example.com" />
+            <AntInput maxLength={120} placeholder="qa@example.in" />
           </AppForm.Item>
         </div>
       </div>

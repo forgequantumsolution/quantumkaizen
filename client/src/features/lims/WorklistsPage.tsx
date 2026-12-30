@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useState, useEffect } from 'react';
 import { App, Button, Drawer, Input, InputNumber, Select, Space, Table } from 'antd';
 import { Layers, TestTube, Plus, Search } from 'lucide-react';
@@ -61,7 +62,7 @@ export default function WorklistsPage() {
             title: 'Status', width: 120,
             render: (_: unknown, r) => <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${WORKLIST_STATUS_BADGE[r.status]}`}>{WORKLIST_STATUS_LABELS[r.status]}</span>,
           },
-          { title: 'Created', width: 120, render: (_: unknown, r) => new Date(r.created_at).toLocaleDateString() },
+          { title: 'Created', width: 120, render: (_: unknown, r) => formatDate(r.created_at) },
         ]}
       />
 

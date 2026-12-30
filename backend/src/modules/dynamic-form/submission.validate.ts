@@ -19,10 +19,24 @@ const NUMBER = new Set(['number', 'slider']);
 const DATE = new Set(['date']);
 const TIME = new Set(['time']);
 const SELECTION = new Set(['checkbox', 'multi_text']);
+const FILE = new Set(['file', 'image']);
 
 const isEmpty = (v: unknown) =>
   v === undefined || v === null || v === '' ||
   (Array.isArray(v) && v.length === 0);
+
+// Compared as text, because the rule editor stores every value as text while
+// answers may be numbers or yes/no values. Same as the client.
+const listed = (list: unknown[], v: unknown) => list.some((x) => String(x) === String(v ?? ''));
+
+const parse = (raw: unknown): unknown => {
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
 
 const matchCondition = (c: Condition, get: Lookup): boolean => {
   const a = get(c.sectionName, c.fieldName);
@@ -30,23 +44,25 @@ const matchCondition = (c: Condition, get: Lookup): boolean => {
   switch (c.operator) {
     case 'is_empty':     return isEmpty(a);
     case 'is_not_empty': return !isEmpty(a);
-    case 'equals':       return Array.isArray(a) ? a.includes(e) : String(a ?? '') === String(e ?? '');
-    case 'not_equals':   return !(Array.isArray(a) ? a.includes(e) : String(a ?? '') === String(e ?? ''));
+    case 'equals':       return Array.isArray(a) ? a.some((v) => String(v) === String(e ?? '')) : String(a ?? '') === String(e ?? '');
+    case 'not_equals':   return !(Array.isArray(a) ? a.some((v) => String(v) === String(e ?? '')) : String(a ?? '') === String(e ?? ''));
     case 'in': {
       const list = Array.isArray(e) ? e : [e];
-      return Array.isArray(a) ? a.some((v) => list.includes(v)) : list.includes(a);
+      return Array.isArray(a) ? a.some((v) => listed(list, v)) : listed(list, a);
     }
     case 'not_in': {
       const list = Array.isArray(e) ? e : [e];
-      return Array.isArray(a) ? !a.some((v) => list.includes(v)) : !list.includes(a);
+      return Array.isArray(a) ? !a.some((v) => listed(list, v)) : !listed(list, a);
     }
     case 'contains':
+      if (Array.isArray(a)) return a.some((v) => String(v) === String(e ?? ''));
       return String(a ?? '').toLowerCase().includes(String(e ?? '').toLowerCase());
     default: return true;
   }
 };
 
-const visible = (rule: unknown, get: Lookup): boolean => {
+const visible = (raw: unknown, get: Lookup): boolean => {
+  const rule = parse(raw);
   if (!rule || typeof rule !== 'object') return true;
   const r = rule as Partial<Rule>;
   if (!r.enabled || !Array.isArray(r.conditions) || r.conditions.length === 0) return true;
@@ -63,9 +79,11 @@ interface FieldSchema {
   options: unknown;
   validation: unknown;
   dependency: unknown;
+  /** Columns, for a table. */
+  fields?: Array<{ name: string; label: string; required: boolean }>;
 }
 
-interface SectionSchema {
+export interface SectionSchema {
   section_name: string;
   dependency: unknown;
   fields: FieldSchema[];
@@ -84,11 +102,13 @@ interface ValidationRules {
   maxTime?: string;
   minSelection?: number;
   maxSelection?: number;
+  allowedExtensions?: string;
+  maxFileSizeMb?: number;
   errorMessage?: string;
 }
 
 const fieldError = (f: FieldSchema, value: unknown): string | null => {
-  const rules = (f.validation ?? {}) as ValidationRules;
+  const rules = (parse(f.validation) ?? {}) as ValidationRules;
   if (f.required && isEmpty(value)) return rules.errorMessage ?? `${f.label} is required`;
   if (isEmpty(value)) return null;
 
@@ -136,6 +156,25 @@ const fieldError = (f: FieldSchema, value: unknown): string | null => {
     if (rules.maxSelection !== undefined && value.length > rules.maxSelection)
       return rules.errorMessage ?? `Pick at most ${rules.maxSelection} option(s) for ${f.label}`;
   }
+  if (FILE.has(t) && typeof value === 'object') {
+    const file = value as { name?: string; size?: number };
+    const allowed = (rules.allowedExtensions ?? '')
+      .split(/[,\s]+/)
+      .map((x) => x.trim().toLowerCase())
+      .filter(Boolean)
+      .map((x) => (x.startsWith('.') ? x : `.${x}`));
+    const name = file.name?.toLowerCase();
+    if (allowed.length && name && !allowed.some((ext) => name.endsWith(ext)))
+      return rules.errorMessage ?? `${f.label} must be one of: ${allowed.join(', ')}`;
+    if (rules.maxFileSizeMb && file.size && file.size > rules.maxFileSizeMb * 1024 * 1024)
+      return rules.errorMessage ?? `${f.label} exceeds ${rules.maxFileSizeMb} MB`;
+  }
+  if (t === 'table' && Array.isArray(value)) {
+    for (const col of (f.fields ?? []).filter((c) => c.required)) {
+      const row = value.findIndex((r) => isEmpty((r as Record<string, unknown> | null)?.[col.name]));
+      if (row >= 0) return `${f.label}: ${col.label} is required in row ${row + 1}`;
+    }
+  }
   return null;
 };
 
@@ -169,7 +208,7 @@ export const validateSubmission = (
     if (!visible(sec.dependency, get)) continue;
     for (const f of sec.fields) {
       if (!visible(f.dependency, get)) continue;
-      const err = fieldError(f, responses[sec.section_name]?.[f.name]);
+      const err = fieldError(f, get(sec.section_name, f.name));
       if (err) errors.push({ section: sec.section_name, field: f.name, message: err });
     }
   }

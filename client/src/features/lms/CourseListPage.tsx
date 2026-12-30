@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { App, Button, Input, Modal, Select, Table, Tag, InputNumber, Switch } from 'antd';
@@ -133,7 +134,7 @@ export default function CourseListPage() {
       title: 'Published',
       dataIndex: 'published_at',
       width: 110,
-      render: (d: string | null) => (d ? new Date(d).toLocaleDateString() : '—'),
+      render: (d: string | null) => (d ? formatDate(d) : '—'),
     },
   ];
 

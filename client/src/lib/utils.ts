@@ -52,6 +52,7 @@ export function formatDateTime(date: string | Date | null | undefined): string {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    hourCycle: 'h23', // 24-hour clock, as on GMP records
   });
 }
 

@@ -26,6 +26,19 @@ const EnvSchema = z.object({
   // A password set by an administrator (new account or reset) must be changed
   // by its owner at the next sign-in.
   FORCE_PASSWORD_CHANGE_ON_RESET: z.enum(['true', 'false']).default('true'),
+  // A workflow can be published only by a second person, after somebody has
+  // submitted it for review. Off by default.
+  WORKFLOW_PUBLISH_REVIEW: z.enum(['true', 'false']).default('false'),
+  // Outgoing e-mail for workflow stages with "send e-mail" switched on. Off
+  // until both SMTP_HOST and MAIL_FROM are set.
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().default(587),
+  SMTP_SECURE: z.enum(['true', 'false']).default('false'),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASSWORD: z.string().optional(),
+  MAIL_FROM: z.string().optional(),
+  // Address people open the application at; used for links in e-mails.
+  APP_URL: z.string().url().optional(),
   // Key the ERP sends in X-Api-Key. Unset = the ERP interface is switched off.
   ERP_API_KEY: z.string().min(32).optional(),
   // Key that encrypts webhook signing secrets at rest (32+ random characters).

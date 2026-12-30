@@ -95,7 +95,7 @@ function CustomerDrawer({ open, onClose, customer }: { open: boolean; onClose: (
     <Drawer title={customer ? `Edit ${customer.code}` : 'New Customer'} open={open} onClose={onClose} width={440} destroyOnClose
       footer={<Space className="flex justify-end"><Button onClick={onClose}>Cancel</Button><Button type="primary" onClick={submit} loading={createMut.isPending || updateMut.isPending}>{customer ? 'Save' : 'Create'}</Button></Space>}>
       <div className="space-y-3">
-        <F label="Name *"><Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Acme Pharma Ltd." /></F>
+        <F label="Name *"><Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. ABC Pharma Pvt. Ltd." /></F>
         <div className="grid grid-cols-2 gap-3">
           <F label="Contact Name"><Input value={form.contact_name ?? ''} onChange={(e) => set('contact_name', e.target.value)} /></F>
           <F label="Country"><Input value={form.country ?? ''} onChange={(e) => set('country', e.target.value)} placeholder="India, USA…" /></F>

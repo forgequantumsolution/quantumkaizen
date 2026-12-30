@@ -1475,7 +1475,7 @@ export const useCapabilities = () =>
 
 /** Shared date formatter — keeps "—" for nulls consistent across every page. */
 export const fmtDate = (d: string | null | undefined): string =>
-  d ? new Date(d).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' }) : '—';
+  d ? new Date(d).toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: '2-digit' }) : '—';
 
 export const fmtDateTime = (d: string | null | undefined): string =>
-  d ? new Date(d).toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+  d ? new Date(d).toLocaleString('en-GB', { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';

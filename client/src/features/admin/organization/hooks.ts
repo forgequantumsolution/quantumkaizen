@@ -58,14 +58,13 @@ export function useUpdateOrganization() {
 }
 
 export const SUGGESTED_STANDARDS_BY_INDUSTRY: Record<string, string[]> = {
-  Pharmaceuticals: ['ISO 9001', 'GMP', '21 CFR Part 11', 'ICH Q10'],
-  Automotive: ['IATF 16949', 'ISO 9001', 'VDA 6.3'],
-  Chemical: ['ISO 9001', 'ISO 14001', 'REACH', 'RC 14001'],
-  FMCG: ['ISO 22000', 'HACCP', 'FSSC 22000', 'BRCGS'],
-  'Food & Beverage': ['ISO 22000', 'HACCP', 'FSSC 22000', 'BRCGS'],
-  'Medical Devices': ['ISO 13485', '21 CFR Part 820', 'MDR'],
-  Electronics: ['ISO 9001', 'IPC', 'RoHS'],
-  Aerospace: ['AS9100', 'ISO 9001'],
-  Manufacturing: ['ISO 9001', 'ISO 14001', 'ISO 45001'],
+  Pharmaceuticals: ['Schedule M', 'WHO-GMP', '21 CFR Part 11', '21 CFR 210/211', 'EU GMP', 'ICH Q9', 'ICH Q10'],
+  'API / Bulk Drugs': ['Schedule M', 'ICH Q7', 'WHO-GMP', '21 CFR Part 11', 'ICH Q9', 'ICH Q10'],
+  'Biotechnology & Vaccines': ['Schedule M', 'WHO-GMP', 'ICH Q5', '21 CFR Part 11', 'EU GMP Annex 1', 'ICH Q10'],
+  'Contract Manufacturing (CDMO)': ['Schedule M', 'WHO-GMP', 'EU GMP', '21 CFR Part 11', 'ICH Q10'],
+  'Contract Testing Laboratory': ['Schedule L-I', 'ISO/IEC 17025', 'NABL', '21 CFR Part 11'],
+  'Medical Devices': ['Medical Devices Rules 2017', 'ISO 13485', 'ISO 14971', '21 CFR Part 820'],
+  'AYUSH / Herbal': ['Schedule T', 'WHO-GMP', 'ISO 9001'],
+  Nutraceuticals: ['FSSAI', 'ISO 22000', 'HACCP'],
   Other: [],
 };

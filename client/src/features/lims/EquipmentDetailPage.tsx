@@ -1,3 +1,5 @@
+import { formatDate } from '@/lib/utils';
+import ConnectedRecords from '@/components/record/ConnectedRecords';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { App, Button, DatePicker, Input, Modal, Select, Spin, Table } from 'antd';
@@ -80,16 +82,18 @@ export default function EquipmentDetailPage() {
           <Field label="Manufacturer" value={e.manufacturer ?? '—'} />
           <Field label="Model" value={e.model ?? '—'} />
           <Field label="Cal. Frequency" value={e.calibration_frequency_days ? `${e.calibration_frequency_days} days` : '—'} />
-          <Field label="Last Calibrated" value={e.last_calibrated_at ? new Date(e.last_calibrated_at).toLocaleDateString() : '—'} />
+          <Field label="Last Calibrated" value={e.last_calibrated_at ? formatDate(e.last_calibrated_at) : '—'} />
           <div>
             <div className="text-[11px] text-gray-500 uppercase tracking-wide">Calibration Due</div>
             <div className="text-sm text-gray-900 mt-0.5 flex items-center gap-1.5">
-              {e.calibration_due_at ? new Date(e.calibration_due_at).toLocaleDateString() : '—'}
+              {e.calibration_due_at ? formatDate(e.calibration_due_at) : '—'}
               {e.calibration_overdue && <span className="text-[10px] font-medium text-red-700 bg-red-50 border border-red-200 px-1.5 py-0.5 rounded">Overdue</span>}
             </div>
           </div>
         </div>
       </div>
+
+      <ConnectedRecords type="Equipment" id={id!} className="mb-4" />
 
       <div className="bg-white rounded-xl border border-gray-200 p-5">
         <h3 className="text-sm font-semibold text-gray-900 mb-3">Calibration History ({e.calibrations.length})</h3>
@@ -99,7 +103,7 @@ export default function EquipmentDetailPage() {
           dataSource={e.calibrations}
           pagination={false}
           columns={[
-            { title: 'Date', width: 120, render: (_: unknown, r) => new Date(r.calibrated_at).toLocaleDateString() },
+            { title: 'Date', width: 120, render: (_: unknown, r) => formatDate(r.calibrated_at) },
             {
               title: 'Result', width: 110,
               render: (_: unknown, r) => (
@@ -107,7 +111,7 @@ export default function EquipmentDetailPage() {
               ),
             },
             { title: 'Certificate', dataIndex: 'certificate_no', render: (v: string | null) => v ?? '—' },
-            { title: 'Next Due', width: 120, render: (_: unknown, r) => (r.next_due_at ? new Date(r.next_due_at).toLocaleDateString() : '—') },
+            { title: 'Next Due', width: 120, render: (_: unknown, r) => (r.next_due_at ? formatDate(r.next_due_at) : '—') },
             { title: 'By', dataIndex: 'performed_by', width: 140, render: (v: string | null) => v ?? '—' },
             { title: 'Remarks', dataIndex: 'remarks', ellipsis: true, render: (v: string | null) => v ?? '—' },
           ]}

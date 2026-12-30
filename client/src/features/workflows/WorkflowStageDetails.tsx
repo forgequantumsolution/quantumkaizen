@@ -20,6 +20,7 @@ import type {
   EmbeddedApprovalPolicy,
   FormAccessRef,
 } from './builder/builder.types';
+import { approvalModeLabel, BEHAVIOR_HELP, KIND_HELP, KIND_LABEL } from './builder/lib/wording';
 
 // ─── Formatting helpers ───────────────────────────────────────────────────────
 
@@ -44,13 +45,6 @@ function accessSummary(
   return names.length ? names.join(', ') : emptyLabel;
 }
 
-const APPROVAL_MODE_LABEL: Record<EmbeddedApprovalPolicy['mode'], string> = {
-  SINGLE: 'Single approver',
-  ALL_REQUIRED: 'All required',
-  QUORUM: 'Quorum',
-  SEQUENTIAL: 'Sequential',
-  ANY: 'Any one',
-};
 
 // ─── Small presentational bits ────────────────────────────────────────────────
 
@@ -68,12 +62,12 @@ function Section({
   return (
     <div className="border-t border-gray-100 pt-3 first:border-t-0 first:pt-0">
       <div className="flex items-center gap-1.5 mb-2">
-        <Icon size={13} className="text-gray-400" />
+        <Icon size={13} className="text-gray-600" />
         <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
           {title}
         </span>
         {typeof count === 'number' && (
-          <span className="text-[10px] font-medium text-gray-400">{count}</span>
+          <span className="text-[10px] font-medium text-gray-600">{count}</span>
         )}
       </div>
       {children}
@@ -98,7 +92,7 @@ function ActionRow({
         </span>
         {action.behavior && (
           <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-            {action.behavior}
+            {BEHAVIOR_HELP[action.behavior]}
           </span>
         )}
       </div>
@@ -127,7 +121,7 @@ function FormRow({ binding }: { binding: EmbeddedFormBinding }) {
           {binding.formTitle ?? 'Form'}
         </span>
         {typeof binding.formVersion === 'number' && (
-          <span className="text-[10px] text-gray-400">v{binding.formVersion}</span>
+          <span className="text-[10px] text-gray-600">v{binding.formVersion}</span>
         )}
         {binding.isRequired ? (
           <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-50 text-red-600">
@@ -146,11 +140,11 @@ function FormRow({ binding }: { binding: EmbeddedFormBinding }) {
       </div>
       <div className="mt-1 space-y-0.5 text-[11px] text-gray-500">
         <div>
-          <span className="text-gray-400">Fill:</span>{' '}
+          <span className="text-gray-600">Fill:</span>{' '}
           {accessSummary(binding.fillRoleLabels, binding.fillUserLabels)}
         </div>
         <div>
-          <span className="text-gray-400">View:</span>{' '}
+          <span className="text-gray-600">View:</span>{' '}
           {accessSummary(binding.viewRoleLabels, binding.viewUserLabels, 'Fillers only')}
         </div>
       </div>
@@ -159,7 +153,7 @@ function FormRow({ binding }: { binding: EmbeddedFormBinding }) {
 }
 
 function EmptyLine({ children }: { children: React.ReactNode }) {
-  return <p className="text-[11px] text-gray-400 italic">{children}</p>;
+  return <p className="text-[11px] text-gray-600 italic">{children}</p>;
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
@@ -184,10 +178,10 @@ export default function WorkflowStageDetails({
   if (node.type !== 'stage') {
     return (
       <div>
-        <h3 className="text-sm font-semibold text-gray-900 capitalize">
-          {node.data.label || node.type}
+        <h3 className="text-sm font-semibold text-gray-900">
+          {node.data.label || KIND_LABEL[node.type]}
         </h3>
-        <p className="mt-1 text-xs text-gray-500 capitalize">{node.type} node</p>
+        <p className="mt-1 text-xs text-gray-600">{KIND_HELP[node.type]}</p>
       </div>
     );
   }
@@ -201,7 +195,7 @@ export default function WorkflowStageDetails({
 
   const actionLabel = (p: EmbeddedApprovalPolicy): string => {
     const arr = p.actionType === 'primary' ? primary : secondary;
-    return arr[p.actionIndex]?.stage_status_name ?? `${p.actionType} action`;
+    return arr[p.actionIndex]?.stage_status_name ?? 'Action';
   };
 
   const hasActions = primary.length > 0 || secondary.length > 0;
@@ -214,7 +208,7 @@ export default function WorkflowStageDetails({
           <h3 className="text-sm font-semibold text-gray-900">{data.label || 'Untitled'}</h3>
           {data.is_initial_stage && (
             <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-green-100 text-green-700">
-              <CircleDot size={10} /> initial
+              <CircleDot size={10} /> start
             </span>
           )}
           {data.email_notification && (
@@ -230,7 +224,7 @@ export default function WorkflowStageDetails({
         {!hasActions && <EmptyLine>No actions on this stage.</EmptyLine>}
         {primary.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400">Primary</p>
+            <p className="text-[10px] font-medium uppercase tracking-wide text-gray-600">Main buttons</p>
             {primary.map((a, i) => (
               <ActionRow
                 key={`p-${i}`}
@@ -242,7 +236,7 @@ export default function WorkflowStageDetails({
         )}
         {secondary.length > 0 && (
           <div className="space-y-1.5 mt-2">
-            <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400">Secondary</p>
+            <p className="text-[10px] font-medium uppercase tracking-wide text-gray-600">More actions</p>
             {secondary.map((a, i) => (
               <ActionRow
                 key={`s-${i}`}
@@ -270,9 +264,9 @@ export default function WorkflowStageDetails({
       </Section>
 
       {sla && (
-        <Section icon={Timer} title="SLA">
+        <Section icon={Timer} title="Time limit">
           <div className="text-xs text-gray-700">
-            Duration <span className="font-medium">{formatDuration(sla.duration)}</span>
+            Due within <span className="font-medium">{formatDuration(sla.duration)}</span>
           </div>
           {sla.thresholds.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1">
@@ -290,7 +284,7 @@ export default function WorkflowStageDetails({
       )}
 
       {policies.length > 0 && (
-        <Section icon={ShieldCheck} title="Approval policies" count={policies.length}>
+        <Section icon={ShieldCheck} title="Approvals" count={policies.length}>
           <div className="space-y-1.5">
             {policies.map((p, i) => (
               <div
@@ -300,13 +294,10 @@ export default function WorkflowStageDetails({
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-xs font-medium text-gray-900">{actionLabel(p)}</span>
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600">
-                    {APPROVAL_MODE_LABEL[p.mode]}
+                    {approvalModeLabel(p.mode, p.requiredCount)}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center gap-2.5 text-[11px] text-gray-500">
-                  {(p.mode === 'QUORUM' || p.requiredCount > 1) && (
-                    <span>needs {p.requiredCount}</span>
-                  )}
                   {p.approverRoleIds.length > 0 && (
                     <span className="flex items-center gap-1">
                       <Users size={11} /> {p.approverRoleIds.length}
@@ -318,7 +309,7 @@ export default function WorkflowStageDetails({
                     </span>
                   )}
                   {typeof p.approvalSlaHours === 'number' && p.approvalSlaHours > 0 && (
-                    <span>{p.approvalSlaHours}h SLA</span>
+                    <span>decide within {p.approvalSlaHours} h</span>
                   )}
                 </div>
               </div>
@@ -332,17 +323,17 @@ export default function WorkflowStageDetails({
           <div className="space-y-1 text-[11px] text-gray-600">
             {incoming.length > 0 && (
               <div className="flex items-start gap-1.5">
-                <ArrowLeft size={12} className="text-gray-400 mt-0.5 shrink-0" />
+                <ArrowLeft size={12} className="text-gray-600 mt-0.5 shrink-0" />
                 <span>
-                  <span className="text-gray-400">From:</span> {incoming.join(', ')}
+                  <span className="text-gray-600">From:</span> {incoming.join(', ')}
                 </span>
               </div>
             )}
             {outgoing.length > 0 && (
               <div className="flex items-start gap-1.5">
-                <ArrowRight size={12} className="text-gray-400 mt-0.5 shrink-0" />
+                <ArrowRight size={12} className="text-gray-600 mt-0.5 shrink-0" />
                 <span>
-                  <span className="text-gray-400">To:</span> {outgoing.join(', ')}
+                  <span className="text-gray-600">To:</span> {outgoing.join(', ')}
                 </span>
               </div>
             )}

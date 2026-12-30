@@ -19,7 +19,7 @@ const extractMsg = (err: unknown) =>
     ?.message ?? 'Something went wrong';
 
 const fmt = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, {
+  new Date(iso).toLocaleString('en-GB', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',

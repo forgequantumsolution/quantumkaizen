@@ -177,6 +177,55 @@ export interface SaveWorkflowBody {
     timeoutSeconds?: number | null;
     workflowStatus?: WorkflowLifecycleStatus;
   };
+  /** Why the workflow is changing. The server requires it (min 5 characters)
+   *  once the workflow has a published version. */
+  change_reason?: string;
+}
+
+/** A server validation problem, tied to a node when it concerns one. */
+export interface WorkflowIssue {
+  nodeId: string | null;
+  message: string;
+}
+
+export interface WorkflowVersionEntry {
+  id: string;
+  version: number;
+  workflowStatus: WorkflowLifecycleStatus;
+  isLatestVersion: boolean;
+  createdAt: string;
+  createdBy: NamedRef | null;
+  changeReason: string | null;
+  openTickets: number;
+}
+
+export interface WorkflowStageInsight {
+  canonicalId: string;
+  name: string;
+  openCount: number;
+  overdueCount: number;
+  visits: number;
+  avgHours: number | null;
+}
+
+export interface WorkflowCapabilities {
+  /** Outgoing e-mail is configured on the server. */
+  email: boolean;
+  /** Publishing needs a second person. */
+  publishReview: boolean;
+}
+
+export interface WorkflowDraftReview {
+  requestedById: string;
+  requestedByName: string;
+  requestedAt: string;
+  reason: string;
+}
+
+export interface WorkflowDraftResponse {
+  flow_json: { nodes: BuilderNode[]; edges: BuilderEdge[] } | null;
+  updatedAt?: string | null;
+  review?: WorkflowDraftReview | null;
 }
 
 export interface SaveWorkflowResponse {
@@ -195,6 +244,7 @@ export interface ValidationFailure {
   msg: string;
   validation_errors: string[];
   error_count: number;
+  issues?: WorkflowIssue[];
   details?: string;
 }
 
@@ -214,6 +264,9 @@ export const workflowKeys = {
   list: (filters: ListWorkflowsQuery) => ['workflows', 'list', filters] as const,
   detail: (id: string) => ['workflows', 'detail', id] as const,
   draft: (id: string) => ['workflows', 'draft', id] as const,
+  versions: (id: string) => ['workflows', 'versions', id] as const,
+  insights: (id: string) => ['workflows', 'insights', id] as const,
+  capabilities: ['workflows', 'capabilities'] as const,
 };
 
 // ─── Hooks ────────────────────────────────────────────────────────────────────
@@ -236,6 +289,8 @@ export interface WorkflowDirectoryEntry {
   workflowStatus: WorkflowLifecycleStatus;
   type: NamedRef | null;
   site: SiteRef | null;
+  /** Names of the working steps, in order. */
+  steps?: string[];
 }
 
 /**
@@ -250,11 +305,15 @@ export const useWorkflowDirectory = (typeId?: string) =>
       api.get('/workflows/directory', { params: typeId ? { typeId } : {} }).then((r) => r.data),
   });
 
-export const useWorkflow = (id: string | undefined) =>
+export const useWorkflow = (
+  id: string | undefined,
+  options?: Pick<UseQueryOptions<WorkflowDetailResponse>, 'refetchOnMount' | 'enabled'>,
+) =>
   useQuery<WorkflowDetailResponse>({
     queryKey: workflowKeys.detail(id ?? ''),
     queryFn: () => api.get(`/workflows/${id}`).then((r) => r.data),
-    enabled: !!id,
+    ...options,
+    enabled: !!id && options?.enabled !== false,
   });
 
 export const useCreateWorkflow = () => {
@@ -312,17 +371,30 @@ export const useSoftDeleteWorkflow = () => {
 };
 
 export const useWorkflowDraft = (id: string | undefined) =>
-  useQuery<{ flow_json: unknown }>({
+  useQuery<WorkflowDraftResponse>({
     queryKey: workflowKeys.draft(id ?? ''),
     queryFn: () => api.get(`/workflows/${id}/draft`).then((r) => r.data),
     enabled: !!id,
+    // The builder loads this once into the canvas, so it must be the latest.
+    refetchOnMount: 'always',
   });
 
 export const useSaveDraft = (id: string) => {
   const qc = useQueryClient();
-  return useMutation<{ status: boolean; msg: string }, unknown, { flow_json: unknown }>({
+  return useMutation<
+    { status: boolean; msg: string },
+    unknown,
+    { flow_json: { nodes: BuilderNode[]; edges: BuilderEdge[] } }
+  >({
     mutationFn: (body) => api.post(`/workflows/${id}/draft`, body).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: workflowKeys.draft(id) }),
+    // Written straight to the cache: autosave runs often, and re-reading what
+    // was just sent would be wasted traffic. Saving clears any review request.
+    onSuccess: (_res, body) =>
+      qc.setQueryData<WorkflowDraftResponse>(workflowKeys.draft(id), {
+        flow_json: body.flow_json,
+        updatedAt: new Date().toISOString(),
+        review: null,
+      }),
   });
 };
 
@@ -332,6 +404,60 @@ export const useDeleteDraft = (id: string) => {
     mutationFn: () => api.delete(`/workflows/${id}/draft`).then(() => undefined),
     onSuccess: () => qc.invalidateQueries({ queryKey: workflowKeys.draft(id) }),
   });
+};
+
+/** Ask a second person to publish the current draft (publish-review mode). */
+export const useSubmitDraft = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation<unknown, unknown, { reason: string }>({
+    mutationFn: (body) => api.post(`/workflows/${id}/draft/submit`, body).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: workflowKeys.draft(id) }),
+  });
+};
+
+export const useUpdateWorkflowDetails = () => {
+  const qc = useQueryClient();
+  return useMutation<unknown, unknown, { id: string; name?: string; typeId?: string | null }>({
+    mutationFn: ({ id, ...body }) => api.patch(`/workflows/${id}`, body).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: workflowKeys.all }),
+  });
+};
+
+export const useDuplicateWorkflow = () => {
+  const qc = useQueryClient();
+  return useMutation<{ workflow: { id: string } }, unknown, { id: string; name: string }>({
+    mutationFn: ({ id, name }) =>
+      api.post(`/workflows/${id}/duplicate`, { name }).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: workflowKeys.all }),
+  });
+};
+
+export const useWorkflowVersions = (id: string | undefined, enabled = true) =>
+  useQuery<{ items: WorkflowVersionEntry[] }>({
+    queryKey: workflowKeys.versions(id ?? ''),
+    queryFn: () => api.get(`/workflows/${id}/versions`).then((r) => r.data),
+    enabled: !!id && enabled,
+  });
+
+export const useWorkflowInsights = (id: string | undefined, enabled = true) =>
+  useQuery<{ stages: WorkflowStageInsight[] }>({
+    queryKey: workflowKeys.insights(id ?? ''),
+    queryFn: () => api.get(`/workflows/${id}/insights`).then((r) => r.data),
+    enabled: !!id && enabled,
+  });
+
+export const useWorkflowCapabilities = () =>
+  useQuery<WorkflowCapabilities>({
+    queryKey: workflowKeys.capabilities,
+    queryFn: () => api.get('/workflows/capabilities').then((r) => r.data),
+    retry: false,
+  });
+
+/** Readable message from an API error. */
+export const workflowErrorMessage = (err: unknown, fallback: string): string => {
+  const data = (err as { response?: { data?: { error?: { message?: string }; msg?: string } } })
+    ?.response?.data;
+  return data?.error?.message ?? data?.msg ?? fallback;
 };
 
 // Helper to detect validation failures (4xx with validation_errors array)

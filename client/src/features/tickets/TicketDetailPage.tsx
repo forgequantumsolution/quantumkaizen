@@ -1,18 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { App } from 'antd';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, XCircle } from 'lucide-react';
+import { cn, formatDate } from '@/lib/utils';
 import { Button, Card, Spinner, Tabs } from '@/components/ui';
 import PageContainer from '@/components/layout/PageContainer';
 import { useAuthStore } from '@/stores/authStore';
-import { useDeleteTicket, useTicket, useTicketTrack } from '@/lib/api/ticket';
+import { AttachmentsPanel } from '@/components/record/RecordParts';
+import { useRecordFiles } from '@/components/record/recordApi';
+import { useDeleteTicket, useTicket, useTicketComments, useTicketDocs, useTicketTrack, type TicketDetail } from '@/lib/api/ticket';
 import { useTicketFormHistory, useTicketStageForms } from '@/lib/api/stageForm';
 import { useWorkflowTypes } from '@/lib/api/workflowLookups';
 import { findingTypeReadKey, findingTypeCreateKey } from '@/lib/navAccess';
 import FindingsTab from './detail/FindingsTab';
 import ActionBar from './detail/ActionBar';
-import ApprovalAwaitingCard from './detail/ApprovalAwaitingCard';
+import ApprovalsTimeline from './detail/ApprovalsTimeline';
+import CommentsTab from './detail/CommentsTab';
+import DocsTab from './detail/DocsTab';
+import TimelineTab from './detail/TimelineTab';
 import TicketHeaderCard from './detail/TicketHeaderCard';
 import StageFormSection from './detail/StageFormSection';
 import AuditComplianceCard from './detail/AuditComplianceCard';
@@ -21,42 +27,32 @@ import TicketFormHistory from './detail/TicketFormHistory';
 import { type SelectedStageInfo } from './detail/TicketFlowCanvas';
 import StageTabs from './detail/StageTabs';
 import EntityAuditTrail from '@/components/shared/EntityAuditTrail';
-import TicketActivityModal from './detail/TicketActivityModal';
-import TicketDetailsModal from './detail/TicketDetailsModal';
 import TicketSidebar from './detail/TicketSidebar';
 import TicketDetailsTab from './detail/TicketDetailsTab';
 import { QualityToolsBanner, QualityToolsPanel, useQualityToolTabs } from '@/features/quality-tools/QualityTools';
-
-const TABS = [
-  { id: 'details', label: 'Details' },
-  { id: 'forms', label: 'Stage Forms' },
-  { id: 'history', label: 'History' },
-];
 
 export default function TicketDetailPage() {
   const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const hasPermission = useAuthStore((s) => s.hasPermission);
+  const userId = useAuthStore((s) => s.user?.id);
+  const workRef = useRef<HTMLDivElement>(null);
   const deleteTicket = useDeleteTicket();
   const { modal } = App.useApp();
 
-  // Diagram open by default — it's the selector that drives the stage form view.
-  const [workflowOpen, setWorkflowOpen] = useState(true);
-  const [activityOpen, setActivityOpen] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [selectedStage, setSelectedStage] = useState<SelectedStageInfo | null>(null);
-  const [tab, setTab] = useState('details');
+  const [tab, setTab] = useState('work');
 
   useEffect(() => {
     setSelectedStage(null);
-    setWorkflowOpen(true);
-    setActivityOpen(false);
-    setDetailsOpen(false);
-    setTab('details');
+    setTab('work');
   }, [id]);
 
   const { data: ticket, isLoading, error } = useTicket(id);
   const { data: trackRows } = useTicketTrack(id);
+  const { data: comments } = useTicketComments(id);
+  const { data: files } = useRecordFiles(`/tickets/${id}`, !!id);
+  const { data: links } = useTicketDocs(id);
 
   // Field-level edits to stage-form answers live on the FormSubmission rows,
   // not the Ticket row — fold their audit history into the ticket's so the
@@ -82,42 +78,6 @@ export default function TicketDetailPage() {
     }));
   }, [formHistoryData, stageFormsData]);
 
-  // Which stages the ticket actually entered, and — when it was rejected —
-  // which it was parked on at the time. A rejected flow is also `isCompleted`,
-  // so without this the stage band paints every stage in the workflow green,
-  // including branches the ticket never reached.
-  const { visitedStageIds, rejectedAtStageIds } = useMemo(() => {
-    const rows = trackRows ?? [];
-    const visited = [...new Set(rows.map((r) => r.stageId).filter((s): s is string => !!s))];
-    if (!ticket?.flows[0]?.isRejected) {
-      return { visitedStageIds: visited, rejectedAtStageIds: [] as string[] };
-    }
-    // A stage left by moving on has a successor entered at (or after) its exit;
-    // the stage(s) the ticket stopped on have nothing entered after them. That
-    // holds for parallel branches and for approval-driven rejection, where no
-    // REJECT-behaviour action is recorded — unlike a timestamp window, which
-    // can't tell a forward 70ms before the rejection from the rejection itself.
-    // `openStageTracking` runs after `closeStageTracking` inside the same
-    // transaction, so a successor's enteredAt is always >= the exit it followed.
-    const ms = (iso: string | null) => (iso ? new Date(iso).getTime() : NaN);
-    const hasSuccessor = (row: (typeof rows)[number]) => {
-      const exited = ms(row.exitedAt);
-      if (Number.isNaN(exited)) return true; // still active — not a stop point
-      return rows.some(
-        (o) => o.id !== row.id && !Number.isNaN(ms(o.enteredAt)) && ms(o.enteredAt) >= exited,
-      );
-    };
-    const stoppedAt = [
-      ...new Set(
-        rows
-          .filter((r) => r.exitedAt && !hasSuccessor(r))
-          .map((r) => r.stageId)
-          .filter((s): s is string => !!s),
-      ),
-    ];
-    return { visitedStageIds: visited, rejectedAtStageIds: stoppedAt };
-  }, [trackRows, ticket]);
-
   // Per-type gating with the global `ticket.*` master as the OR-bridge fallback.
   // The type comes from the ticket's (root) flow; null → only the global key grants.
   const typeId = ticket?.flows[0]?.workflow.typeId ?? null;
@@ -140,9 +100,19 @@ export default function TicketDetailPage() {
   // Built-in investigation / impact / effectiveness tools: extra tabs on
   // deviation, CAPA and change control records only (none for other types).
   const qualityTools = useQualityToolTabs(ticket?.id);
+  const commentCount = comments?.total ?? 0;
+  const fileCount = (files?.data ?? []).filter((f) => f.status === 'ACTIVE').length + (links?.length ?? 0);
   const tabs = useMemo(
-    () => [...TABS, ...(showFindings ? [{ id: 'findings', label: 'Findings' }] : []), ...qualityTools.tabs],
-    [showFindings, qualityTools.tabs],
+    () => [
+      { id: 'work', label: 'Work' },
+      { id: 'details', label: 'Details' },
+      ...(showFindings ? [{ id: 'findings', label: 'Findings' }] : []),
+      ...qualityTools.tabs,
+      { id: 'comments', label: 'Comments', count: commentCount || undefined },
+      { id: 'files', label: 'Files', count: fileCount || undefined },
+      { id: 'history', label: 'History' },
+    ],
+    [showFindings, qualityTools.tabs, commentCount, fileCount],
   );
 
   const handleDelete = () => {
@@ -182,7 +152,7 @@ export default function TicketDetailPage() {
     return (
       <PageContainer>
         <Card>
-          <p className="text-sm text-red-600">Ticket not found.</p>
+          <p className="text-sm text-red-600">This ticket could not be opened. It may have been deleted, or you may not have access to it.</p>
           <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="mt-3">
             <ArrowLeft size={14} />
             <span className="ml-1">Back to tickets</span>
@@ -195,78 +165,80 @@ export default function TicketDetailPage() {
   const flow = ticket.flows[0];
   const isCompleted = !!flow?.isCompleted;
   const isRejected = !!flow?.isRejected;
+  const isCreator = !!userId && ticket.createdBy?.id === userId;
 
-  // Stage clicked in the workflow band. When it's a stage the ticket has already
-  // moved past, the Stage Forms tab shows that stage's submitted (read-only)
-  // forms instead of the current stage's fillable form.
+  // Choosing a step the ticket is not on shows what was submitted there instead
+  // of the current step's form.
   const currentCanonicalIds = flow?.currentStages.map((s) => s.canonicalId) ?? [];
   const currentPersistedIds = flow?.currentStages.map((s) => s.id) ?? [];
-  const viewingPastStage =
-    !!selectedStage && !currentCanonicalIds.includes(selectedStage.canonicalId);
+  const viewingOtherStage = !!selectedStage && !currentCanonicalIds.includes(selectedStage.canonicalId);
+  const hasForms = (stageFormsData?.bindings?.length ?? 0) > 0;
+
+  const showCurrentWork = () => {
+    setSelectedStage(null);
+    setTab('work');
+    requestAnimationFrame(() => workRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
 
   return (
     <PageContainer>
       <div className="space-y-4">
         <TicketHeaderCard
           ticket={ticket}
-          onOpenWorkflow={() => setWorkflowOpen((v) => !v)}
-          onOpenActivity={() => setActivityOpen(true)}
-          onOpenDetails={() => setDetailsOpen(true)}
           onBack={() => navigate(-1)}
           onDelete={handleDelete}
           canDelete={canDelete}
           isDeleting={deleteTicket.isPending}
         />
 
-        {/* Workflow flow band — stage selector + stage actions. */}
-        {flow && workflowOpen && (
+        {flow && (
           <StageTabs
-            workflowId={flow.workflow.id}
-            currentStageIds={flow.currentStages.map((s) => s.canonicalId)}
-            currentPersistedStageIds={flow.currentStages.map((s) => s.id)}
+            ticketId={ticket.id}
+            currentStageIds={currentCanonicalIds}
+            currentPersistedStageIds={currentPersistedIds}
             isCompleted={isCompleted}
             isRejected={isRejected}
-            visitedPersistedStageIds={visitedStageIds}
-            rejectedAtPersistedStageIds={rejectedAtStageIds}
+            track={trackRows}
             selectedCanonicalId={selectedStage?.canonicalId ?? null}
-            onStageSelect={setSelectedStage}
+            onStageSelect={(s) => { setSelectedStage(s); setTab('work'); }}
           />
         )}
-        {!isCompleted && (
+
+        {isCompleted ? (
+          <ClosedNote ticket={ticket} />
+        ) : (
           <ActionBar
             ticketId={ticket.id}
             isOnHold={ticket.isOnHold}
+            holdReason={ticket.holdReason}
             isCompleted={isCompleted}
             canTransition={canTransition}
             selectedStageCanonicalId={selectedStage?.canonicalId ?? null}
+            onOpenForms={showCurrentWork}
           />
         )}
 
         {qualityTools.has && <QualityToolsBanner ticketId={ticket.id} onOpenTab={setTab} />}
 
-        {/* Body: tabbed content + persistent metadata sidebar (CAPA-style). */}
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 items-start">
-          <div className="min-w-0">
-            <div className="mb-3">
+          <div className="min-w-0 scroll-mt-4" ref={workRef}>
+            <div className="mb-3 overflow-x-auto">
               <Tabs tabs={tabs} activeTab={tab} onTabChange={setTab} />
             </div>
 
-            {tab === 'details' && <TicketDetailsTab ticket={ticket} canEdit={canUpdate} />}
-
-            {qualityTools.isToolTab(tab) && (
-              <QualityToolsPanel ticketId={ticket.id} tab={tab} ticketTitle={ticket.title} />
-            )}
-
-            {tab === 'findings' && (
-              <FindingsTab ticketId={ticket.id} canCreate={canManageFindings} />
-            )}
-
-            {tab === 'forms' && (
+            {tab === 'work' && (
               <div className="space-y-4">
-                {viewingPastStage || isCompleted ? (
-                  // A completed/earlier stage is selected in the band, or the
-                  // ticket is finished (no current stage left to fill) → show
-                  // submitted forms (read-only) instead of a fillable stage form.
+                {viewingOtherStage && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600">
+                    <span>Showing what was submitted at <span className="font-medium text-gray-900">{selectedStage.name}</span>.</span>
+                    {!isCompleted && (
+                      <button type="button" className="font-medium text-blue-700 hover:underline" onClick={() => setSelectedStage(null)}>
+                        Back to the current step
+                      </button>
+                    )}
+                  </div>
+                )}
+                {viewingOtherStage || isCompleted ? (
                   <TicketFormHistory
                     ticketId={ticket.id}
                     selectedStageId={selectedStage?.persistedId ?? null}
@@ -274,7 +246,16 @@ export default function TicketDetailPage() {
                     isCompleted={isCompleted}
                   />
                 ) : (
-                  <StageFormSection ticketId={ticket.id} />
+                  <>
+                    <StageFormSection ticketId={ticket.id} ticketPriorityName={ticket.priority?.name} />
+                    {stageFormsData && !hasForms && (
+                      <Card>
+                        <h3 className="text-sm font-semibold text-gray-900">What was asked for</h3>
+                        <p className="mt-1.5 whitespace-pre-wrap text-sm text-gray-700">{ticket.description || 'No description was given.'}</p>
+                        <p className="mt-3 text-sm text-gray-500">This step has no form to fill in.</p>
+                      </Card>
+                    )}
+                  </>
                 )}
                 {typeof ticket.customFields?.audit_register_id === 'string' && (
                   <>
@@ -285,31 +266,36 @@ export default function TicketDetailPage() {
               </div>
             )}
 
+            {tab === 'details' && <TicketDetailsTab ticket={ticket} canEdit={canUpdate} />}
+
+            {qualityTools.isToolTab(tab) && (
+              <QualityToolsPanel ticketId={ticket.id} tab={tab} ticketTitle={ticket.title} />
+            )}
+
+            {tab === 'findings' && <FindingsTab ticketId={ticket.id} canCreate={canManageFindings} />}
+
+            {tab === 'comments' && <CommentsTab ticketId={ticket.id} />}
+
+            {tab === 'files' && (
+              <div className="space-y-4">
+                <AttachmentsPanel
+                  base={`/tickets/${ticket.id}`}
+                  canEdit={!isCompleted && (canUpdate || isCreator)}
+                  canWithdraw={!isCompleted && canUpdate}
+                  hint="Attach photographs, reports or other evidence"
+                />
+                <DocsTab ticketId={ticket.id} canUpdate={canUpdate && !isCompleted} />
+              </div>
+            )}
+
             {tab === 'history' && (
               <div className="space-y-4">
-                <TicketFormHistory
-                  ticketId={ticket.id}
-                  selectedStageId={selectedStage?.persistedId ?? null}
-                  currentStageIds={currentPersistedIds}
-                  isCompleted={isCompleted}
-                />
-                <ApprovalAwaitingCard ticketId={ticket.id} />
-                {/* Every recorded change to this ticket — field edits, stage
-                    transitions, holds — with the actor behind each one. */}
+                <TimelineTab ticketId={ticket.id} />
+                <ApprovalsTimeline ticketId={ticket.id} />
                 <Card>
-                  <div className="px-4 pt-3 pb-2">
-                    <h3 className="text-sm font-semibold text-gray-900">Audit Trail</h3>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      Every recorded change to this ticket and its stage-form answers, and who
-                      made it.
-                    </p>
-                  </div>
-                  <EntityAuditTrail
-                    entityType="Ticket"
-                    entityId={ticket.id}
-                    extraRefs={formSubmissionRefs}
-                    compact
-                  />
+                  <h3 className="text-sm font-semibold text-gray-900">Audit trail</h3>
+                  <p className="mb-3 mt-0.5 text-xs text-gray-500">Every recorded change to this ticket and its form answers, and who made it.</p>
+                  <EntityAuditTrail entityType="Ticket" entityId={ticket.id} extraRefs={formSubmissionRefs} compact />
                 </Card>
               </div>
             )}
@@ -320,19 +306,22 @@ export default function TicketDetailPage() {
           </div>
         </div>
       </div>
-
-      <TicketActivityModal
-        isOpen={activityOpen}
-        onClose={() => setActivityOpen(false)}
-        ticketId={ticket.id}
-        canUpdate={canUpdate}
-      />
-      <TicketDetailsModal
-        isOpen={detailsOpen}
-        onClose={() => setDetailsOpen(false)}
-        ticket={ticket}
-      />
     </PageContainer>
   );
 }
 
+/** Takes the place of the next step once there is none. */
+function ClosedNote({ ticket }: { ticket: TicketDetail }) {
+  const flow = ticket.flows[0]!;
+  const Icon = flow.isRejected ? XCircle : CheckCircle2;
+  const on = flow.isRejected ? flow.rejectedAt ?? flow.completedAt : flow.completedAt;
+  return (
+    <section aria-label="Outcome" className={cn('flex items-center gap-3 rounded-xl border border-l-4 border-gray-200 bg-white p-4 shadow-sm', flow.isRejected ? 'border-l-red-500' : 'border-l-emerald-500')}>
+      <Icon size={20} className={flow.isRejected ? 'text-red-600' : 'text-emerald-600'} />
+      <div>
+        <h2 className="text-base font-semibold text-gray-900">{flow.isRejected ? 'Rejected' : 'Completed'}{on ? ` on ${formatDate(on)}` : ''}</h2>
+        <p className="text-sm text-gray-600">This ticket is closed. The record is read-only.</p>
+      </div>
+    </section>
+  );
+}

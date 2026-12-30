@@ -107,7 +107,7 @@ export default function AuditTrailPage() {
           className="mb-4"
           message={
             status.intact
-              ? `Integrity verified — ${status.checked.toLocaleString()} entries chained, none altered`
+              ? `Integrity verified — ${status.checked.toLocaleString('en-IN')} entries chained, none altered`
               : `Integrity check found ${status.breaks.length} discontinuit${status.breaks.length === 1 ? 'y' : 'ies'}`
           }
           description={
@@ -168,7 +168,7 @@ export default function AuditTrailPage() {
         <div className="ml-auto flex items-center gap-2">
           {data?.meta && (
             <span className="text-xs text-gray-500">
-              {data.meta.total.toLocaleString()} entries
+              {data.meta.total.toLocaleString('en-IN')} entries
             </span>
           )}
           {canExport && (

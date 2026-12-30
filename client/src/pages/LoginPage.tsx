@@ -34,11 +34,12 @@ const serverMessageOf = (body: ErrorBody | undefined): string | undefined =>
   (typeof body?.error === 'object' ? body.error?.message : typeof body?.error === 'string' ? body.error : undefined) ?? body?.message;
 
 const PILLS = [
+  'Deviation & CAPA',
+  'LIMS & CoA',
   'Document Control',
-  'CAPA',
-  'Risk Management',
-  'Training & LMS',
-  'Audits',
+  'GMP Audits',
+  'GMP Training',
+  'Schedule M',
   '21 CFR Part 11',
 ];
 
@@ -195,7 +196,7 @@ export default function LoginPage() {
       <div className="login-brand">
         <div className="login-brand-eyebrow">
           <span className="login-brand-dot" />
-          <span className="login-brand-eyebrow-text">Enterprise Quality Management</span>
+          <span className="login-brand-eyebrow-text">Pharmaceutical Quality Management</span>
         </div>
 
         <h1 className="login-brand-headline">
@@ -205,8 +206,8 @@ export default function LoginPage() {
         </h1>
 
         <p className="login-brand-desc">
-          Enterprise QMS for manufacturing and regulated industries — Document Control, CAPA, Risk,
-          Training, Audits and 21 CFR Part 11 e-signatures, unified in a single compliance platform.
+          QMS, LIMS and document control for pharmaceutical manufacturers in India — deviations,
+          CAPA, OOS, training and GMP audits with electronic signatures, in a single platform.
         </p>
 
         <div className="login-brand-pills">

@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Empty, Input, Progress, Select, Tag } from 'antd';
@@ -34,7 +35,7 @@ function EnrollmentCard({ e, onOpen }: { e: MyEnrollment; onOpen: () => void }) 
           {e.status === 'COMPLETED' ? <CheckCircle2 size={12} className="text-green-600" /> : <Clock size={12} />}
           {e.estimated_minutes ? `${e.estimated_minutes} min` : '—'}
         </span>
-        {e.due_date && <span>Due {new Date(e.due_date).toLocaleDateString()}</span>}
+        {e.due_date && <span>Due {formatDate(e.due_date)}</span>}
       </div>
     </div>
   );
@@ -137,8 +138,8 @@ export default function MyLearningPage() {
                 </div>
                 <p className="text-[11px] font-mono text-gray-400 mt-1">{c.serial}</p>
                 <p className="text-[11px] text-gray-500 mt-1">
-                  Issued {new Date(c.issued_at).toLocaleDateString()}
-                  {c.expires_at ? ` · expires ${new Date(c.expires_at).toLocaleDateString()}` : ''}
+                  Issued {formatDate(c.issued_at)}
+                  {c.expires_at ? ` · expires ${formatDate(c.expires_at)}` : ''}
                 </p>
               </button>
             ))}

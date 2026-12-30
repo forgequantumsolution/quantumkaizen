@@ -32,6 +32,9 @@ interface Props {
   protectDefaultRows?: boolean;
 }
 
+// Shown the Indian way; typing 2026-12-30 is understood too. Stored as YYYY-MM-DD.
+const DATE_FORMATS = ['DD/MM/YYYY', 'YYYY-MM-DD'];
+
 const dateValue = (v: unknown): Dayjs | null => {
   if (!v) return null;
   const d = dayjs(v as string);
@@ -115,6 +118,7 @@ const renderCell = (
     case 'date':
       return (
         <DatePicker
+          format={DATE_FORMATS}
           size="small"
           value={dateValue(cellValue)}
           onChange={(d) => onChange(d ? d.format('YYYY-MM-DD') : null)}
@@ -272,7 +276,13 @@ export default function FieldRenderer({ field, value, onChange, disabled, protec
     }
     const columns = [
       ...cols.map((c) => ({
-        title: c.label,
+        title: c.required ? (
+          <>
+            {c.label} <span className="text-red-600">*</span>
+          </>
+        ) : (
+          c.label
+        ),
         dataIndex: c.name,
         key: c.name,
         render: (_: unknown, _row: Record<string, unknown>, rIdx: number) =>
@@ -436,6 +446,7 @@ export default function FieldRenderer({ field, value, onChange, disabled, protec
     case 'date':
       return (
         <DatePicker
+          format={DATE_FORMATS}
           id={id}
           value={dateValue(value)}
           onChange={(d) => onChange(d ? d.format('YYYY-MM-DD') : null)}
@@ -462,6 +473,7 @@ export default function FieldRenderer({ field, value, onChange, disabled, protec
       const v = (value as { start?: string; end?: string }) ?? {};
       return (
         <DateRangePicker
+          format={DATE_FORMATS}
           value={[dateValue(v.start), dateValue(v.end)]}
           onChange={(range) => {
             if (!range) return onChange({ start: null, end: null });

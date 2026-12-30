@@ -1,17 +1,30 @@
 import { z } from 'zod';
 
+/** Offered in the organisation profile. */
 export const INDUSTRIES = [
   'Pharmaceuticals',
+  'API / Bulk Drugs',
+  'Biotechnology & Vaccines',
+  'Contract Manufacturing (CDMO)',
+  'Contract Testing Laboratory',
+  'Medical Devices',
+  'AYUSH / Herbal',
+  'Nutraceuticals',
+  'Other',
+] as const;
+
+/** No longer offered, but still valid on organisations saved with them. */
+export const LEGACY_INDUSTRIES = [
   'Automotive',
   'Chemical',
   'FMCG',
   'Food & Beverage',
-  'Medical Devices',
   'Electronics',
   'Aerospace',
   'Manufacturing',
-  'Other',
 ] as const;
+
+export const IndustrySchema = z.enum([...INDUSTRIES, ...LEGACY_INDUSTRIES]);
 
 // Logo may be an http(s) URL or an inline base64 data-URL (png/jpeg/svg).
 const LogoValue = z
@@ -26,7 +39,7 @@ const LogoValue = z
 export const UpdateOrganizationSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   tenantCode: z.string().min(1).max(40).optional(),
-  industry: z.enum(INDUSTRIES).optional(),
+  industry: IndustrySchema.optional(),
   website: z.string().url().or(z.literal('')).optional().nullable(),
   address: z.string().max(500).optional().nullable(),
   standards: z.array(z.string().min(1).max(60)).max(20).optional(),
@@ -40,4 +53,4 @@ export const UpdateOrganizationSchema = z.object({
 });
 
 export type UpdateOrganizationInput = z.infer<typeof UpdateOrganizationSchema>;
-export type Industry = (typeof INDUSTRIES)[number];
+export type Industry = z.infer<typeof IndustrySchema>;

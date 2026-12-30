@@ -1,3 +1,4 @@
+import Select from '@/components/ui/Select';
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -287,7 +288,8 @@ export default function SettingsPage() {
               ))}
               <div>
                 <label className="label">Email Digest Frequency</label>
-                <select
+                <Select
+                  aria-label="Email Digest Frequency"
                   value={notifPrefs.emailDigest}
                   onChange={(e) =>
                     setNotifPrefs((p) => ({
@@ -295,13 +297,14 @@ export default function SettingsPage() {
                       emailDigest: e.target.value,
                     }))
                   }
-                  className="input-base w-48"
-                >
-                  <option value="REALTIME">Real-time</option>
-                  <option value="DAILY">Daily digest</option>
-                  <option value="WEEKLY">Weekly digest</option>
-                  <option value="NEVER">Never</option>
-                </select>
+                  className="w-48"
+                  options={[
+                    { value: 'REALTIME', label: 'Real-time' },
+                    { value: 'DAILY', label: 'Daily digest' },
+                    { value: 'WEEKLY', label: 'Weekly digest' },
+                    { value: 'NEVER', label: 'Never' },
+                  ]}
+                />
               </div>
             </div>
 
@@ -489,7 +492,8 @@ export default function SettingsPage() {
                 <div className="grid grid-cols-2 gap-4 pt-2 border-t border-gray-100">
                   <div>
                     <label className="label">Protocol</label>
-                    <select
+                    <Select
+                      aria-label="Protocol"
                       value={security.ssoProvider}
                       onChange={(e) =>
                         setSecurity((s) => ({
@@ -497,11 +501,11 @@ export default function SettingsPage() {
                           ssoProvider: e.target.value,
                         }))
                       }
-                      className="input-base"
-                    >
-                      <option value="SAML">SAML 2.0</option>
-                      <option value="OIDC">OpenID Connect</option>
-                    </select>
+                      options={[
+                        { value: 'SAML', label: 'SAML 2.0' },
+                        { value: 'OIDC', label: 'OpenID Connect' },
+                      ]}
+                    />
                   </div>
                   <div>
                     <label className="label">Identity Provider URL</label>

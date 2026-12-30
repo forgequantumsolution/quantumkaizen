@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { deliverReport } from '@/lib/saveReport';
 import { assembleTicketReportData } from './assembleTicketReportData';
 
 /**
@@ -17,12 +18,5 @@ export async function downloadTicketReport(ticketId: string, uniqueId: string): 
   const element = createElement(TicketReportDocument, data) as Parameters<typeof pdf>[0];
   const blob = await pdf(element).toBlob();
 
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${uniqueId}-report.pdf`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  deliverReport(blob, `${uniqueId}-report.pdf`, { type: 'Ticket', id: ticketId, name: `${uniqueId} report` });
 }

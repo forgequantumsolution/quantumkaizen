@@ -40,12 +40,12 @@ const OutOfOfficePage = lazyPage(() => import('@/features/profile/OutOfOfficePag
 const ProfilePage = lazyPage(() => import('@/features/profile/ProfilePage'));
 // Tickets
 const TicketsPage = lazyPage(() => import('@/features/tickets/TicketsPage'));
+const MyWorkPage = lazyPage(() => import('@/features/tickets/MyWorkPage'));
 const TicketDetailPage = lazyPage(() => import('@/features/tickets/TicketDetailPage'));
 // Modules (dynamic, per workflow type)
 const ModulePage = lazyPage(() => import('@/features/modules/ModulePage'));
 // Dynamic Forms
-const FormCreatePage = lazyPage(() => import('@/features/forms/FormCreatePage'));
-const FormBuilderPage = lazyPage(() => import('@/features/forms/FormBuilderPage'));
+const FormEditorPage = lazyPage(() => import('@/features/forms/builder/FormEditorPage'));
 const FormFillPage = lazyPage(() => import('@/features/forms/FormFillPage'));
 const FieldTypesPage = lazyPage(() => import('@/features/forms/FieldTypesPage'));
 // Audit module
@@ -232,6 +232,7 @@ export default function App() {
           <Route path="/admin/workflow-lookups" element={<WorkflowLookupsPage />} />
           <Route path="/admin/business-calendars" element={<BusinessCalendarsPage />} />
           <Route path="/admin/audit-trail" element={<AuditTrailPage />} />
+          <Route path="/my-work" element={<MyWorkPage />} />
           <Route path="/tickets" element={<TicketsPage />} />
           <Route path="/tickets/:id" element={<TicketDetailPage />} />
           <Route path="/profile" element={<ProfilePage />} />
@@ -240,9 +241,9 @@ export default function App() {
 
           {/* Dynamic Forms */}
           <Route path="/forms" element={<Navigate to="/settings?section=forms" replace />} />
-          <Route path="/forms/new" element={<FormCreatePage />} />
+          <Route path="/forms/new" element={<FormEditorPage />} />
           <Route path="/forms/field-types" element={<FieldTypesPage />} />
-          <Route path="/forms/:id/builder" element={<FormBuilderPage />} />
+          <Route path="/forms/:id/builder" element={<FormEditorPage />} />
           <Route path="/forms/:id/fill" element={<FormFillPage />} />
 
           {/* DMS — controlled documents (online editor) */}

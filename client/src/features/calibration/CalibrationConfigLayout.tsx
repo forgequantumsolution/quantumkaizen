@@ -23,7 +23,7 @@ const GROUPS: {
   {
     label: 'Setup',
     items: [
-      { to: '/calibration/config/packs', label: 'Industry Packs', icon: Package, permission: 'calibration_config.read' },
+      { to: '/calibration/config/packs', label: 'Compliance Pack', icon: Package, permission: 'calibration_config.read' },
       { to: '/calibration/config/policy', label: 'Policy & Rules', icon: SlidersHorizontal, permission: 'calibration_config.read' },
     ],
   },

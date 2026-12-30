@@ -22,25 +22,54 @@ const baseInclude = {
   stage: { select: { id: true, name: true, canonicalId: true } },
 } satisfies Prisma.FormSubmissionInclude;
 
+/**
+ * Refuses final answers that break the published form's rules. Every way of
+ * submitting goes through here: on its own, on a ticket stage, in an audit.
+ */
+export const assertAnswersValid = async (formId: string, responses: unknown): Promise<void> => {
+  const sections = await prisma.formSection.findMany({
+    where: { formId },
+    orderBy: { position: 'asc' },
+    include: {
+      fields: {
+        where: { parentFieldId: null },
+        orderBy: { position: 'asc' },
+        include: {
+          type: { select: { name: true } },
+          children: { select: { name: true, label: true, required: true }, orderBy: { position: 'asc' } },
+        },
+      },
+    },
+  });
+  const failures = validateSubmission(
+    sections.map((s) => ({
+      section_name: s.name,
+      dependency: s.dependency,
+      fields: s.fields.map((f) => ({
+        name: f.name,
+        label: f.label,
+        // The same choice as the form the person saw (serializeField).
+        type: f.type?.name ?? f.typeName ?? null,
+        required: f.required,
+        options: f.options,
+        validation: f.validation,
+        dependency: f.dependency,
+        fields: f.children,
+      })),
+    })),
+    (responses ?? {}) as Record<string, Record<string, unknown>>
+  );
+  if (failures.length) {
+    throw BadRequest(`${failures.length} field${failures.length === 1 ? '' : 's'} failed validation`, failures);
+  }
+};
+
 export const submit = async (
   formId: string,
   input: SubmitFormInput,
   userId?: string
 ) => {
-  const form = await prisma.form.findUnique({
-    where: { id: formId },
-    include: {
-      sections: {
-        orderBy: { position: 'asc' },
-        include: {
-          fields: {
-            where: { parentFieldId: null },
-            orderBy: { position: 'asc' },
-          },
-        },
-      },
-    },
-  });
+  const form = await prisma.form.findUnique({ where: { id: formId }, select: { versionId: true } });
   if (!form) throw NotFound('Form not found');
 
   const status =
@@ -50,25 +79,7 @@ export const submit = async (
 
   // Server-side validation only on final submission. Drafts can hold partial data.
   if (status === FormSubmissionStatus.SUBMITTED) {
-    const failures = validateSubmission(
-      form.sections.map((s) => ({
-        section_name: s.name,
-        dependency: s.dependency,
-        fields: s.fields.map((f) => ({
-          name: f.name,
-          label: f.label,
-          type: f.typeName ?? null,
-          required: f.required,
-          options: f.options,
-          validation: f.validation,
-          dependency: f.dependency,
-        })),
-      })),
-      (input.responses ?? {}) as Record<string, Record<string, unknown>>
-    );
-    if (failures.length) {
-      throw BadRequest(`${failures.length} field${failures.length === 1 ? '' : 's'} failed validation`, failures);
-    }
+    await assertAnswersValid(formId, input.responses);
   }
 
   return prisma.formSubmission.create({

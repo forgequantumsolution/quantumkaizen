@@ -372,7 +372,7 @@ export const submitOotForApproval = async (id: string, userId?: string) => {
 
   if (o.customerNotificationRequired && o.disposition === 'IMPACT_CONFIRMED' && !o.customerNotifiedAt) {
     throw BadRequest(
-      'Confirmed impact requires a customer notification to be recorded before approval (IATF 16949 §7.1.5.2.1)',
+      'Confirmed impact requires a customer notification to be recorded before approval',
     );
   }
   if (o.productHoldRequired && o.disposition === 'IMPACT_CONFIRMED' && !o.productHoldRef) {
@@ -464,7 +464,7 @@ export const notifyCustomer = async (id: string, input: NotifyCustomerInput, use
       action: 'UPDATE',
       field: 'customerNotification',
       newValue: input.reference,
-      reason: input.notes ?? 'Customer notified of suspect product (IATF 16949 §7.1.5.2.1)',
+      reason: input.notes ?? 'Customer notified of suspect product',
     },
     userId,
   );

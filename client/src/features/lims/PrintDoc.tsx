@@ -5,6 +5,7 @@
 //  • DocSection / DocGrid / docCell / docTh   the same monochrome-safe blocks as the CoA
 // The on-screen sheet is <A4Preview/> from CoaDocument.tsx (same class names, same CSS).
 import React, { useEffect, useMemo, useState } from 'react';
+import { savePrintedReport } from '@/lib/saveReport';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -158,6 +159,8 @@ export interface PrintMeta {
   footerRef?: string;
   /** Label size in mm. Left out, the page is A4 portrait with 15 mm margins and page numbers. */
   label?: { widthMm: number; heightMm: number };
+  /** The record the document is about: a copy is kept in DMS. */
+  record?: { type: string; id: string };
 }
 
 function PrintRoot({ meta, children }: { meta: PrintMeta; children: React.ReactNode }) {
@@ -193,6 +196,7 @@ export function usePrintDoc() {
     const t = window.setTimeout(() => {
       document.title = job.meta.docNo;
       window.addEventListener('afterprint', done, { once: true });
+      if (job.meta.record) savePrintedReport({ ...job.meta.record, name: job.meta.docNo }, document.getElementById(ROOT_ID));
       window.print();
       window.setTimeout(done, 800);
     }, 200);

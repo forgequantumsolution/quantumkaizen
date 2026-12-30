@@ -33,6 +33,8 @@ const EmbeddedFormBindingSchema = z.object({
   fillUserIds: z.array(z.string().uuid()).max(200).default([]),
   viewRoleIds: z.array(z.string().uuid()).max(200).default([]),
   viewUserIds: z.array(z.string().uuid()).max(200).default([]),
+  // false = open to everybody. Left out: limited to the lists above.
+  isRestricted: z.boolean().optional(),
 });
 
 const EmbeddedSlaThresholdSchema = z.object({
@@ -75,7 +77,7 @@ const EmbeddedApprovalPolicySchema = z.object({
       }),
     )
     .max(50)
-    .optional(),
+    .nullish(),
 });
 
 // Child-workflow triggers attach to a stage: "from this stage, a child ticket of
@@ -126,7 +128,8 @@ const NodeSchema = z.object({
         })
         .passthrough()
         .optional(),
-      additional_data: z.record(z.unknown()).optional(),
+      // null: what a stage without any reads back as.
+      additional_data: z.record(z.unknown()).nullish(),
     })
     .passthrough(),
 });
@@ -161,7 +164,17 @@ export const SaveWorkflowBodySchema = z.object({
   }),
   workflow_roles: z.array(z.string()).optional(),
   workflow_settings: WorkflowSettingsSchema.optional(),
+  // Why the workflow is changed. Required once it has been published before.
+  change_reason: z.string().trim().max(2000).optional(),
 });
+
+export const UpdateWorkflowSchema = z
+  .object({ name: z.string().trim().min(1).max(200).optional(), typeId: z.string().uuid().optional() })
+  .refine((b) => b.name !== undefined || b.typeId !== undefined, { message: 'Nothing to change' });
+
+export const DuplicateWorkflowSchema = z.object({ name: z.string().trim().min(1).max(200) });
+
+export const SubmitDraftSchema = z.object({ reason: z.string().trim().min(5).max(2000) });
 
 export const CreateWorkflowShellSchema = z.object({
   name: z.string().min(1).max(200),
