@@ -1,7 +1,7 @@
 import { formatDate } from '@/lib/utils';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { App, Button, Input, Modal, Select, Table } from 'antd';
+import { App, Button, Input, Modal, Select } from 'antd';
 import { AlertTriangle, Plus, Search } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { useHasPermission } from '@/stores/authStore';
@@ -18,6 +18,7 @@ import {
   type OosStatus,
   type OosClassification,
 } from '@/lib/api/oos';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -83,13 +84,11 @@ export default function OosListPage() {
         )}
       </PageToolbar>
 
-      <Table<Investigation>
-        size="small"
+      <ListTable<Investigation>
+        name="lims.oos-list"
         rowKey="id"
         loading={isLoading}
         dataSource={rows}
-        pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }}
         onRow={(r) => ({ onClick: () => nav(`/lims/oos/${r.id}`), style: { cursor: 'pointer' } })}
         columns={[
           {

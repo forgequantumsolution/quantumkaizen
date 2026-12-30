@@ -152,7 +152,8 @@ export const useCloseInvestigation = (id: string) => {
   const qc = useQueryClient();
   return useMutation<Investigation, unknown, CloseInvestigationBody>({
     mutationFn: (b) => api.post(`/oos/${id}/close`, b).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+    // Closing can hand the test back to the analyst, which moves the sample too.
+    onSuccess: () => { for (const key of ['oos', 'testing', 'samples']) qc.invalidateQueries({ queryKey: [key] }); },
   });
 };
 

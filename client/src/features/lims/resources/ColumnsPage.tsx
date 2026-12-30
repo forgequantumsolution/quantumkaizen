@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Input, InputNumber, Modal, Select, Space, Table } from 'antd';
+import { App, Button, Input, InputNumber, Modal, Select, Space } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { Cylinder, Plus } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import SignDialog, { type SignValues } from './SignDialog';
@@ -71,9 +72,8 @@ export default function ColumnsPage() {
         action={canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New Column</Button>}
       />
 
-      <Table<LabColumn>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No columns match.')}
+      <ListTable<LabColumn>
+        name="lims.columns" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No columns match.')}
         expandable={{ expandedRowRender: (c) => <ColumnHistory column={c} /> }}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 110, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

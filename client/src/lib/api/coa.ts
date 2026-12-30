@@ -98,8 +98,8 @@ const keys = {
 };
 
 // ── CoA ──
-export const useCoas = (params: { status?: CoaStatus; sample_id?: string; search?: string } = {}) =>
-  useQuery<{ data: Coa[] }>({ queryKey: keys.list(params), queryFn: () => api.get('/coa', { params }).then((r) => r.data) });
+export const useCoas = (params: { status?: CoaStatus; sample_id?: string; search?: string } = {}, enabled = true) =>
+  useQuery<{ data: Coa[] }>({ enabled, queryKey: keys.list(params), queryFn: () => api.get('/coa', { params }).then((r) => r.data) });
 export const useCoa = (id: string | undefined) =>
   useQuery<Coa>({ queryKey: keys.detail(id ?? ''), queryFn: () => api.get(`/coa/${id}`).then((r) => r.data), enabled: !!id });
 export const useGenerateCoa = () => {

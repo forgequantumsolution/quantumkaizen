@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Drawer, Input, Select, Space, Switch, Table } from 'antd';
+import { App, Button, Drawer, Input, Select, Space, Switch } from 'antd';
 import { Ruler, Plus, Search, Edit3, Trash2 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { ActiveBadge } from '@/components/ui';
@@ -8,6 +8,7 @@ import {
   useUnits, useCreateUnit, useUpdateUnit, useDeleteUnit,
   type UnitOfMeasure, type UnitUpsert,
 } from '@/lib/api/unit';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -50,8 +51,8 @@ export default function UnitsPage() {
         {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Unit</Button>}
       </PageToolbar>
 
-      <Table<UnitOfMeasure>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
+      <ListTable<UnitOfMeasure>
+        name="lims.units" rowKey="id" loading={isLoading} dataSource={rows}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 110, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
           { title: 'Name', dataIndex: 'name', width: 240, ellipsis: true },

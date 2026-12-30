@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Drawer, Input, InputNumber, Select, Spin, Switch, Table } from 'antd';
+import { App, Button, Drawer, Input, InputNumber, Select, Spin, Switch } from 'antd';
 import { FileStack, Plus, Search, Save, ShieldCheck, GitBranch, Trash2, X, ArrowLeft } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import UnitSelect from './UnitSelect';
@@ -13,6 +13,7 @@ import {
   SPEC_STAGE_LABELS, SPEC_VERSION_STATUS_BADGE,
   type SpecVersionSummary, type SpecStage, type SpecVersionStatus, type SpecLine, type SpecVersionUpsert,
 } from '@/lib/api/specVersion';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import FilterBar, { FilterField } from '@/components/shared/FilterBar';
 import { usePageFilter } from '@/store/usePageFilter';
@@ -49,8 +50,8 @@ export default function SpecVersionsPage() {
         {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setEditorId(null)}>New Spec Version</Button>}
       </PageToolbar>
 
-      <Table<SpecVersionSummary>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
+      <ListTable<SpecVersionSummary>
+        name="lims.spec-versions" rowKey="id" loading={isLoading} dataSource={rows}
         onRow={(r) => ({ onClick: () => setEditorId(r.id), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 120, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

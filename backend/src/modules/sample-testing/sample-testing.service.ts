@@ -44,6 +44,27 @@ export const evaluateValue = (
   return { evaluation: 'PASS' as const, isOutOfSpec: false };
 };
 
+/**
+ * Whether a written result meets the specification's wording. The analyst says so;
+ * a result that repeats the wording, or just says "complies", speaks for itself.
+ * Null means nobody has judged it.
+ */
+const textComplies = (text: string, criterion: string, stated?: boolean | null): boolean | null => {
+  if (stated != null) return stated;
+  const plain = (v: string) => v.trim().replace(/\s+/g, ' ').replace(/\.$/, '').toLowerCase();
+  if (plain(text) === plain(criterion) || /^(complies|conforms|passes)$/.test(plain(text))) return true;
+  return /^(does not comply|does not conform|fails)$/.test(plain(text)) ? false : null;
+};
+
+/** The instrument a test runs on: the one given now, its own, else the one its worklist is set up on. */
+const instrumentFor = async (t: { instrumentId: string | null; worklistId: string | null; status: string }, given?: string | null) => {
+  if (given || t.instrumentId) return given || t.instrumentId;
+  if (!t.worklistId || !['PENDING', 'IN_PROGRESS'].includes(t.status)) return null;
+  const w = await prisma.worklist.findUnique({ where: { id: t.worklistId }, select: { instrumentId: true } });
+  // Older worklists hold the instrument as typed text; only a registered instrument counts.
+  return w?.instrumentId ? ((await prisma.equipment.findUnique({ where: { id: w.instrumentId }, select: { id: true } }))?.id ?? null) : null;
+};
+
 // ── sample status follows the work ───────────────────────────────────────────
 /**
  * Moves the sample to match its tests: any test started → IN_TESTING, every
@@ -89,9 +110,10 @@ export const assertTestCanStart = async (sampleTestId: string, userId?: string, 
   }
   const instId = instrumentId ?? t.instrumentId;
   if (instId) {
-    const e = await prisma.equipment.findUnique({ where: { id: instId }, select: { code: true, status: true, isDeleted: true, calibrationDueAt: true } });
+    const e = await prisma.equipment.findUnique({ where: { id: instId }, select: { code: true, status: true, isDeleted: true, calibrationDueAt: true, calibrationFrequencyDays: true } });
     if (!e || e.isDeleted) throw refuse('INSTRUMENT_NOT_FOUND', 'The instrument was not found.');
     if (e.status !== 'ACTIVE') throw refuse('INSTRUMENT_NOT_IN_SERVICE', `Instrument ${e.code} is not in service (${e.status}).`);
+    if (!e.calibrationDueAt && e.calibrationFrequencyDays) throw refuse('INSTRUMENT_NOT_CALIBRATED', `Instrument ${e.code} has no calibration on record. Record its calibration before using it.`);
     if (e.calibrationDueAt && e.calibrationDueAt < new Date()) throw refuse('INSTRUMENT_CALIBRATION_OVERDUE', `Calibration of instrument ${e.code} is overdue.`);
   }
 };
@@ -169,11 +191,18 @@ const productDefaultPanel = async (productId: string | null) => {
   return p?.defaultPanelId ?? null;
 };
 
+/** At sample login: attach the product's default panel, when the product has one with tests in it. */
+export const assignProductPanel = async (sampleId: string, userId?: string) => {
+  const s = await prisma.sample.findUnique({ where: { id: sampleId }, select: { productId: true } });
+  const panelId = await productDefaultPanel(s?.productId ?? null);
+  if (panelId && (await prisma.testPanelItem.count({ where: { panelId } })) > 0) await assignTests(sampleId, { panel_id: panelId }, userId);
+};
+
 // ── serialization ────────────────────────────────────────────────────────────
 // Pull the test definition's method/technique + the assigned instrument so the
 // analyst worksheet can show what the test is and how to run it (not just a grid).
 const testInclude = {
-  results: true,
+  results: { include: { specLine: { select: { textCriteria: true } } } },
   testDefinition: { select: { technique: true, description: true, methodId: true, method: { select: { name: true, sopRef: true } } } },
   instrument: { select: { code: true, name: true } },
 } satisfies Prisma.SampleTestInclude;
@@ -181,7 +210,7 @@ type STRow = Prisma.SampleTestGetPayload<{ include: typeof testInclude }>;
 
 const serializeResult = (r: STRow['results'][number]) => ({
   id: r.id, analyte_name: r.analyteName, unit: r.unit, numeric_value: r.numericValue, text_value: r.textValue,
-  evaluation: r.evaluation, is_out_of_spec: r.isOutOfSpec, min_value: r.minValue, max_value: r.maxValue,
+  evaluation: r.evaluation, is_out_of_spec: r.isOutOfSpec, min_value: r.minValue, max_value: r.maxValue, text_criteria: r.specLine?.textCriteria ?? null,
   alert_min: r.alertMin, alert_max: r.alertMax, decimals: r.decimals, calculation: r.calculation, calc_record: r.calcRecord ?? null, entered_at: r.enteredAt,
 });
 const serializeTest = (t: STRow, extra: Record<string, unknown> = {}) => ({
@@ -226,20 +255,21 @@ export const startTest = async (sampleTestId: string, input: StartTestInput, use
   const test = await prisma.sampleTest.findUnique({ where: { id: sampleTestId } });
   if (!test) throw NotFound('Sample test not found');
   if (test.status !== 'PENDING') throw BadRequest('Test has already been started');
-  await assertTestCanStart(sampleTestId, userId, input.instrument_id);
+  const instrumentId = await instrumentFor(test, input.instrument_id);
+  await assertTestCanStart(sampleTestId, userId, instrumentId);
   await prisma.sampleTest.update({
     where: { id: sampleTestId },
     data: {
       status: 'IN_PROGRESS',
       startedAt: new Date(),
       analystId: userId ?? test.analystId,
-      analystName: input.analyst_name ?? test.analystName,
-      instrumentId: input.instrument_id ?? test.instrumentId,
+      analystName: input.analyst_name ?? test.analystName ?? (userId ? await actorName(userId) : null),
+      instrumentId,
     },
   });
   await writeTrail({ entityType: 'SampleTest', entityId: sampleTestId, action: 'TRANSITION', field: 'status', oldValue: 'PENDING', newValue: 'IN_PROGRESS' }, userId);
   await syncSampleStatus(test.sampleId, userId);
-  if (input.instrument_id) await logTestUse(input.instrument_id, { id: sampleTestId, testName: test.testName }, userId);
+  if (instrumentId) await logTestUse(instrumentId, { id: sampleTestId, testName: test.testName }, userId);
   return getSampleTest(sampleTestId);
 };
 
@@ -247,17 +277,29 @@ export const startTest = async (sampleTestId: string, input: StartTestInput, use
 const sameValue = (aN: number | null, aT: string | null, bN: number | null, bT: string | null) => aN === bN && (aT ?? '') === (bT ?? '');
 
 export const enterResults = async (sampleTestId: string, input: EnterResultsInput, userId?: string, calc?: Map<string, CalcRecord>) => {
-  const test = await prisma.sampleTest.findUnique({ where: { id: sampleTestId }, include: { results: true, testDefinition: { select: { methodId: true } } } });
+  const test = await prisma.sampleTest.findUnique({ where: { id: sampleTestId }, include: { results: { include: { specLine: { select: { textCriteria: true } } } }, testDefinition: { select: { methodId: true } } } });
   if (!test) throw NotFound('Sample test not found');
   if (test.reviewStatus === 'APPROVED') throw BadRequest('Reviewed tests are locked');
   if (test.status === 'CANCELLED') throw BadRequest('This test was cancelled');
   // Entering a first result starts the test, so the same gate applies.
-  await assertTestCanStart(sampleTestId, userId, input.instrument_id);
+  const instrumentId = await instrumentFor(test, input.instrument_id);
+  await assertTestCanStart(sampleTestId, userId, instrumentId);
   const byId = new Map(test.results.map((r) => [r.id, r]));
   // Where the method has an approved formula, the number comes from the calculation, never from the keyboard.
   if (!calc && input.results.some((r) => r.numeric_value != null)) {
     const must = await requiredFormula(test.testDefinition?.methodId);
     if (must) throw refuse('FORMULA_REQUIRED', `This method must be calculated with ${must.code} v${must.version}. Enter the raw data in the calculation, not the result.`);
+  }
+
+  // A written result with a written limit is judged against it: it can fail like a number can.
+  const verdicts = new Map<string, boolean>();
+  for (const r of input.results) {
+    const e = byId.get(r.result_id);
+    const criterion = e?.specLine?.textCriteria?.trim();
+    if (!e || !criterion || e.minValue != null || e.maxValue != null || r.numeric_value != null || !r.text_value?.trim()) continue;
+    const verdict = textComplies(r.text_value, criterion, r.complies);
+    if (verdict == null) throw refuse('COMPLIES_REQUIRED', `Say whether the result for ${e.analyteName} complies with "${criterion}".`);
+    verdicts.set(r.result_id, verdict);
   }
 
   // A value that was already entered may only be replaced with a stated reason,
@@ -266,7 +308,9 @@ export const enterResults = async (sampleTestId: string, input: EnterResultsInpu
     const e = byId.get(r.result_id);
     if (!e) return false;
     const had = e.numericValue != null || (e.textValue != null && e.textValue !== '');
-    return had && !sameValue(e.numericValue, e.textValue, r.numeric_value ?? null, r.text_value ?? null);
+    const verdict = verdicts.get(r.result_id);
+    const judgedAnew = verdict === false ? !e.isOutOfSpec : verdict === true ? e.isOutOfSpec : false;
+    return had && (judgedAnew || !sameValue(e.numericValue, e.textValue, r.numeric_value ?? null, r.text_value ?? null));
   });
   const changeReason = (input.change_reason ?? '').trim();
   if (changes.length && changeReason.length < SIGN_REASON_MIN) {
@@ -287,10 +331,12 @@ export const enterResults = async (sampleTestId: string, input: EnterResultsInpu
       }
       const rec = calc?.get(r.result_id);
       let { evaluation, isOutOfSpec } = evaluateValue(numeric, text, existing.minValue, existing.maxValue, rec ? rec.decimals : existing.decimals, existing.alertMin, existing.alertMax);
+      const verdict = verdicts.get(r.result_id);
+      if (verdict !== undefined) { evaluation = verdict ? 'PASS' : 'OOS'; isOutOfSpec = !verdict; }
       // staged acceptance rules (dissolution, content uniformity) decide on more than the limit
       if (rec?.complies === false) { evaluation = 'OOS'; isOutOfSpec = true; }
       await tx.result.update({ where: { id: r.result_id }, data: { numericValue: numeric, textValue: text, evaluation, isOutOfSpec,
-        calcRecord: rec ? (rec as unknown as Prisma.InputJsonValue) : Prisma.DbNull, calculation: rec ? `${rec.code} v${rec.version}` : existing.calculation, instrumentId: input.instrument_id ?? existing.instrumentId, enteredById: userId ?? null, enteredAt: new Date() } });
+        calcRecord: rec ? (rec as unknown as Prisma.InputJsonValue) : Prisma.DbNull, calculation: rec ? `${rec.code} v${rec.version}` : existing.calculation, instrumentId: instrumentId ?? existing.instrumentId, enteredById: userId ?? null, enteredAt: new Date() } });
       if (isOutOfSpec) oosResultIds.push(r.result_id);
       else if (evaluation === 'OOT') ootResultIds.push(r.result_id);
     }
@@ -303,7 +349,7 @@ export const enterResults = async (sampleTestId: string, input: EnterResultsInpu
       where: { id: sampleTestId },
       data: {
         analystName: input.analyst_name ?? test.analystName ?? who, analystId: userId ?? test.analystId,
-        instrumentId: input.instrument_id ?? test.instrumentId,
+        instrumentId,
         startedAt: test.startedAt ?? new Date(),
         status: allEntered ? 'COMPLETED' : 'IN_PROGRESS',
         completedAt: allEntered ? new Date() : null,
@@ -435,7 +481,16 @@ export const listWorklists = async (q: ListWorklistQuery) => {
   if (q.status) where.status = q.status;
   if (q.search) where.OR = [{ code: { contains: q.search, mode: 'insensitive' } }, { name: { contains: q.search, mode: 'insensitive' } }];
   const rows = await prisma.worklist.findMany({ where, orderBy: { createdAt: 'desc' }, include: { _count: { select: { tests: true } } } });
-  return { data: rows.map((w) => serializeWorklist(w, w._count.tests)) };
+  const ids = [...new Set(rows.flatMap((w) => (w.instrumentId ? [w.instrumentId] : [])))];
+  const instruments = new Map((ids.length ? await prisma.equipment.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, name: true } }) : []).map((e) => [e.id, `${e.code} — ${e.name}`]));
+  return { data: rows.map((w) => ({ ...serializeWorklist(w, w._count.tests), instrument_name: w.instrumentId ? instruments.get(w.instrumentId) ?? w.instrumentId : null })) };
+};
+
+/** What people read for a worklist's instrument: code and name, or the text typed on older worklists. */
+const instrumentLabel = async (id: string | null) => {
+  if (!id) return null;
+  const e = await prisma.equipment.findUnique({ where: { id }, select: { code: true, name: true } });
+  return e ? `${e.code} — ${e.name}` : id;
 };
 
 export const getWorklist = async (id: string) => {
@@ -445,7 +500,7 @@ export const getWorklist = async (id: string) => {
   const sampleIds = [...new Set(tests.map((t) => t.sampleId))];
   const samples = sampleIds.length ? await prisma.sample.findMany({ where: { id: { in: sampleIds } }, select: { id: true, sampleNumber: true, productName: true } }) : [];
   const sm = new Map(samples.map((s) => [s.id, s]));
-  return { ...serializeWorklist(w, tests.length), tests: tests.map((t) => serializeTest(t, { sample_number: sm.get(t.sampleId)?.sampleNumber ?? null, product_name: sm.get(t.sampleId)?.productName ?? null })) };
+  return { ...serializeWorklist(w, tests.length), instrument_name: await instrumentLabel(w.instrumentId), tests: tests.map((t) => serializeTest(t, { sample_number: sm.get(t.sampleId)?.sampleNumber ?? null, product_name: sm.get(t.sampleId)?.productName ?? null })) };
 };
 
 export const createWorklist = async (input: WorklistUpsertInput, userId?: string) => {

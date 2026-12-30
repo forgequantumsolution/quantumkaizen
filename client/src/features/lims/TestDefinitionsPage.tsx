@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Drawer, Input, InputNumber, Select, Spin, Table } from 'antd';
+import { App, Button, Drawer, Input, InputNumber, Select, Spin } from 'antd';
 import { FlaskConical, Plus, Search, Save, ShieldCheck, Trash2, X } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import UnitSelect from './UnitSelect';
@@ -10,6 +10,7 @@ import {
   TEST_STATUS_BADGE, TEST_DATA_TYPE_OPTIONS,
   type TestStatus, type TestDefinitionSummary, type TestAnalyte, type TestDefinitionUpsert,
 } from '@/lib/api/testDefinition';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -43,8 +44,8 @@ export default function TestDefinitionsPage() {
         {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpenId(null)}>New Test</Button>}
       </PageToolbar>
 
-      <Table<TestDefinitionSummary>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
+      <ListTable<TestDefinitionSummary>
+        name="lims.test-definitions" rowKey="id" loading={isLoading} dataSource={rows}
         onRow={(r) => ({ onClick: () => setOpenId(r.id), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 120, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

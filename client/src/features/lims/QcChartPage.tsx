@@ -1,7 +1,8 @@
 import { formatDateTime } from '@/lib/utils';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { App, Button, DatePicker, Input, InputNumber, Modal, Space, Table } from 'antd';
+import { App, Button, DatePicker, Input, InputNumber, Modal, Space } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { Activity, ArrowLeft, Plus } from 'lucide-react';
 import dayjs, { type Dayjs } from 'dayjs';
 import {
@@ -102,8 +103,8 @@ export default function QcChartPage() {
         )}
       </div>
 
-      <Table<QcPoint>
-        size="small" rowKey="id" loading={isLoading} dataSource={points} pagination={{ pageSize: 20, showSizeChanger: false }}
+      <ListTable<QcPoint>
+        name="lims.qc-chart" rowKey="id" loading={isLoading} dataSource={points} fit={false}
         columns={[
           { title: 'Measured', dataIndex: 'measured_at', width: 150, render: (v: string) => formatDateTime(v) },
           { title: 'Value', dataIndex: 'value', width: 100, render: (v: number) => v },

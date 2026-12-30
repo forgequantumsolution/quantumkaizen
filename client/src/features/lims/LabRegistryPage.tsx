@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Drawer, Input, Select, Space, Switch, Table } from 'antd';
+import { App, Button, Drawer, Input, Select, Space, Switch } from 'antd';
 import { FlaskConical, Plus, Search, Edit3, Trash2 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { ActiveBadge } from '@/components/ui';
@@ -14,6 +14,7 @@ import {
   type LabType,
   type LabUpsert,
 } from '@/lib/api/lims';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -79,12 +80,11 @@ export default function LabRegistryPage() {
         )}
       </PageToolbar>
 
-      <Table<Lab>
-        size="small"
+      <ListTable<Lab>
+        name="lims.lab-registry"
         rowKey="id"
         loading={isLoading}
         dataSource={rows}
-        pagination={{ pageSize: 20, showSizeChanger: false }}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 110, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
           { title: 'Name', dataIndex: 'name', ellipsis: true },

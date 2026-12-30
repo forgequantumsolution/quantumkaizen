@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Input, InputNumber, Modal, Space, Table } from 'antd';
+import { App, Button, Input, InputNumber, Modal, Space } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { Edit3, Plus, ScrollText } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import SignDialog, { type SignValues } from './SignDialog';
@@ -54,9 +55,8 @@ export default function RecipesPage() {
         action={canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setEditor({ recipe: null })}>New Recipe</Button>}
       />
 
-      <Table<SolutionRecipe>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No recipes match.')}
+      <ListTable<SolutionRecipe>
+        name="lims.recipes" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No recipes match.')}
         expandable={{
           expandedRowRender: (r) => (
             <div>

@@ -3,7 +3,7 @@
 // 503; the earlier Columns screen is shown then, so nothing that worked stops.
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Alert, Button, Empty, Select, Table } from 'antd';
+import { Alert, Button, Empty, Select } from 'antd';
 import toast from 'react-hot-toast';
 import { Activity, AlertTriangle, Cylinder, Download, Plus, Settings2 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
@@ -16,6 +16,7 @@ import ColumnFormDrawer from './ColumnFormDrawer';
 import ColumnSettingsDrawer from './ColumnSettingsDrawer';
 import { ColumnTags, LifeGauge } from './ColumnParts';
 import { COLUMN_TYPES, PHASES, PHASE_LABEL, STATUS, STATUSES, useColumns, type Column, type ListFilters } from './api';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import FilterBar, { FilterField } from '@/components/shared/FilterBar';
 import { useRememberedParams, useSearchText } from '@/store/useRememberedParams';
@@ -117,8 +118,8 @@ export default function ColumnListPage() {
         {isError ? (
           <div className="pb-10"><ErrorState error={error} what="The column register" onRetry={() => refetch()} /></div>
         ) : (
-          <Table<Column>
-            size="small" rowKey="id" loading={isLoading || isFetching} dataSource={rows} scroll={{ x: 1090 }} pagination={{ pageSize: 25, showSizeChanger: false, hideOnSinglePage: true }}
+          <ListTable<Column>
+        name="lims.column-care" rowKey="id" loading={isLoading || isFetching} dataSource={rows}
             onRow={(c) => ({ onClick: () => nav(`/lims/resources/columns/${c.id}`), onKeyDown: (e) => { if (e.key === 'Enter') nav(`/lims/resources/columns/${c.id}`); }, tabIndex: 0, style: { cursor: 'pointer' } })}
             locale={{
               emptyText: isLoading ? ' ' : (

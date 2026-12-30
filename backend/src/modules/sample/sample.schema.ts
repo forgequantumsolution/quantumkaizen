@@ -25,6 +25,8 @@ export const ListSampleQuerySchema = z.object({
   status: SampleStatusEnum.optional(),
   lab_id: z.string().optional(),
   search: z.string().optional(),
+  sort_by: z.enum(['sample_number', 'created_at', 'due_at']).default('created_at'),
+  sort_dir: z.enum(['asc', 'desc']).default('desc'),
 });
 
 export const RegisterSampleSchema = z.object({

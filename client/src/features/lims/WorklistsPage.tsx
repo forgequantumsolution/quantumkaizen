@@ -8,13 +8,16 @@ import {
   useWorklists, useWorklist, useCreateWorklist, useUpdateWorklist, useCloseWorklist, useEnterResults,
   useSampleTests, useRemoveTestFromWorklist,
   WORKLIST_STATUS_BADGE, WORKLIST_STATUS_LABELS, SAMPLE_TEST_STATUS_BADGE, SAMPLE_TEST_STATUS_LABELS,
-  EVALUATION_BADGE, EVALUATION_LABELS, OVERALL_RESULT_BADGE, specLimitLabel, buildResultRows,
+  EVALUATION_BADGE, EVALUATION_LABELS, OVERALL_RESULT_BADGE, acceptanceText, buildResultRows, missingVerdict, type ResultEdits,
   type Worklist, type WorklistStatus, type WorklistUpsert, type SampleTest, type Result, type EnterResultsBody,
 } from '@/lib/api/testing';
+import InstrumentSelect from './InstrumentSelect';
 import ReasonDialog from './ReasonDialog';
+import TextResultInput from './TextResultInput';
 import { CalcAction, CalcTag } from './CalcDialog';
 import { useUsableFormulas, formulaLabel } from '@/lib/api/calcFormulas';
 import { extractErrCode } from './resources/shared';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -47,15 +50,14 @@ export default function WorklistsPage() {
         {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New Worklist</Button>}
       </PageToolbar>
 
-      <Table<Worklist>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }}
+      <ListTable<Worklist>
+        name="lims.worklists" rowKey="id" loading={isLoading} dataSource={rows}
         onRow={(r) => ({ onClick: () => setDetailId(r.id), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 140, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
           { title: 'Name', dataIndex: 'name', ellipsis: true, width: 300 },
           { title: 'Analyst', dataIndex: 'analyst_name', width: 160, render: (v: string | null) => v ?? '—' },
-          { title: 'Instrument', dataIndex: 'instrument_id', width: 160, ellipsis: true, render: (v: string | null) => v ?? '—' },
+          { title: 'Instrument', dataIndex: 'instrument_name', width: 160, ellipsis: true, render: (v: string | null) => v ?? '—' },
           { title: '# Tests', dataIndex: 'test_count', width: 90, align: 'right' },
           {
             title: 'Status', width: 120,
@@ -93,7 +95,7 @@ function CreateDrawer({ open, onClose, onDone }: { open: boolean; onClose: () =>
       <div className="space-y-3">
         <F label="Name *"><Input value={f.name} onChange={(e) => set('name', e.target.value)} /></F>
         <F label="Analyst"><Input value={f.analyst_name ?? ''} onChange={(e) => set('analyst_name', e.target.value)} /></F>
-        <F label="Instrument"><Input value={f.instrument_id ?? ''} onChange={(e) => set('instrument_id', e.target.value)} /></F>
+        <F label="Instrument"><InstrumentSelect className="w-full" value={f.instrument_id || undefined} onChange={(v) => set('instrument_id', v ?? '')} /></F>
         <F label="Notes"><Input.TextArea rows={3} value={f.notes ?? ''} onChange={(e) => set('notes', e.target.value)} /></F>
       </div>
     </Drawer>
@@ -105,6 +107,7 @@ function DetailDrawer({ id, onClose }: { id: string | null; onClose: () => void 
   const canUpdate = useHasPermission('worklist.update');
   const { data: wl, isLoading } = useWorklist(id ?? undefined);
   const updateMut = useUpdateWorklist(id ?? '');
+  const addMut = useUpdateWorklist(id ?? ''); // its own, so Add and Save do not show as busy together
   const closeMut = useCloseWorklist(id ?? '');
 
   const [suitability, setSuitability] = useState('');
@@ -115,6 +118,8 @@ function DetailDrawer({ id, onClose }: { id: string | null; onClose: () => void 
   useEffect(() => { setAddSel([]); }, [wl?.id]);
   const { data: unassigned } = useSampleTests({ unassigned: true }, { enabled: id != null && editable });
   const removeMut = useRemoveTestFromWorklist();
+  // Which tests are being removed now, so only their own buttons show as busy.
+  const [removingIds, setRemovingIds] = useState<string[]>([]);
 
   const saveSuitability = async () => {
     if (!wl) return;
@@ -127,15 +132,17 @@ function DetailDrawer({ id, onClose }: { id: string | null; onClose: () => void 
   const addTests = async () => {
     if (!wl || addSel.length === 0) return;
     try {
-      await updateMut.mutateAsync({ name: wl.name, analyst_name: wl.analyst_name ?? undefined, instrument_id: wl.instrument_id ?? undefined, notes: wl.notes ?? undefined, status: wl.status, sample_test_ids: addSel });
+      await addMut.mutateAsync({ name: wl.name, analyst_name: wl.analyst_name ?? undefined, instrument_id: wl.instrument_id ?? undefined, notes: wl.notes ?? undefined, status: wl.status, sample_test_ids: addSel });
       message.success(`Added ${addSel.length} test(s)`);
       setAddSel([]);
     } catch (e) { message.error(extractErr(e)); }
   };
 
   const removeTest = async (testId: string) => {
+    setRemovingIds((ids) => [...ids, testId]);
     try { await removeMut.mutateAsync(testId); message.success('Removed from worklist'); }
     catch (e) { message.error(extractErr(e)); }
+    finally { setRemovingIds((ids) => ids.filter((x) => x !== testId)); }
   };
 
   const close = async () => {
@@ -157,7 +164,7 @@ function DetailDrawer({ id, onClose }: { id: string | null; onClose: () => void 
           <div className="flex items-center gap-2 flex-wrap text-sm">
             <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${WORKLIST_STATUS_BADGE[wl.status]}`}>{WORKLIST_STATUS_LABELS[wl.status]}</span>
             {wl.analyst_name && <span className="text-gray-600">Analyst: {wl.analyst_name}</span>}
-            {wl.instrument_id && <span className="text-gray-600">· Instrument: {wl.instrument_id}</span>}
+            {wl.instrument_id && <span className="text-gray-600">· Instrument: {wl.instrument_name ?? wl.instrument_id}</span>}
             <span className="text-gray-500">· {wl.test_count} test(s)</span>
           </div>
 
@@ -179,7 +186,7 @@ function DetailDrawer({ id, onClose }: { id: string | null; onClose: () => void 
                   options={(unassigned?.data ?? []).map((t) => ({ value: t.id, label: `${t.sample_number ?? ''} · ${t.test_name} (${SAMPLE_TEST_STATUS_LABELS[t.status]})` }))}
                   notFoundContent={<span className="text-xs text-gray-400">No unassigned tests</span>}
                 />
-                <Button type="primary" disabled={addSel.length === 0} loading={updateMut.isPending} onClick={addTests}>Add</Button>
+                <Button type="primary" disabled={addSel.length === 0} loading={addMut.isPending} onClick={addTests}>Add</Button>
               </div>
             </div>
           )}
@@ -188,7 +195,7 @@ function DetailDrawer({ id, onClose }: { id: string | null; onClose: () => void 
             {(wl.tests ?? []).length === 0 ? (
               <div className="text-sm text-gray-400 py-4 text-center">No tests in this worklist.</div>
             ) : (
-              (wl.tests ?? []).map((t) => <WorklistTestCard key={t.id} test={t} editable={editable} onRemove={() => removeTest(t.id)} removing={removeMut.isPending} />)
+              (wl.tests ?? []).map((t) => <WorklistTestCard key={t.id} test={t} editable={editable} onRemove={() => removeTest(t.id)} removing={removingIds.includes(t.id)} />)
             )}
           </div>
         </div>
@@ -200,7 +207,7 @@ function DetailDrawer({ id, onClose }: { id: string | null; onClose: () => void 
 function WorklistTestCard({ test, editable, onRemove, removing }: { test: SampleTest; editable: boolean; onRemove: () => void; removing: boolean }) {
   const { message } = App.useApp();
   const enterMut = useEnterResults(test.id);
-  const [edits, setEdits] = useState<Record<string, { numeric_value?: number | null; text_value?: string | null }>>({});
+  const [edits, setEdits] = useState<ResultEdits>({});
   useEffect(() => { setEdits({}); }, [test.id, test.results.length]);
 
   const isText = (r: Result) => r.min_value == null && r.max_value == null;
@@ -230,6 +237,8 @@ function WorklistTestCard({ test, editable, onRemove, removing }: { test: Sample
   const save = () => {
     const { rows, changed } = buildResultRows(test.results, edits);
     if (rows.length === 0) return message.info('No changes to save');
+    const unjudged = missingVerdict(test.results, edits);
+    if (unjudged) return message.warning(`Say whether ${unjudged.analyte_name} complies`);
     if (changed > 0) return setPendingRows(rows);
     void submitRows(rows);
   };
@@ -257,7 +266,7 @@ function WorklistTestCard({ test, editable, onRemove, removing }: { test: Sample
         locale={{ emptyText: 'No analytes.' }}
         columns={[
           { title: 'Analyte', dataIndex: 'analyte_name', ellipsis: true },
-          { title: 'Spec Limit', width: 120, render: (_: unknown, r) => specLimitLabel(r) },
+          { title: 'Spec Limit', width: 170, render: (_: unknown, r) => acceptanceText(r) },
           { title: 'Unit', dataIndex: 'unit', width: 70, render: (v: string | null) => v ?? '—' },
           {
             title: 'Result', width: 230,
@@ -266,10 +275,7 @@ function WorklistTestCard({ test, editable, onRemove, removing }: { test: Sample
                 ? <div className="mt-1"><CalcTag record={r.calc_record} label={r.calculation} subject={r.analyte_name} /></div>
                 : null;
               if (!canEdit) return <div><span className="text-sm text-gray-900">{r.numeric_value ?? r.text_value ?? '—'}</span>{calcTag}</div>;
-              if (isText(r)) {
-                const val = edits[r.id]?.text_value ?? r.text_value ?? '';
-                return <Input size="small" value={val} onChange={(e) => setEdits((p) => ({ ...p, [r.id]: { text_value: e.target.value } }))} />;
-              }
+              if (isText(r)) return <TextResultInput result={r} edit={edits[r.id]} onChange={(v) => setEdits((p) => ({ ...p, [r.id]: v }))} />;
               if (requiredFormula) {
                 // The server refuses a typed value for this method: the number comes from the calculation.
                 return (

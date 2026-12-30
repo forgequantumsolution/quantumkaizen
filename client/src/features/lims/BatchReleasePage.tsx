@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { App, Button, Drawer, Input, InputNumber, Select, Space, Spin, Table } from 'antd';
+import { App, Button, Drawer, Input, InputNumber, Select, Space, Spin } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { Eye, ShieldCheck } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import UnitSelect from './UnitSelect';
@@ -47,9 +48,8 @@ export default function BatchReleasePage() {
         status={status} onStatus={setStatus} statuses={statusOptions(RELEASE_STATUS)}
       />
 
-      <Table<ReleaseRecord>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No release records match.')}
+      <ListTable<ReleaseRecord>
+        name="lims.batch-release" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No release records match.')}
         onRow={(r) => ({ onClick: () => setViewingId(r.id), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'Cert. No.', dataIndex: 'cert_no', width: 150, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
@@ -68,7 +68,7 @@ export default function BatchReleasePage() {
           { title: 'Market', dataIndex: 'market', width: 110, render: (v: string | null) => v ?? '—' },
           { title: 'Qty released', width: 130, align: 'right', render: (_: unknown, r) => fmtQty(r.qty_released, r.unit) },
           {
-            title: '', width: 250, align: 'right',
+            title: '', width: 225, align: 'right',
             render: (_: unknown, r) => (
               <Space size={4} onClick={(e) => e.stopPropagation()}>
                 <Button size="small" icon={<Eye size={12} />} onClick={() => setViewingId(r.id)}>View</Button>

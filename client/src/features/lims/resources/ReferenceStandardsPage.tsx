@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { App, Button, DatePicker, Input, InputNumber, Modal, Space, Table } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { Award, Plus } from 'lucide-react';
 import dayjs, { type Dayjs } from 'dayjs';
 import PageContainer from '@/components/layout/PageContainer';
@@ -86,9 +87,8 @@ export default function ReferenceStandardsPage() {
         action={canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New Reference Standard</Button>}
       />
 
-      <Table<ReferenceStandard>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No reference standards match.')}
+      <ListTable<ReferenceStandard>
+        name="lims.reference-standards" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No reference standards match.')}
         expandable={{ expandedRowRender: (r) => <IssuanceLog standard={r} /> }}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 110, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

@@ -163,7 +163,7 @@ export const useCalculateResult = (resultId: string) => {
     mutationFn: (b) => api.post(`/testing/results/${resultId}/calculate`, b).then((r) => r.data),
     onSuccess: (res) => {
       // Same root key as lib/api/testing.ts: sample tests, worklists and result history.
-      if (res.saved) qc.invalidateQueries({ queryKey: ['testing'] });
+      if (res.saved) for (const key of ['testing', 'samples', 'oos']) qc.invalidateQueries({ queryKey: [key] });
     },
   });
 };

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { App, Button, Input, InputNumber, Modal, Select, Table } from 'antd';
+import ListTable from '@/components/shared/ListTable';
 import { Droplets, Plus, Trash2 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { EMPTY, F, ListHeader, Pill, StatusCell, extractErr, fmtQty, statusOptions, type StatusMeta } from './shared';
@@ -54,9 +55,8 @@ export default function SolutionsPage() {
         action={canCreate && canReadRecipes && canReadReagents && <Button type="primary" icon={<Plus size={14} />} onClick={() => setPrepareOpen(true)}>Prepare Solution</Button>}
       />
 
-      <Table<Solution>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }} locale={EMPTY('No solutions match.')}
+      <ListTable<Solution>
+        name="lims.solutions" rowKey="id" loading={isLoading} dataSource={rows} locale={EMPTY('No solutions match.')}
         expandable={{ expandedRowRender: (s) => <SolutionRecord solution={s} /> }}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 120, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

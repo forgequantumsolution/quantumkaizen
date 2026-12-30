@@ -1,7 +1,7 @@
 import { formatDate } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { App, Button, Drawer, Input, InputNumber, Select, Space, Table } from 'antd';
+import { App, Button, Drawer, Input, InputNumber, Select, Space } from 'antd';
 import { Gauge, Plus, Search, Edit3, Trash2 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { useHasPermission } from '@/stores/authStore';
@@ -18,6 +18,7 @@ import {
   type EquipmentStatus,
   type EquipmentUpsert,
 } from '@/lib/api/lims';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -76,12 +77,11 @@ export default function EquipmentListPage() {
         )}
       </PageToolbar>
 
-      <Table<EquipmentSummary>
-        size="small"
+      <ListTable<EquipmentSummary>
+        name="lims.equipment-list"
         rowKey="id"
         loading={isLoading}
         dataSource={rows}
-        pagination={{ pageSize: 20, showSizeChanger: false }}
         onRow={(r) => ({ onClick: () => nav(`/lims/equipment/${r.id}`), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 110, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

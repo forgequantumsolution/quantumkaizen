@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/coa';
 import { useSamples } from '@/lib/api/samples';
 import { useCustomers } from '@/lib/api/customer';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -49,9 +50,8 @@ export default function CoaListPage() {
         {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setGenOpen(true)}>Generate CoA</Button>}
       </PageToolbar>
 
-      <Table<Coa>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }}
+      <ListTable<Coa>
+        name="lims.coa-list" rowKey="id" loading={isLoading} dataSource={rows}
         onRow={(r) => ({ onClick: () => nav(`/lims/coa/${r.id}`), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'Code', dataIndex: 'coa_number', width: 170, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

@@ -1,9 +1,9 @@
 import { formatDateTime } from '@/lib/utils';
-import ConnectedRecords from '@/components/record/ConnectedRecords';
+import { useConnectedTab } from '@/components/record/useConnectedTab';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { App, Button, DatePicker, Input, Modal, Radio, Select, Spin, Switch } from 'antd';
-import { AlertTriangle, ArrowLeft, ShieldPlus, ExternalLink, ListChecks } from 'lucide-react';
+import { App, Button, DatePicker, Input, Modal, Radio, Select, Spin, Steps, Switch, Tabs } from 'antd';
+import { ArrowLeft, ShieldPlus, ExternalLink, ListChecks } from 'lucide-react';
 import SignDialog, { MIN_REASON_LENGTH } from './resources/SignDialog';
 import type { Dayjs } from 'dayjs';
 import PageContainer from '@/components/layout/PageContainer';
@@ -61,6 +61,8 @@ export default function OosDetailPage() {
     }
   }, [inv]);
 
+  const connectedTab = useConnectedTab('OosInvestigation', id);
+
   if (isLoading || !inv) {
     return (
       <PageContainer>
@@ -102,24 +104,24 @@ export default function OosDetailPage() {
     }
   };
 
+  const phaseIndex = ADVANCE_FLOW.indexOf(inv.phase);
+
   return (
-    <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div className="flex items-center gap-2 min-w-0">
-          <Link to="/lims/oos" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900">
-            <ArrowLeft size={14} /> Back
-          </Link>
-          <span className="text-gray-300">·</span>
-          <span className="font-mono text-sm text-gray-700">{inv.code}</span>
-          <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${KIND_BADGE[inv.kind ?? 'OOS']}`}>
-            {inv.kind ?? 'OOS'}
-          </span>
-          <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border bg-slate-50 text-slate-700 border-slate-200">
-            {PHASE_LABELS[inv.phase]}
-          </span>
-          <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border ${STATUS_BADGE[inv.status]}`}>
-            {inv.status.replace(/_/g, ' ')}
-          </span>
+    <PageContainer noSpacing>
+      <div className="bg-white rounded-xl border border-gray-200 mb-2">
+      <div className="flex items-start justify-between gap-3 px-5 py-4 flex-wrap">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3 flex-wrap">
+            <Link to="/lims/oos" aria-label="Back to investigations" className="text-gray-500 hover:text-gray-900"><ArrowLeft size={18} /></Link>
+            <h2 className="text-lg font-semibold text-gray-900">{inv.title}</h2>
+            <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-full border ${KIND_BADGE[inv.kind ?? 'OOS']}`}>{inv.kind ?? 'OOS'}</span>
+            <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-full border ${STATUS_BADGE[inv.status]}`}>{inv.status.replace(/_/g, ' ')}</span>
+          </div>
+          <div className="flex items-center gap-x-5 gap-y-1 flex-wrap text-sm text-gray-600 mt-1.5 pl-[30px]">
+            <span className="font-mono text-gray-800">{inv.code}</span>
+            {inv.sample_id && <span>Sample <Link to={`/lims/samples/${inv.sample_id}`} className="text-blue-600 hover:text-blue-800">{inv.sample_number ?? 'Open sample'}</Link></span>}
+            <span>Opened {formatDateTime(inv.opened_at)}</span>
+          </div>
         </div>
         {!closed && (
           <div className="flex items-center gap-2 flex-wrap">
@@ -141,12 +143,64 @@ export default function OosDetailPage() {
           </div>
         )}
       </div>
+      {/* Once closed, the record does not say which phases were used, so the steps are not shown. */}
+      {!closed && phaseIndex >= 0 && (
+        <div className="px-5 py-4 border-t border-gray-100">
+          <Steps size="small" current={phaseIndex} items={[...ADVANCE_FLOW.map((p) => ({ title: PHASE_LABELS[p] })), { title: 'Closed' }]} />
+        </div>
+      )}
+      </div>
 
-      <div className="bg-white rounded-xl border border-gray-200 p-5 mb-4">
-        <h2 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
-          <AlertTriangle size={18} className="text-gray-400" />
-          {inv.title}
-        </h2>
+      {/* Tabs stay mounted once opened, so text typed but not saved survives a look at another tab. */}
+      <Tabs items={[
+        { key: 'investigation', label: 'Investigation', children: (
+          <div className="flex flex-col xl:flex-row xl:items-start gap-x-4 [&>*]:flex-1 [&>*]:min-w-0">
+      <Phase1Card inv={inv} editable={canUpdate && !closed} />
+      {canUpdate && !closed && (
+        <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
+          <h3 className="text-sm font-semibold text-gray-900">Investigation</h3>
+          <Labeled label="Hypothesis">
+            <Input.TextArea
+              rows={3}
+              value={hypothesis}
+              onChange={(e) => setHypothesis(e.target.value)}
+              placeholder="Probable assignable cause"
+            />
+          </Labeled>
+          <Labeled label="Investigation summary">
+            <Input.TextArea
+              rows={4}
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="Findings, checks performed and outcome"
+            />
+          </Labeled>
+          <div className="flex items-center gap-8">
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <Switch checked={retest} onChange={setRetest} /> Retest required
+            </label>
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <Switch checked={resample} onChange={setResample} /> Resample required
+            </label>
+          </div>
+          <div className="flex justify-end">
+            <Button type="primary" onClick={save} loading={updateMut.isPending}>
+              Save
+            </Button>
+          </div>
+        </div>
+      )}
+      {!(canUpdate && !closed) && (
+        <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
+          <Field label="Hypothesis" value={inv.hypothesis || '—'} />
+          <Field label="Investigation summary" value={inv.investigation_summary || '—'} />
+          <Field label="Conclusion" value={inv.conclusion || '—'} />
+        </div>
+      )}
+          </div>
+        ) },
+        { key: 'details', label: 'Details & CAPA', children: (
+      <div className="bg-white rounded-xl border border-gray-200 p-5">
         <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
           <div>
             <div className="text-[11px] text-gray-500 uppercase tracking-wide">Sample</div>
@@ -194,11 +248,9 @@ export default function OosDetailPage() {
           </div>
         )}
       </div>
-
-      <ConnectedRecords type="OosInvestigation" id={inv.id} className="mb-4" />
-
-      <Phase1Card inv={inv} editable={canUpdate && !closed} />
-
+        ) },
+        { key: 'risk', label: 'Risk', children: (
+          <>
       {/* Risk. A confirmed OOS is a product-quality risk by definition — closing
           one as CONFIRMED_OOS raises the risk automatically when the trigger
           rule says so, and this is where it shows up. */}
@@ -215,41 +267,10 @@ export default function OosDetailPage() {
           />
         )}
       </div>
-
-      {canUpdate && !closed && (
-        <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
-          <h3 className="text-sm font-semibold text-gray-900">Investigation</h3>
-          <Labeled label="Hypothesis">
-            <Input.TextArea
-              rows={3}
-              value={hypothesis}
-              onChange={(e) => setHypothesis(e.target.value)}
-              placeholder="Probable assignable cause"
-            />
-          </Labeled>
-          <Labeled label="Investigation summary">
-            <Input.TextArea
-              rows={4}
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-              placeholder="Findings, checks performed and outcome"
-            />
-          </Labeled>
-          <div className="flex items-center gap-8">
-            <label className="flex items-center gap-2 text-sm text-gray-700">
-              <Switch checked={retest} onChange={setRetest} /> Retest required
-            </label>
-            <label className="flex items-center gap-2 text-sm text-gray-700">
-              <Switch checked={resample} onChange={setResample} /> Resample required
-            </label>
-          </div>
-          <div className="flex justify-end">
-            <Button type="primary" onClick={save} loading={updateMut.isPending}>
-              Save
-            </Button>
-          </div>
-        </div>
-      )}
+          </>
+        ) },
+        ...connectedTab,
+      ]} />
 
       <CloseModal open={closeOpen} onClose={() => setCloseOpen(false)} id={id ?? ''} />
       <RaiseCapaModal open={capaOpen} onClose={() => setCapaOpen(false)} oos={inv} />

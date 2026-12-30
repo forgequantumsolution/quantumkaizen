@@ -1,7 +1,7 @@
 import { formatDate } from '@/lib/utils';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Input, Select, Table } from 'antd';
+import { Button, Input, Select } from 'antd';
 import { FlaskConical, Plus, Search } from 'lucide-react';
 import StabilityStudyDrawer from './StabilityStudyDrawer';
 import PageContainer from '@/components/layout/PageContainer';
@@ -10,6 +10,7 @@ import {
   useStabilityStudies,
   STUDY_STATUS_BADGE, type StudySummary, type StudyStatus,
 } from '@/lib/api/stability';
+import ListTable from '@/components/shared/ListTable';
 import PageToolbar from '@/components/layout/PageToolbar';
 import { usePageFilter } from '@/store/usePageFilter';
 
@@ -38,9 +39,8 @@ export default function StabilityListPage() {
         {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpen(true)}>New Study</Button>}
       </PageToolbar>
 
-      <Table<StudySummary>
-        size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }}
+      <ListTable<StudySummary>
+        name="lims.stability-list" rowKey="id" loading={isLoading} dataSource={rows}
         onRow={(r) => ({ onClick: () => nav(`/lims/stability/${r.id}`), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 130, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },
