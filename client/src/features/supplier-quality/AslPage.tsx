@@ -1,7 +1,7 @@
 // Approved supplier list: supplier × material × receiving site, with the status,
 // its dates and conditions. Filter by material, site and status; export to CSV.
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { App, Button, Dropdown, Input, Select, Table, Tabs } from 'antd';
 import { ChevronDown, Download, Plus, Search } from 'lucide-react';
 import { HeaderActions } from '@/components/layout/ModuleHeader';
@@ -10,12 +10,14 @@ import { useHasPermission } from '@/stores/authStore';
 import { errorText, fetchAsl, useAsl, useOptions, useRequalifications, type AslEntry, type AslStatus } from './api';
 import { AddListingModal, ASL_MOVES, AslTransitionModal, moveLabel } from './components/AslModals';
 import { ASL_STATUS, AslTag, Card, DueDate, Empty, LoadError, MATERIAL_CATEGORY, RISK_CLASS, RiskTag, fmtDate } from './components/shared';
+import { useRememberedParams, useSearchText } from '@/store/useRememberedParams';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
 
 const STATUSES: AslStatus[] = ['APPROVED', 'CONDITIONAL', 'PENDING', 'SUSPENDED', 'DISQUALIFIED'];
 const PAGE = 50;
 
 export default function AslPage() {
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useRememberedParams('suppliers.asl');
   const status = STATUSES.find((s) => s === params.get('status'));
   const siteId = params.get('site') ?? undefined;
   const material = params.get('material') ?? '';
@@ -27,6 +29,8 @@ export default function AslPage() {
     if (!('page' in changes)) next.delete('page');
     setParams(next, { replace: true });
   };
+  const [text, setText] = useSearchText(search, (q) => set({ q }));
+  const [materialText, setMaterialText] = useSearchText(material, (v) => set({ material: v }));
   const canCreate = useHasPermission('supplier_quality.create');
   const canApprove = useHasPermission('supplier_quality.approve');
   const [adding, setAdding] = useState(false);
@@ -60,12 +64,13 @@ export default function AslPage() {
   return (
     <div className="space-y-3">
       <HeaderActions>
-        <Input size="small" allowClear aria-label="Search supplier" prefix={<Search size={13} className="text-gray-400" />} placeholder="Supplier" style={{ width: 150 }} defaultValue={search} onPressEnter={(e) => set({ q: e.currentTarget.value.trim() || undefined })} onChange={(e) => { if (!e.target.value) set({ q: undefined }); }} />
-        <Input size="small" allowClear aria-label="Filter by material" placeholder="Material name or code" style={{ width: 170 }} defaultValue={material} onPressEnter={(e) => set({ material: e.currentTarget.value.trim() || undefined })} onChange={(e) => { if (!e.target.value) set({ material: undefined }); }} />
-        {(opts?.sites.length ?? 0) > 1 && (
-          <Select size="small" aria-label="Receiving site" allowClear showSearch optionFilterProp="label" placeholder="All sites" style={{ width: 130 }} popupMatchSelectWidth={240} value={siteId} onChange={(v) => set({ site: v })}
-            options={opts!.sites.map((s) => ({ value: s.id, label: s.name }))} />
-        )}
+        <FilterBar
+          inline search={text} onSearchChange={setText} searchPlaceholder="Supplier" title="Filter the approved list"
+          activeCount={[material, siteId].filter(Boolean).length} onClear={() => { setMaterialText(''); set({ material: undefined, site: undefined }); }}
+        >
+          <FilterField label="Material"><Input allowClear aria-label="Filter by material" placeholder="Material name or code" value={materialText} onChange={(e) => setMaterialText(e.target.value)} /></FilterField>
+          {(opts?.sites.length ?? 0) > 1 && <FilterField label="Site"><Select aria-label="Site" allowClear showSearch optionFilterProp="label" placeholder="All sites" className="w-full" value={siteId} onChange={(v) => set({ site: v })} options={opts!.sites.map((s) => ({ value: s.id, label: s.name }))} /></FilterField>}
+        </FilterBar>
         <Button size="small" icon={<Download size={13} />} loading={exporting} disabled={!data?.total} onClick={exportCsv}>Export</Button>
         {canCreate && <Button size="small" type="primary" icon={<Plus size={13} />} onClick={() => setAdding(true)}>Add listing</Button>}
       </HeaderActions>

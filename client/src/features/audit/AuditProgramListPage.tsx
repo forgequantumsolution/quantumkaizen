@@ -2,7 +2,7 @@ import { formatDate } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Drawer, Input, Modal } from 'antd';
-import { Search, CalendarDays, CalendarClock, SlidersHorizontal, Check, X } from 'lucide-react';
+import { PlayCircle, Search, CalendarDays, CalendarClock, SlidersHorizontal, Check, X } from 'lucide-react';
 import { DataTable, type Column } from '@/components/ui';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useAuditPrograms, type AuditProgram, type ProgramStatus } from '@/lib/api/audit';
@@ -10,6 +10,8 @@ import { useAuditPrograms, type AuditProgram, type ProgramStatus } from '@/lib/a
 const PAGE_SIZE = 10;
 import { ProgramStatusBadge } from './auditStatusBadge';
 import AuditSchedulePage from './AuditSchedulePage';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const TABS: { key: ProgramStatus | 'ALL'; label: string }[] = [
   { key: 'ALL', label: 'All' },
@@ -21,8 +23,8 @@ const TABS: { key: ProgramStatus | 'ALL'; label: string }[] = [
 
 export default function AuditProgramListPage() {
   const nav = useNavigate();
-  const [status, setStatus] = useState<ProgramStatus | 'ALL'>('ALL');
-  const [search, setSearch] = useState('');
+  const [status, setStatus] = usePageFilter<ProgramStatus | 'ALL'>('audit.audit-program', 'status', 'ALL');
+  const [search, setSearch] = usePageFilter<string>('audit.audit-program', 'search', '');
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -54,47 +56,42 @@ export default function AuditProgramListPage() {
   return (
     <>
       {/* Single toolbar row: title + search + filter. */}
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-gray-900">Audit Execution</h2>
-          <p className="text-xs text-gray-500">
-            Approved audits ready to start and track through execution.
-          </p>
+      <PageToolbar
+        icon={PlayCircle} title="Audit Execution"
+        description="Approved audits ready to start and track through execution."
+      >
+        <div className="relative">
+          <Search
+            size={14}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10"
+          />
+          <Input
+            placeholder="Search by program/register #…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+            style={{ width: 240 }}
+          />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative">
-            <Search
-              size={14}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10"
-            />
-            <Input
-              placeholder="Search by program/register #…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9"
-              style={{ width: 240 }}
-            />
-          </div>
-          <Button
-            icon={<CalendarDays size={14} />}
-            type={calendarOpen ? 'primary' : 'default'}
-            onClick={() => setCalendarOpen((v) => !v)}
-          >
-            Calendar
-          </Button>
-          <Button icon={<CalendarClock size={14} />} onClick={() => setRulesOpen(true)}>
-            Rules
-          </Button>
-          <Button icon={<SlidersHorizontal size={14} />} onClick={() => setFilterOpen(true)}>
-            Filter
-            {status !== 'ALL' && (
-              <span className="ml-1.5 inline-flex items-center rounded-full bg-gold-100 text-gold-700 text-[10px] font-semibold px-1.5 py-0.5">
-                {activeStatusLabel}
-              </span>
-            )}
-          </Button>
-        </div>
-      </div>
+        <Button
+          icon={<CalendarDays size={14} />}
+          type={calendarOpen ? 'primary' : 'default'}
+          onClick={() => setCalendarOpen((v) => !v)}
+        >
+          Calendar
+        </Button>
+        <Button icon={<CalendarClock size={14} />} onClick={() => setRulesOpen(true)}>
+          Rules
+        </Button>
+        <Button icon={<SlidersHorizontal size={14} />} onClick={() => setFilterOpen(true)}>
+          Filter
+          {status !== 'ALL' && (
+            <span className="ml-1.5 inline-flex items-center rounded-full bg-gold-100 text-gold-700 text-[10px] font-semibold px-1.5 py-0.5">
+              {activeStatusLabel}
+            </span>
+          )}
+        </Button>
+      </PageToolbar>
 
       {/* Calendar — opens at the top on demand. */}
       {calendarOpen && (

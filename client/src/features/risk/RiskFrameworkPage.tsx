@@ -61,6 +61,7 @@ import {
   type RiskLevelDef,
   type RiskMethodology,
 } from '@/lib/api/risk';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const METHODOLOGIES = Object.keys(METHODOLOGY_LABELS) as RiskMethodology[];
 const FORMULAS = Object.keys(FORMULA_LABELS) as RiskFormula[];
@@ -112,8 +113,8 @@ export default function RiskFrameworkPage() {
   const canDelete = useHasPermission('risk_framework.delete');
   const confirmDelete = useConfirmDelete();
 
-  const [search, setSearch] = useState('');
-  const [methodology, setMethodology] = useState<RiskMethodology | undefined>(undefined);
+  const [search, setSearch] = usePageFilter<string>('risk.risk-framework', 'search', '');
+  const [methodology, setMethodology] = usePageFilter<RiskMethodology | undefined>('risk.risk-framework', 'methodology', undefined);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<RiskFramework | null>(null);

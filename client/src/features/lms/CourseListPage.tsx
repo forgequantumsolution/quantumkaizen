@@ -12,6 +12,8 @@ import {
   type CourseStatus,
   type CourseType,
 } from '@/lib/api/lms';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const STATUS_COLOR: Record<CourseStatus, string> = {
   DRAFT: 'default',
@@ -31,8 +33,8 @@ export default function CourseListPage() {
   const nav = useNavigate();
   const { message } = App.useApp();
   const canWrite = useHasPermission('lms_course.write');
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<CourseStatus | undefined>();
+  const [search, setSearch] = usePageFilter<string>('lms.course', 'search', '');
+  const [statusFilter, setStatusFilter] = usePageFilter<CourseStatus | undefined>('lms.course', 'statusFilter', undefined);
   const [createOpen, setCreateOpen] = useState(false);
 
   const { data, isLoading } = useCourses({ search: search || undefined, status: statusFilter });
@@ -140,40 +142,32 @@ export default function CourseListPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <BookOpen size={22} className="text-gray-500" />
-            Courses
-          </h1>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Input
-            allowClear
-            prefix={<Search size={14} className="text-gray-400" />}
-            placeholder="Search title or code"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ width: 260 }}
-          />
-          <Select
-            allowClear
-            placeholder="Status"
-            value={statusFilter}
-            onChange={(v) => setStatusFilter(v)}
-            style={{ width: 150 }}
-            options={(['DRAFT', 'IN_REVIEW', 'PUBLISHED', 'RETIRED'] as CourseStatus[]).map((s) => ({
-              value: s,
-              label: s.replace('_', ' '),
-            }))}
-          />
-          {canWrite && (
-            <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
-              New Course
-            </Button>
-          )}
-        </div>
-      </div>
+      <PageToolbar icon={BookOpen} title="Courses">
+        <Input
+          allowClear
+          prefix={<Search size={14} className="text-gray-400" />}
+          placeholder="Search title or code"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ width: 260 }}
+        />
+        <Select
+          allowClear
+          placeholder="Status"
+          value={statusFilter}
+          onChange={(v) => setStatusFilter(v)}
+          style={{ width: 150 }}
+          options={(['DRAFT', 'IN_REVIEW', 'PUBLISHED', 'RETIRED'] as CourseStatus[]).map((s) => ({
+            value: s,
+            label: s.replace('_', ' '),
+          }))}
+        />
+        {canWrite && (
+          <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
+            New Course
+          </Button>
+        )}
+      </PageToolbar>
 
       <Table
         rowKey="id"

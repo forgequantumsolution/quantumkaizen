@@ -13,12 +13,14 @@ import {
 } from '@/lib/api/training';
 import { useDocuments } from '@/lib/api/dms';
 import { useRoleDirectory } from '@/features/admin/roles/hooks';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export default function TrainingListPage() {
   const nav = useNavigate();
   const { message } = App.useApp();
   const canWrite = useHasPermission('training.write');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('training.training', 'search', '');
   const [createOpen, setCreateOpen] = useState(false);
 
   const { data, isLoading } = useTrainingItems({ search: search || undefined });
@@ -27,22 +29,20 @@ export default function TrainingListPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <GraduationCap size={22} className="text-gray-500" />
-            Training &amp; Competency
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Assign training (often a controlled SOP) and track read-and-understood completion.
-          </p>
+      <PageToolbar
+        icon={GraduationCap} title="Training & Competency"
+        description="Assign training (often a controlled SOP) and track read-and-understood completion."
+      >
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / title…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 260 }} />
         </div>
         {canWrite && (
           <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
             New Training
           </Button>
         )}
-      </div>
+      </PageToolbar>
 
       {/* My training */}
       {my && my.items.length > 0 && (
@@ -62,13 +62,6 @@ export default function TrainingListPage() {
           </ul>
         </div>
       )}
-
-      <div className="flex items-center justify-end mb-3">
-        <div className="relative">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-          <Input placeholder="Search code / title…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 260 }} />
-        </div>
-      </div>
 
       <Table<TrainingItemSummary>
         size="small"

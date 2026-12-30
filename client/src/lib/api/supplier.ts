@@ -3,6 +3,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { allPages } from '@/lib/api/allPages';
 
 export interface Supplier {
   id: string;
@@ -31,7 +32,7 @@ const keys = { all: ['lims-master', 'suppliers'] as const, list: (p: object) => 
 export const useSuppliers = (params: { search?: string } = {}) =>
   useQuery<{ data: Supplier[]; total: number }>({
     queryKey: keys.list(params),
-    queryFn: () => api.get('/lims-master/suppliers', { params: { ...params, page_size: 200 } }).then((r) => r.data),
+    queryFn: () => allPages('/lims-master/suppliers', params),
   });
 export const useCreateSupplier = () => {
   const qc = useQueryClient();

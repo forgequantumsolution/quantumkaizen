@@ -1,6 +1,6 @@
 // Corrective action requests across all suppliers, with status tabs, filters and export.
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Button, Input, Select, Tabs } from 'antd';
 import { Download, Plus, Search } from 'lucide-react';
 import { HeaderActions } from '@/components/layout/ModuleHeader';
@@ -10,13 +10,15 @@ import { useOptions, useScars } from './api';
 import ScarForm from './components/ScarForm';
 import ScarTable from './components/ScarTable';
 import { Card, Empty, LoadError, SCAR_SOURCE, SCAR_STATUS, SEVERITY, options } from './components/shared';
+import { useRememberedParams, useSearchText } from '@/store/useRememberedParams';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
 
 const TABS = ['ALL_OPEN', 'OVERDUE', 'OPEN', 'RESPONSE_RECEIVED', 'VERIFICATION', 'CLOSED', 'CANCELLED'] as const;
 const PAGE = 50;
 
 export default function ScarListPage() {
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useRememberedParams('suppliers.scars');
   const status = TABS.find((s) => s === params.get('status'));
   const source = params.get('source') ?? undefined;
   const siteId = params.get('site') ?? undefined;
@@ -28,6 +30,7 @@ export default function ScarListPage() {
     if (!('page' in changes)) next.delete('page');
     setParams(next, { replace: true });
   };
+  const [text, setText] = useSearchText(search, (q) => set({ q }));
   const canRaise = useHasPermission('supplier_quality.scar');
   const [raising, setRaising] = useState(false);
   const { data, isLoading, isFetching, error, refetch } = useScars({ status, source, site_id: siteId, search: search || undefined, page, page_size: PAGE });
@@ -48,10 +51,13 @@ export default function ScarListPage() {
   return (
     <div className="space-y-3">
       <HeaderActions>
-        <Input size="small" allowClear aria-label="Search corrective action requests" prefix={<Search size={13} className="text-gray-400" />} placeholder="Number, title or supplier" style={{ width: 200 }} defaultValue={search}
-          onPressEnter={(e) => set({ q: e.currentTarget.value.trim() || undefined })} onChange={(e) => { if (!e.target.value) set({ q: undefined }); }} />
-        <Select size="small" aria-label="Raised from" allowClear placeholder="Any source" style={{ width: 140 }} value={source} onChange={(v) => set({ source: v })} options={options(SCAR_SOURCE)} />
-        {(opts?.sites.length ?? 0) > 1 && <Select size="small" aria-label="Site" allowClear showSearch optionFilterProp="label" placeholder="All sites" style={{ width: 130 }} popupMatchSelectWidth={240} value={siteId} onChange={(v) => set({ site: v })} options={opts!.sites.map((s) => ({ value: s.id, label: s.name }))} />}
+        <FilterBar
+          inline search={text} onSearchChange={setText} searchPlaceholder="Number, title or supplier" title="Filter corrective action requests"
+          activeCount={[source, siteId].filter(Boolean).length} onClear={() => set({ source: undefined, site: undefined })}
+        >
+          <FilterField label="Raised from"><Select aria-label="Raised from" allowClear placeholder="Any source" className="w-full" value={source} onChange={(v) => set({ source: v })} options={options(SCAR_SOURCE)} /></FilterField>
+          {(opts?.sites.length ?? 0) > 1 && <FilterField label="Site"><Select aria-label="Site" allowClear showSearch optionFilterProp="label" placeholder="All sites" className="w-full" value={siteId} onChange={(v) => set({ site: v })} options={opts!.sites.map((s) => ({ value: s.id, label: s.name }))} /></FilterField>}
+        </FilterBar>
         <Button size="small" icon={<Download size={13} />} disabled={!rows.length} onClick={exportCsv} title="Export the rows shown">Export</Button>
         {raise}
       </HeaderActions>

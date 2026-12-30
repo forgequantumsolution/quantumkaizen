@@ -323,6 +323,8 @@ export interface LearnerCourse {
   status: EnrollmentStatus;
   progress_pct: number;
   has_final_exam: boolean;
+  attendance_needed?: boolean;
+  due_date?: string | null;
   course: {
     id: string;
     code: string;
@@ -453,6 +455,8 @@ export interface ExamInfo {
   best_score?: number | null;
   passed?: boolean;
   in_progress_attempt_id?: string | null;
+  /** Why a new attempt cannot start now, in words for the learner. */
+  blocked?: { code: string; message: string } | null;
 }
 export interface AttemptQuestion {
   id: string;

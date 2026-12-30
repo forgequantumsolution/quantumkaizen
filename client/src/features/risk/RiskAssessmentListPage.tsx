@@ -49,6 +49,7 @@ import {
 } from '@/lib/api/risk';
 import { AssessmentStatusBadge } from './riskStatusBadge';
 import FilterBar, { FilterField } from '@/components/shared/FilterBar';
+import { useLinkedFilters, usePageFilter } from '@/store/usePageFilter';
 
 const PAGE_SIZE = 15;
 
@@ -116,15 +117,12 @@ export default function RiskAssessmentListPage() {
   const canDelete = useHasPermission('risk_assessment.delete');
   const confirmDelete = useConfirmDelete();
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>(params.get('status') ?? undefined);
-  const [methodology, setMethodology] = useState<string | undefined>(
-    params.get('methodology') ?? undefined,
-  );
-  const [registerId, setRegisterId] = useState<string | undefined>(
-    params.get('registerId') ?? undefined,
-  );
-  const [sortBy, setSortBy] = useState<NonNullable<ListAssessmentParams['sortBy']>>('createdAt');
+  useLinkedFilters('risk.risk-assessment', { status: params.get('status'), methodology: params.get('methodology'), registerId: params.get('registerId') });
+  const [search, setSearch] = usePageFilter<string>('risk.risk-assessment', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('risk.risk-assessment', 'status', undefined);
+  const [methodology, setMethodology] = usePageFilter<string | undefined>('risk.risk-assessment', 'methodology', undefined);
+  const [registerId, setRegisterId] = usePageFilter<string | undefined>('risk.risk-assessment', 'registerId', undefined);
+  const [sortBy, setSortBy] = usePageFilter<NonNullable<ListAssessmentParams['sortBy']>>('risk.risk-assessment', 'sortBy', 'createdAt');
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [form] = Form.useForm<AssessmentFormValues>();

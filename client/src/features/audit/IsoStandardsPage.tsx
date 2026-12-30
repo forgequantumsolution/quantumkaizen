@@ -11,7 +11,7 @@ import {
   Tooltip,
   message,
 } from 'antd';
-import { Plus, Edit3, Trash2, ChevronDown, ChevronRight, X } from 'lucide-react';
+import { BadgeCheck, Plus, Edit3, Trash2, ChevronDown, ChevronRight, X } from 'lucide-react';
 import {
   useCreateIsoStandard,
   useDeleteIsoStandard,
@@ -24,6 +24,7 @@ import {
 } from '@/lib/api/audit';
 import { useHasPermission } from '@/stores/authStore';
 import { useConfirmDelete } from '@/components/shared/useConfirmDelete';
+import PageToolbar from '@/components/layout/PageToolbar';
 
 export default function IsoStandardsPage() {
   const canCreate = useHasPermission('iso_standard.create');
@@ -50,13 +51,10 @@ export default function IsoStandardsPage() {
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
-        <div>
-          <h2 className="text-base font-semibold text-gray-900">ISO Standards</h2>
-          <p className="text-xs text-gray-500">
-            Reference standards (ISO 9001, 14001, 45001 …) cited by audit findings.
-          </p>
-        </div>
+      <PageToolbar
+        icon={BadgeCheck} title="ISO Standards"
+        description="Reference standards (ISO 9001, 14001, 45001 …) cited by audit findings."
+      >
         {canCreate && (
           <Button
             type="primary"
@@ -69,7 +67,7 @@ export default function IsoStandardsPage() {
             New ISO Standard
           </Button>
         )}
-      </div>
+      </PageToolbar>
 
       {isLoading ? (
         <div className="flex items-center justify-center py-32">

@@ -12,6 +12,7 @@ import {
   useAuthorisations, useGrantAuthorisation, useRevokeAuthorisation,
   type AnalystAuthorisation, type AuthorisationStatus,
 } from '@/lib/api/labInventory';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export const AUTHORISATION_STATUS: Record<AuthorisationStatus, StatusMeta> = {
   AUTHORISED: { label: 'Authorised', tone: 'green' },
@@ -29,8 +30,8 @@ export default function AuthorisationsPage() {
   const canReadMethods = useHasPermission('method.read');
 
   // This list has no server-side search or status filter (only user_id / method_id), so filter here.
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>();
+  const [search, setSearch] = usePageFilter<string>('lims.resources.authorisations', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('lims.resources.authorisations', 'status', undefined);
   const { data, isLoading } = useAuthorisations();
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -55,7 +56,7 @@ export default function AuthorisationsPage() {
   return (
     <PageContainer>
       <ListHeader
-        icon={<UserCheck size={22} className="text-gray-500" />}
+        icon={UserCheck}
         title="Analyst Authorisation"
         subtitle={`Who may run which test method, and until when. Rows with ${EXPIRING_SOON_DAYS} or fewer days left are highlighted.`}
         search={search} onSearch={setSearch} searchPlaceholder="Search analyst / method…"

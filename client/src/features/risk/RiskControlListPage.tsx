@@ -41,6 +41,7 @@ import {
 } from '@/lib/api/risk';
 import { ControlStatusBadge } from './riskStatusBadge';
 import FilterBar, { FilterField } from '@/components/shared/FilterBar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const PAGE_SIZE = 15;
 
@@ -104,16 +105,16 @@ export default function RiskControlListPage() {
   const nav = useNavigate();
   const canApprove = useHasPermission('risk_control.approve');
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<ControlStatus | undefined>();
-  const [type, setType] = useState<ControlType | undefined>();
-  const [hierarchy, setHierarchy] = useState<ControlHierarchy | undefined>();
-  const [registerId, setRegisterId] = useState<string | undefined>();
-  const [ownerId, setOwnerId] = useState<string | undefined>();
-  const [overdue, setOverdue] = useState(false);
-  const [dueHorizon, setDueHorizon] = useState<string | undefined>();
-  const [sortBy, setSortBy] = useState<(typeof SORTS)[number]['value']>('dueDate');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [search, setSearch] = usePageFilter<string>('risk.risk-control', 'search', '');
+  const [status, setStatus] = usePageFilter<ControlStatus | undefined>('risk.risk-control', 'status', undefined);
+  const [type, setType] = usePageFilter<ControlType | undefined>('risk.risk-control', 'type', undefined);
+  const [hierarchy, setHierarchy] = usePageFilter<ControlHierarchy | undefined>('risk.risk-control', 'hierarchy', undefined);
+  const [registerId, setRegisterId] = usePageFilter<string | undefined>('risk.risk-control', 'registerId', undefined);
+  const [ownerId, setOwnerId] = usePageFilter<string | undefined>('risk.risk-control', 'ownerId', undefined);
+  const [overdue, setOverdue] = usePageFilter<boolean>('risk.risk-control', 'overdue', false);
+  const [dueHorizon, setDueHorizon] = usePageFilter<string | undefined>('risk.risk-control', 'dueHorizon', undefined);
+  const [sortBy, setSortBy] = usePageFilter<(typeof SORTS)[number]['value']>('risk.risk-control', 'sortBy', 'dueDate');
+  const [sortDir, setSortDir] = usePageFilter<'asc' | 'desc'>('risk.risk-control', 'sortDir', 'asc');
   const [page, setPage] = useState(1);
   const [verifyTarget, setVerifyTarget] = useState<RiskControl | null>(null);
 

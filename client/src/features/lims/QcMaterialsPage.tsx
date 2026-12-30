@@ -9,6 +9,8 @@ import {
   useQcMaterials, useCreateQcMaterial, useUpdateQcMaterial, useDeleteQcMaterial,
   type QcMaterial, type QcMaterialUpsert,
 } from '@/lib/api/qc';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export default function QcMaterialsPage() {
   const navigate = useNavigate();
@@ -16,7 +18,7 @@ export default function QcMaterialsPage() {
   const canCreate = useHasPermission('qc.create');
   const canUpdate = useHasPermission('qc.update');
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('lims.qc-materials', 'search', '');
   const { data, isLoading } = useQcMaterials({ search: search || undefined });
   const rows = data?.data ?? [];
 
@@ -35,19 +37,16 @@ export default function QcMaterialsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Activity size={22} className="text-gray-500" />Quality Control</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Levey-Jennings control charts with Westgard rule evaluation for QC materials.</p>
+      <PageToolbar
+        icon={Activity} title="Quality Control"
+        description="Levey-Jennings control charts with Westgard rule evaluation for QC materials."
+      >
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / name / analyte…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 250 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / name / analyte…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 250 }} />
-          </div>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Control Material</Button>}
-        </div>
-      </div>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Control Material</Button>}
+      </PageToolbar>
 
       <Table<QcMaterial>
         size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}

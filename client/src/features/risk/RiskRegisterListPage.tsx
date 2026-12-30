@@ -24,6 +24,7 @@ import {
   useUpdateRegister,
   type RiskRegister,
 } from '@/lib/api/risk';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const PAGE_SIZE = 10;
 
@@ -59,8 +60,8 @@ export default function RiskRegisterListPage() {
   const canDelete = useHasPermission('risk_register.delete');
   const confirmDelete = useConfirmDelete();
 
-  const [search, setSearch] = useState('');
-  const [scope, setScope] = useState<string | undefined>(undefined);
+  const [search, setSearch] = usePageFilter<string>('risk.risk-register', 'search', '');
+  const [scope, setScope] = usePageFilter<string | undefined>('risk.risk-register', 'scope', undefined);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<RiskRegister | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);

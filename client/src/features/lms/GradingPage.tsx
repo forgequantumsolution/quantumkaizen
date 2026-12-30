@@ -3,10 +3,13 @@ import { useState } from 'react';
 import { App, Button, Empty, Input, InputNumber, Modal, Spin, Table, Tag } from 'antd';
 import { ClipboardCheck, Search } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
+import { apiError } from '@/components/record/recordApi';
 import {
   useGradingQueue, useGraderAttempt, useGradeAttempt,
   type GradingQueueItem,
 } from '@/lib/api/lms';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 function GradeModal({ attemptId, onClose }: { attemptId: string; onClose: () => void }) {
   const { message } = App.useApp();
@@ -23,7 +26,7 @@ function GradeModal({ attemptId, onClose }: { attemptId: string; onClose: () => 
       await grade.mutateAsync({ attemptId, grades });
       message.success('Graded');
       onClose();
-    } catch { message.error('Grading failed'); }
+    } catch (e) { message.error(apiError(e, 'The marks could not be saved.')); }
   };
 
   return (
@@ -62,7 +65,7 @@ function GradeModal({ attemptId, onClose }: { attemptId: string; onClose: () => 
 export default function GradingPage() {
   const { data, isLoading } = useGradingQueue();
   const [grading, setGrading] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('lms.grading', 'search', '');
 
   const q = search.trim().toLowerCase();
   const rows = (data ?? []).filter(
@@ -85,23 +88,16 @@ export default function GradingPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <ClipboardCheck size={22} className="text-gray-500" /> Assessment Results
-          </h1>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Input
-            allowClear
-            prefix={<Search size={14} className="text-gray-400" />}
-            placeholder="Search exam or learner"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ width: 260 }}
-          />
-        </div>
-      </div>
+      <PageToolbar icon={ClipboardCheck} title="Assessment Results">
+        <Input
+          allowClear
+          prefix={<Search size={14} className="text-gray-400" />}
+          placeholder="Search exam or learner"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ width: 260 }}
+        />
+      </PageToolbar>
 
       {isLoading ? (
         <div className="flex justify-center py-20"><Spin /></div>

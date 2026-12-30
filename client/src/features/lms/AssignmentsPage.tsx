@@ -3,7 +3,9 @@ import { App, Button, DatePicker, Empty, Input, Segmented, Select, Table, Tag } 
 import { UserPlus, Search, Users as UsersIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
+import PageToolbar from '@/components/layout/PageToolbar';
 import PageContainer from '@/components/layout/PageContainer';
+import { apiError } from '@/components/record/recordApi';
 import { useCourses, useCurricula, useAssignCourse, useAssignCurriculum, type AssignBody } from '@/lib/api/lms';
 import { useUserDirectory, type DirectoryUser } from '@/features/admin/users/hooks';
 import { useRoleDirectory } from '@/features/admin/roles/hooks';
@@ -73,17 +75,16 @@ export default function AssignmentsPage() {
         : await assignCurriculum.mutateAsync({ id: subjectId, body });
       message.success(`Assigned to ${res.assigned} of ${res.targeted} user(s)`);
       reset();
-    } catch {
-      message.error('Assignment failed (is the course published?)');
+    } catch (e) {
+      message.error(apiError(e, 'The training could not be assigned.'));
     }
   };
 
   return (
     <PageContainer>
+      <Link to="/lms/admin/assignments" className="mb-2 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900">← Assignments</Link>
+      <PageToolbar icon={UserPlus} title="Assign training" />
       <div className="mb-4">
-        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-          <UserPlus size={22} className="text-gray-500" /> Assign Training
-        </h1>
         {/* This page is one-off assignment. Standing "everyone in role X needs
             course Y" rules — including auto-assigning new joiners — live on the
             Qualification Matrix, which is easy to miss from here. */}

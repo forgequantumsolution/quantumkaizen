@@ -10,6 +10,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, Conflict, Forbidden, NotFound } from '../../lib/httpError';
 import { writeTrail } from '../audit/compliance.service';
+import { attendancePending, controlOf } from './training-control';
+import { creditedSeconds, isOpen, isOverdue, lessonComplete, needsAttendance } from './training.rules';
 
 // ─────────────────────────── My Learning ───────────────────────────
 export const listMyEnrollments = async (userId: string) => {
@@ -21,10 +23,8 @@ export const listMyEnrollments = async (userId: string) => {
   const active = rows.filter((r) => !r.course.isDeleted);
   const now = new Date();
   return {
-    pending: active.filter((r) => r.status === 'ASSIGNED' || r.status === 'IN_PROGRESS').length,
-    overdue: active.filter(
-      (r) => r.dueDate && r.dueDate < now && r.status !== 'COMPLETED' && r.status !== 'WAIVED',
-    ).length,
+    pending: active.filter((r) => isOpen(r.status)).length,
+    overdue: active.filter((r) => isOverdue(r, now)).length,
     items: active.map((r) => ({
       enrollment_id: r.id,
       course_id: r.courseId,
@@ -140,6 +140,7 @@ export const getLearnerCourse = async (enrollmentId: string, userId: string) => 
 
   const progressByLesson = new Map(enr.lessonProgress.map((p) => [p.lessonId, p]));
   const c = enr.course;
+  const attendanceNeeded = await attendancePending(c.type, enr.id, await controlOf(enr.id));
 
   // First touch flips ASSIGNED → IN_PROGRESS.
   if (enr.status === 'ASSIGNED') {
@@ -155,6 +156,8 @@ export const getLearnerCourse = async (enrollmentId: string, userId: string) => 
     status: enr.status,
     progress_pct: enr.progressPct,
     has_final_exam: c.assessments.length > 0,
+    attendance_needed: attendanceNeeded,
+    due_date: enr.dueDate,
     course: {
       id: c.id,
       code: c.code,
@@ -194,7 +197,7 @@ export const getLearnerCourse = async (enrollmentId: string, userId: string) => 
 };
 
 // ─────────────────────────── Progress ───────────────────────────
-const recomputeEnrollment = async (enrollmentId: string, userId: string) => {
+export const recomputeEnrollment = async (enrollmentId: string, userId: string) => {
   const enr = await prisma.lmsEnrollment.findUnique({
     where: { id: enrollmentId },
     include: {
@@ -207,13 +210,18 @@ const recomputeEnrollment = async (enrollmentId: string, userId: string) => {
   const mandatory = enr.course.modules.flatMap((m) => m.lessons).filter((l) => l.isMandatory);
   const doneIds = new Set(enr.lessonProgress.filter((p) => p.completed).map((p) => p.lessonId));
   const doneMandatory = mandatory.filter((l) => doneIds.has(l.id)).length;
-  const pct = mandatory.length === 0 ? 100 : Math.round((doneMandatory / mandatory.length) * 100);
+  // Classroom and blended courses: attendance counts as one more step.
+  const attendanceLeft = await attendancePending(enr.course.type, enrollmentId, await controlOf(enrollmentId));
+  const steps = mandatory.length + (needsAttendance(enr.course.type) ? 1 : 0);
+  const doneSteps = doneMandatory + (needsAttendance(enr.course.type) && !attendanceLeft ? 1 : 0);
+  const pct = steps === 0 ? 100 : Math.round((doneSteps / steps) * 100);
 
-  const allLessonsDone = mandatory.length === 0 || doneMandatory === mandatory.length;
+  const allLessonsDone = doneSteps === steps;
   const hasExam = enr.course.assessments.length > 0;
   // Lesson completion alone completes the course only when there's no exam gate;
   // otherwise the exam (Phase 4) is responsible for the final COMPLETED state.
-  const shouldComplete = allLessonsDone && !hasExam && enr.status !== 'COMPLETED';
+  const shouldComplete = allLessonsDone && !hasExam && isOpen(enr.status);
+  if (!shouldComplete && !isOpen(enr.status)) return; // completed, failed or waived: the result stands
 
   await prisma.lmsEnrollment.update({
     where: { id: enrollmentId },
@@ -235,26 +243,27 @@ export const updateLessonProgress = async (
   input: { seconds_viewed?: number; completed?: boolean },
   userId: string,
 ) => {
-  const enr = await prisma.lmsEnrollment.findUnique({ where: { id: enrollmentId }, select: { userId: true } });
+  const enr = await prisma.lmsEnrollment.findUnique({ where: { id: enrollmentId }, select: { userId: true, courseId: true, startedAt: true, status: true } });
   if (!enr) throw NotFound('Enrollment not found');
   if (enr.userId !== userId) throw Forbidden('This enrollment belongs to another user');
+  if (enr.status === 'WAIVED') throw Conflict('This training has been waived');
 
-  const lesson = await prisma.lmsLesson.findUnique({ where: { id: lessonId }, select: { minViewSeconds: true } });
+  const lesson = await prisma.lmsLesson.findFirst({ where: { id: lessonId, module: { courseId: enr.courseId } }, select: { minViewSeconds: true } });
   if (!lesson) throw NotFound('Lesson not found');
 
   const existing = await prisma.lmsLessonProgress.findUnique({
     where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
   });
-  const seconds = Math.max(input.seconds_viewed ?? 0, existing?.secondsViewed ?? 0);
+  const seconds = creditedSeconds(input.seconds_viewed ?? 0, existing?.secondsViewed ?? 0, enr.startedAt);
   // Auto-complete a video lesson once the minimum watch time is reached. Once a
   // lesson is complete it stays complete (sticky).
-  const meetsWatch = lesson.minViewSeconds ? seconds >= lesson.minViewSeconds : false;
-  const completed = input.completed === true || (existing?.completed ?? false) || meetsWatch;
+  const completed = lessonComplete({ minViewSeconds: lesson.minViewSeconds, seconds, asked: input.completed === true, already: existing?.completed ?? false });
+  if (input.completed && !completed) throw BadRequest(`Spend at least ${lesson.minViewSeconds} seconds on this lesson before completing it`);
 
   await prisma.lmsLessonProgress.upsert({
     where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
     create: { enrollmentId, lessonId, secondsViewed: seconds, completed, completedAt: completed ? new Date() : null },
-    update: { secondsViewed: seconds, completed, completedAt: completed ? new Date() : existing?.completedAt ?? null },
+    update: { secondsViewed: seconds, completed, completedAt: existing?.completedAt ?? (completed ? new Date() : null) },
   });
 
   await recomputeEnrollment(enrollmentId, userId);
@@ -270,7 +279,7 @@ export const completeDocAckForDocument = async (documentId: string, userId: stri
   });
   if (!courses.length) return;
   await prisma.lmsEnrollment.updateMany({
-    where: { courseId: { in: courses.map((c) => c.id) }, userId, status: { in: ['ASSIGNED', 'IN_PROGRESS'] } },
+    where: { courseId: { in: courses.map((c) => c.id) }, userId, status: { in: ['ASSIGNED', 'IN_PROGRESS', 'OVERDUE'] } },
     data: { status: 'COMPLETED', completedAt: new Date(), progressPct: 100, score: 100 },
   });
 };

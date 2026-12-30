@@ -2,7 +2,7 @@ import { formatDate } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Input, Modal } from 'antd';
-import { Plus, Search, SlidersHorizontal, Check } from 'lucide-react';
+import { ClipboardList, Plus, Search, SlidersHorizontal, Check } from 'lucide-react';
 import { DataTable, type Column } from '@/components/ui';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 
@@ -13,6 +13,8 @@ import {
   type AuditRegister,
 } from '@/lib/api/audit';
 import { AuditStatusBadge } from './auditStatusBadge';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const STATUS_TABS: { key: AuditStatus | 'ALL'; label: string }[] = [
   { key: 'ALL', label: 'All' },
@@ -26,8 +28,8 @@ const STATUS_TABS: { key: AuditStatus | 'ALL'; label: string }[] = [
 
 export default function AuditRegisterListPage() {
   const nav = useNavigate();
-  const [status, setStatus] = useState<AuditStatus | 'ALL'>('ALL');
-  const [search, setSearch] = useState('');
+  const [status, setStatus] = usePageFilter<AuditStatus | 'ALL'>('audit.audit-register', 'status', 'ALL');
+  const [search, setSearch] = usePageFilter<string>('audit.audit-register', 'search', '');
   const [filterOpen, setFilterOpen] = useState(false);
   const [page, setPage] = useState(1);
   const activeStatusLabel =
@@ -49,44 +51,39 @@ export default function AuditRegisterListPage() {
   return (
     <>
       {/* Single toolbar row: title + search + filter + create. */}
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-gray-900">Audit Register</h2>
-          <p className="text-xs text-gray-500">
-            Plan audits, submit for approval, then execute them as a program.
-          </p>
+      <PageToolbar
+        icon={ClipboardList} title="Audit Register"
+        description="Plan audits, submit for approval, then execute them as a program."
+      >
+        <div className="relative">
+          <Search
+            size={14}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10"
+          />
+          <Input
+            placeholder="Search register #, title…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+            style={{ width: 240 }}
+          />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative">
-            <Search
-              size={14}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10"
-            />
-            <Input
-              placeholder="Search register #, title…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9"
-              style={{ width: 240 }}
-            />
-          </div>
-          <Button icon={<SlidersHorizontal size={14} />} onClick={() => setFilterOpen(true)}>
-            Filter
-            {status !== 'ALL' && (
-              <span className="ml-1.5 inline-flex items-center rounded-full bg-gold-100 text-gold-700 text-[10px] font-semibold px-1.5 py-0.5">
-                {activeStatusLabel}
-              </span>
-            )}
-          </Button>
-          <Button
-            type="primary"
-            icon={<Plus size={14} />}
-            onClick={() => nav('/audit/register/new')}
-          >
-            New Register
-          </Button>
-        </div>
-      </div>
+        <Button icon={<SlidersHorizontal size={14} />} onClick={() => setFilterOpen(true)}>
+          Filter
+          {status !== 'ALL' && (
+            <span className="ml-1.5 inline-flex items-center rounded-full bg-gold-100 text-gold-700 text-[10px] font-semibold px-1.5 py-0.5">
+              {activeStatusLabel}
+            </span>
+          )}
+        </Button>
+        <Button
+          type="primary"
+          icon={<Plus size={14} />}
+          onClick={() => nav('/audit/register/new')}
+        >
+          New Register
+        </Button>
+      </PageToolbar>
 
       {/* Filter modal — status selection lives here now. */}
       <Modal

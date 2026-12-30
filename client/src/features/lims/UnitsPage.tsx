@@ -8,6 +8,8 @@ import {
   useUnits, useCreateUnit, useUpdateUnit, useDeleteUnit,
   type UnitOfMeasure, type UnitUpsert,
 } from '@/lib/api/unit';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const KIND_OPTIONS = [
   { value: 'mass', label: 'Mass' },
@@ -23,7 +25,7 @@ export default function UnitsPage() {
   const canUpdate = useHasPermission('unit.update');
   const canDelete = useHasPermission('unit.delete');
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('lims.units', 'search', '');
   const { data, isLoading } = useUnits({ search: search || undefined });
   const rows = data?.data ?? [];
 
@@ -37,19 +39,16 @@ export default function UnitsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Ruler size={22} className="text-gray-500" />Units of Measure</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Standard units referenced by specification parameters and test results.</p>
+      <PageToolbar
+        icon={Ruler} title="Units of Measure"
+        description="Standard units referenced by specification parameters and test results."
+      >
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / name / symbol…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 250 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / name / symbol…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 250 }} />
-          </div>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Unit</Button>}
-        </div>
-      </div>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Unit</Button>}
+      </PageToolbar>
 
       <Table<UnitOfMeasure>
         size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}

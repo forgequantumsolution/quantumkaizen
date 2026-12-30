@@ -11,6 +11,7 @@ import {
   useLabColumns, useCreateLabColumn, useSetLabColumnStatus,
   type ColumnManualStatus, type ColumnStatus, type LabColumn,
 } from '@/lib/api/labInventory';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export const COLUMN_STATUS: Record<ColumnStatus, StatusMeta> = {
   AVAILABLE: { label: 'Available', tone: 'green' },
@@ -41,8 +42,8 @@ export default function ColumnsPage() {
   const canCreate = useHasPermission('lab_column.create');
   const canUpdate = useHasPermission('lab_column.update');
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>();
+  const [search, setSearch] = usePageFilter<string>('lims.resources.columns', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('lims.resources.columns', 'status', undefined);
   const { data, isLoading } = useLabColumns({ search: search || undefined, status });
   const rows = data?.data ?? [];
 
@@ -62,7 +63,7 @@ export default function ColumnsPage() {
   return (
     <PageContainer>
       <ListHeader
-        icon={<Cylinder size={22} className="text-gray-500" />}
+        icon={Cylinder}
         title="Columns"
         subtitle="Chromatography columns with injection count against rated life. Expand a row for its history."
         search={search} onSearch={setSearch} searchPlaceholder="Search code / chemistry / serial…"

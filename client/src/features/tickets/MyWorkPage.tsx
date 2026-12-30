@@ -1,5 +1,4 @@
 /** Everything waiting for the signed-in person, across all modules, most urgent first. */
-import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, ChevronRight, ClipboardList, ListTodo, PenLine, Send, UserCheck } from 'lucide-react';
 import { Button, Card, Input, Spinner } from '@/components/ui';
@@ -7,6 +6,8 @@ import PageContainer from '@/components/layout/PageContainer';
 import { apiError } from '@/components/record/recordApi';
 import { useMyWork, type WorkItem, type WorkList } from '@/lib/api/ticket';
 import { cn, formatDate } from '@/lib/utils';
+import { usePageFilter } from '@/store/usePageFilter';
+import PageToolbar from '@/components/layout/PageToolbar';
 
 const LISTS: { id: WorkList; label: string; icon: React.ElementType; empty: string; act: string }[] = [
   { id: 'approvals', label: 'To approve', icon: PenLine, empty: 'Nothing is waiting for your approval.', act: 'Review' },
@@ -30,7 +31,7 @@ const due = (iso: string | null): { text: string; late: boolean } | null => {
 export default function MyWorkPage() {
   const { data, isLoading, error, refetch } = useMyWork();
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('tickets.my-work', 'search', '');
 
   // Without a choice in the address, open on the first list that has something in it.
   const chosen = LISTS.find((l) => l.id === params.get('list'));
@@ -43,15 +44,14 @@ export default function MyWorkPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#C9A84C]/15 text-[#8A6C18]"><ListTodo size={20} /></span>
-        <div>
-          <h1 className="text-h1 text-gray-900">My work</h1>
-          <p className="text-sm text-gray-600">
-            {isLoading ? 'Checking what is waiting for you…' : total === 0 ? 'Nothing needs you right now.' : `${total} ${total === 1 ? 'ticket needs' : 'tickets need'} you.`}
-          </p>
+      <PageToolbar
+        icon={ListTodo} title="My work"
+        description={isLoading ? 'Checking what is waiting for you…' : total === 0 ? 'Nothing needs you right now.' : `${total} ${total === 1 ? 'ticket needs' : 'tickets need'} you.`}
+      >
+        <div className="w-56">
+          <Input aria-label="Search this list" placeholder="Search by number or title" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-      </div>
+      </PageToolbar>
 
       <div className="flex flex-wrap items-center gap-3">
         <div role="group" aria-label="Lists" className="flex flex-1 flex-wrap gap-2">
@@ -67,9 +67,6 @@ export default function MyWorkPage() {
               </button>
             );
           })}
-        </div>
-        <div className="w-full sm:w-64">
-          <Input aria-label="Search this list" placeholder="Search by number or title" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
       </div>
 

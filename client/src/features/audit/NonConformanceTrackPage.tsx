@@ -7,7 +7,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button, DatePicker, Drawer, Input, Popover, Select, Spin, message } from 'antd';
 import dayjs from 'dayjs';
-import {
+import { AlertTriangle,
   SlidersHorizontal,
   Check,
   CalendarClock,
@@ -31,6 +31,8 @@ import { useHasPermission } from '@/stores/authStore';
 import { useUserDirectory } from '@/features/admin/users/hooks';
 import { useDepartments } from '@/features/admin/departments/hooks';
 import { FindingSeverityBadge, NcStatusBadge } from './auditStatusBadge';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 // ─── Filter-popover building blocks ──────────────────────────────────────────
 function FilterGroup({ label, children }: { label: string; children: React.ReactNode }) {
@@ -275,11 +277,9 @@ function NcCard({
 
 export default function NonConformanceTrackPage() {
   const qc = useQueryClient();
-  const [trackMode, setTrackMode] = useState<TrackMode>('register');
-  const [statusFilter, setStatusFilter] = useState<NonConformanceStatus | 'ALL'>(
-    'ALL',
-  );
-  const [severityFilter, setSeverityFilter] = useState<FindingSeverity | 'ALL'>('ALL');
+  const [trackMode, setTrackMode] = usePageFilter<TrackMode>('audit.non-conformance-track', 'trackMode', 'register');
+  const [statusFilter, setStatusFilter] = usePageFilter<NonConformanceStatus | 'ALL'>('audit.non-conformance-track', 'status', 'ALL');
+  const [severityFilter, setSeverityFilter] = usePageFilter<FindingSeverity | 'ALL'>('audit.non-conformance-track', 'severityFilter', 'ALL');
   const [filterOpen, setFilterOpen] = useState(false);
   const [ncPage, setNcPage] = useState(1);
   const activeFilterCount =
@@ -399,111 +399,106 @@ export default function NonConformanceTrackPage() {
         )}
 
       {/* Single toolbar row: title + filter. */}
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-gray-900">Non-Conformance</h2>
-          <p className="text-xs text-gray-500">
-            Findings promoted to non-conformances — track and close via CAPA.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Popover
-            open={filterOpen}
-            onOpenChange={setFilterOpen}
-            trigger="click"
-            placement="bottomRight"
-            arrow={false}
-            zIndex={1100}
-            styles={{
-              body: {
-                padding: 0,
-                boxShadow: '0 12px 40px -8px rgba(0,0,0,0.25)',
-              },
-            }}
-            content={
-              <div className="w-[340px]">
-                {/* Header */}
-                <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-100">
-                  <span className="text-sm font-semibold text-gray-900">Filters</span>
-                  <button
-                    onClick={clearFilters}
-                    disabled={!hasActiveFilters}
-                    className="text-xs font-medium text-gold-700 hover:text-gold-800 disabled:text-gray-300 disabled:cursor-not-allowed transition-colors"
-                  >
-                    Clear all
-                  </button>
-                </div>
-
-                {/* Body */}
-                <div className="px-4 py-3 space-y-3.5 max-h-[55vh] overflow-y-auto">
-                  <FilterGroup label="Group by">
-                    {TRACKS.map((t) => (
-                      <FilterPill
-                        key={t.key}
-                        label={t.label}
-                        active={trackMode === t.key}
-                        onClick={() => setTrackMode(t.key)}
-                      />
-                    ))}
-                  </FilterGroup>
-                  <div className="h-px bg-gray-100" />
-                  <FilterGroup label="Status">
-                    <FilterPill
-                      label="All"
-                      active={statusFilter === 'ALL'}
-                      count={statusCount('ALL')}
-                      onClick={() => setStatusFilter('ALL')}
-                    />
-                    {NC_STATUSES.map((s) => (
-                      <FilterPill
-                        key={s}
-                        label={s.replace(/_/g, ' ')}
-                        active={statusFilter === s}
-                        count={statusCount(s)}
-                        onClick={() => setStatusFilter(s)}
-                      />
-                    ))}
-                  </FilterGroup>
-                  <div className="h-px bg-gray-100" />
-                  <FilterGroup label="Severity">
-                    {(['ALL', 'MINOR', 'MAJOR', 'CRITICAL', 'OBSERVATION'] as const).map((s) => (
-                      <FilterPill
-                        key={s}
-                        label={s === 'ALL' ? 'All' : s.charAt(0) + s.slice(1).toLowerCase()}
-                        active={severityFilter === s}
-                        count={severityCount(s)}
-                        onClick={() => setSeverityFilter(s as FindingSeverity | 'ALL')}
-                      />
-                    ))}
-                  </FilterGroup>
-                </div>
-
-                {/* Footer */}
-                <div className="flex items-center justify-between px-4 py-2.5 border-t border-gray-100 bg-gray-50/60">
-                  <span className="text-xs text-gray-500">
-                    <span className="font-semibold text-gray-900 tabular-nums">
-                      {rows.length}
-                    </span>{' '}
-                    matching
-                  </span>
-                  <Button size="small" type="primary" onClick={() => setFilterOpen(false)}>
-                    Done
-                  </Button>
-                </div>
+      <PageToolbar
+        icon={AlertTriangle} title="Non-Conformance"
+        description="Findings promoted to non-conformances — track and close via CAPA."
+      >
+        <Popover
+          open={filterOpen}
+          onOpenChange={setFilterOpen}
+          trigger="click"
+          placement="bottomRight"
+          arrow={false}
+          zIndex={1100}
+          styles={{
+            body: {
+              padding: 0,
+              boxShadow: '0 12px 40px -8px rgba(0,0,0,0.25)',
+            },
+          }}
+          content={
+            <div className="w-[340px]">
+              {/* Header */}
+              <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-100">
+                <span className="text-sm font-semibold text-gray-900">Filters</span>
+                <button
+                  onClick={clearFilters}
+                  disabled={!hasActiveFilters}
+                  className="text-xs font-medium text-gold-700 hover:text-gold-800 disabled:text-gray-300 disabled:cursor-not-allowed transition-colors"
+                >
+                  Clear all
+                </button>
               </div>
-            }
-          >
-            <Button icon={<SlidersHorizontal size={14} />}>
-              Filter
-              {activeFilterCount > 0 && (
-                <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-gold-100 text-gold-700 text-[10px] font-semibold w-4 h-4">
-                  {activeFilterCount}
+
+              {/* Body */}
+              <div className="px-4 py-3 space-y-3.5 max-h-[55vh] overflow-y-auto">
+                <FilterGroup label="Group by">
+                  {TRACKS.map((t) => (
+                    <FilterPill
+                      key={t.key}
+                      label={t.label}
+                      active={trackMode === t.key}
+                      onClick={() => setTrackMode(t.key)}
+                    />
+                  ))}
+                </FilterGroup>
+                <div className="h-px bg-gray-100" />
+                <FilterGroup label="Status">
+                  <FilterPill
+                    label="All"
+                    active={statusFilter === 'ALL'}
+                    count={statusCount('ALL')}
+                    onClick={() => setStatusFilter('ALL')}
+                  />
+                  {NC_STATUSES.map((s) => (
+                    <FilterPill
+                      key={s}
+                      label={s.replace(/_/g, ' ')}
+                      active={statusFilter === s}
+                      count={statusCount(s)}
+                      onClick={() => setStatusFilter(s)}
+                    />
+                  ))}
+                </FilterGroup>
+                <div className="h-px bg-gray-100" />
+                <FilterGroup label="Severity">
+                  {(['ALL', 'MINOR', 'MAJOR', 'CRITICAL', 'OBSERVATION'] as const).map((s) => (
+                    <FilterPill
+                      key={s}
+                      label={s === 'ALL' ? 'All' : s.charAt(0) + s.slice(1).toLowerCase()}
+                      active={severityFilter === s}
+                      count={severityCount(s)}
+                      onClick={() => setSeverityFilter(s as FindingSeverity | 'ALL')}
+                    />
+                  ))}
+                </FilterGroup>
+              </div>
+
+              {/* Footer */}
+              <div className="flex items-center justify-between px-4 py-2.5 border-t border-gray-100 bg-gray-50/60">
+                <span className="text-xs text-gray-500">
+                  <span className="font-semibold text-gray-900 tabular-nums">
+                    {rows.length}
+                  </span>{' '}
+                  matching
                 </span>
-              )}
-            </Button>
-          </Popover>
-        </div>
-      </div>
+                <Button size="small" type="primary" onClick={() => setFilterOpen(false)}>
+                  Done
+                </Button>
+              </div>
+            </div>
+          }
+        >
+          <Button icon={<SlidersHorizontal size={14} />}>
+            Filter
+            {activeFilterCount > 0 && (
+              <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-gold-100 text-gold-700 text-[10px] font-semibold w-4 h-4">
+                {activeFilterCount}
+              </span>
+            )}
+          </Button>
+        </Popover>
+      </PageToolbar>
 
       {isLoading ? (
         <div className="flex items-center justify-center py-32">

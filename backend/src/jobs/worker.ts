@@ -49,6 +49,7 @@ import { refreshCalibrationStatus } from './sweeps/refreshCalibrationStatus';
 import { flagExpiringSupplierCertificates } from './sweeps/flagExpiringSupplierCertificates';
 import { flagInspectionCommitments } from './sweeps/flagInspectionCommitments';
 import { runOjtSweep } from '../modules/lms/ojt-sweep.service';
+import { runTrainingSweep } from '../modules/lms/training-sweep.service';
 import { moduleActive } from '../lib/modules/state';
 import { sendLicenseExpiryNotices } from '../lib/modules/expiry-notice';
 import { flushAlerts, installProcessErrorHandlers, reportError } from '../lib/errorReporter';
@@ -170,9 +171,11 @@ installProcessErrorHandlers();
         const inspectionCommitments = await when('inspection', flagInspectionCommitments).catch((e: Error) => `failed: ${e.message}`);
         // On-the-job training: expire qualifications that have run out; expiry (60 / 30 / 7 days), overdue and acknowledgement notices. A failure here must not stop the other sweeps.
         const ojt = await when('lms', () => runOjtSweep()).catch((e: Error) => `failed: ${e.message}`);
+        // Training: reminders, overdue and manager notices, re-certification, effectiveness checks. A failure here must not stop the other sweeps.
+        const training = await when('lms', () => runTrainingSweep()).catch((e: Error) => `failed: ${e.message}`);
         // Licence expiry is a platform notice: it runs whatever the module states are.
         const licence = await sendLicenseExpiryNotices().catch((e: Error) => `failed: ${e.message}`);
-        return { ...result, review, effectivity, certs, stability, calibration, supplierCerts, inspectionCommitments, ojt, licence };
+        return { ...result, review, effectivity, certs, stability, calibration, supplierCerts, inspectionCommitments, ojt, training, licence };
       });
     },
     { connection: conn, concurrency: 1 },

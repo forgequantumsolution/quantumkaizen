@@ -8,6 +8,8 @@ import {
   useCustomers, useCreateCustomer, useUpdateCustomer, useDeleteCustomer,
   type Customer, type CustomerUpsert,
 } from '@/lib/api/customer';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export default function CustomersPage() {
   const { modal, message } = App.useApp();
@@ -15,7 +17,7 @@ export default function CustomersPage() {
   const canUpdate = useHasPermission('customer.update');
   const canDelete = useHasPermission('customer.delete');
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('lims.customers', 'search', '');
   const { data, isLoading } = useCustomers({ search: search || undefined });
   const rows = data?.data ?? [];
 
@@ -29,19 +31,16 @@ export default function CustomersPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Users size={22} className="text-gray-500" />Customers</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Customer master data for test requests and reporting.</p>
+      <PageToolbar
+        icon={Users} title="Customers"
+        description="Customer master data for test requests and reporting."
+      >
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / name / contact…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 250 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / name / contact…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 250 }} />
-          </div>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Customer</Button>}
-        </div>
-      </div>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Customer</Button>}
+      </PageToolbar>
 
       <Table<Customer>
         size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}

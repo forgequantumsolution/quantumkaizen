@@ -28,6 +28,8 @@ import { useConfirmDelete } from '@/components/shared/useConfirmDelete';
 import CreateWorkflowModal from './shared/CreateWorkflowModal';
 import WorkflowNameModal, { type NameModalTarget } from './shared/WorkflowNameModal';
 import WorkflowStatusBadge from './shared/WorkflowStatusBadge';
+import { usePageFilter } from '@/store/usePageFilter';
+import PageToolbar from '@/components/layout/PageToolbar';
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: '', label: 'On, off and drafts' },
@@ -52,9 +54,9 @@ export default function WorkflowsPage({ onCreateWorkflow }: Props = {}) {
   const canUpdate = hasPermission('workflow.update');
   const canDelete = hasPermission('workflow.delete');
 
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<WorkflowLifecycleStatus | ''>('');
-  const [typeFilter, setTypeFilter] = useState('');
+  const [search, setSearch] = usePageFilter<string>('workflows.workflows', 'search', '');
+  const [statusFilter, setStatusFilter] = usePageFilter<WorkflowLifecycleStatus | ''>('workflows.workflows', 'statusFilter', '');
+  const [typeFilter, setTypeFilter] = usePageFilter<string>('workflows.workflows', 'typeFilter', '');
   const [createOpen, setCreateOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [nameModal, setNameModal] = useState<NameModalTarget | null>(null);
@@ -104,62 +106,37 @@ export default function WorkflowsPage({ onCreateWorkflow }: Props = {}) {
   return (
     <>
       {/* ── Hero header + filters ─────────────────────────────────────────── */}
-      <div className="rounded-xl border border-gray-200/80 bg-white shadow-sm overflow-hidden border-l-[3px] border-l-gold-500">
-        <div className="px-4 py-3.5">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-gold-400 to-gold-600 text-white flex items-center justify-center shadow-sm shrink-0">
-                <WorkflowIcon size={18} />
-              </span>
-              <div className="min-w-0">
-                <h1 className="text-[15px] font-bold text-gray-900 tracking-tight truncate leading-none">
-                  Workflows
-                </h1>
-                <p className="text-xs text-gray-600 truncate leading-tight mt-1">
-                  The stages, people and approvals each kind of ticket follows.
-                </p>
-              </div>
-            </div>
-            {canCreate && (
-              <Button variant="primary" size="sm" onClick={triggerCreate}>
-                <Plus size={14} />
-                <span className="ml-1.5">Create workflow</span>
-              </Button>
-            )}
-          </div>
-
-          <div className="mt-3.5 grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="relative">
-              <Search
-                size={15}
-                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10"
-              />
-              <Input
-                placeholder="Search by name…"
-                aria-label="Search workflows"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-10 !rounded-full"
-              />
-            </div>
-            <Select
-              aria-label="Status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as WorkflowLifecycleStatus | '')}
-              options={STATUS_OPTIONS}
-            />
-            <Select
-              aria-label="Type"
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              options={[
-                { value: '', label: 'All types' },
-                ...types.map((t) => ({ value: t.id, label: t.name })),
-              ]}
-            />
-          </div>
+      <PageToolbar icon={WorkflowIcon} title="Workflows" description="The stages, people and approvals each kind of ticket follows.">
+        <div className="w-36">
+          <Select
+            aria-label="Status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as WorkflowLifecycleStatus | '')}
+            options={STATUS_OPTIONS}
+          />
         </div>
-      </div>
+        <div className="w-36">
+          <Select
+            aria-label="Type"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            options={[
+              { value: '', label: 'All types' },
+              ...types.map((t) => ({ value: t.id, label: t.name })),
+            ]}
+          />
+        </div>
+        <div className="relative w-48">
+          <Search size={14} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-gray-400" />
+          <Input placeholder="Search by name…" aria-label="Search workflows" value={search} onChange={(e) => setSearch(e.target.value)} className="!pl-9" />
+        </div>
+        {canCreate && (
+          <Button variant="primary" size="sm" onClick={triggerCreate}>
+            <Plus size={14} />
+            <span className="ml-1.5">Create workflow</span>
+          </Button>
+        )}
+      </PageToolbar>
 
       {/* Body */}
       <div className="mt-6">

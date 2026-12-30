@@ -17,6 +17,7 @@ import {
   useCreateRetained, useDestroyRetained, useHoldRetained, useRetainedSample, useRetainedSamples, useWithdrawRetained,
   type RetainedSample, type RetainedStatus, type RetainedWithdrawal,
 } from '@/lib/api/retainedSamples';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export const RETAINED_STATUS: Record<RetainedStatus, StatusMeta> = {
   RETAINED: { label: 'Retained', tone: 'green' },
@@ -41,8 +42,8 @@ function RetainUntilCell({ r }: { r: RetainedSample }) {
 
 export default function RetainedSamplesPage() {
   const canManage = useHasPermission('retained.manage');
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>();
+  const [search, setSearch] = usePageFilter<string>('lims.retained-samples', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('lims.retained-samples', 'status', undefined);
   const { data, isLoading } = useRetainedSamples({ search: search || undefined, status: status as RetainedStatus | undefined });
   const rows = data?.data ?? [];
 
@@ -53,7 +54,7 @@ export default function RetainedSamplesPage() {
   return (
     <PageContainer>
       <ListHeader
-        icon={<Archive size={22} className="text-gray-500" />}
+        icon={Archive}
         title="Retained Samples"
         subtitle="Reserve samples kept for each batch until the retention period is over. Every withdrawal is recorded; destruction is signed by two people."
         search={search} onSearch={setSearch} searchPlaceholder="Search code / batch / product…"

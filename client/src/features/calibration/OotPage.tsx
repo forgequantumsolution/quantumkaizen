@@ -22,6 +22,7 @@ import {
   type OotStatus,
   type OotDisposition,
 } from '@/lib/api/calibration';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const OOT_BADGE: Record<OotStatus, { cls: string; label: string }> = {
   OPEN: { cls: 'bg-red-50 text-red-700 border-red-200', label: 'Open' },
@@ -38,7 +39,7 @@ const DISPOSITIONS: { value: OotDisposition; label: string }[] = [
 
 export function OotListPage() {
   const nav = useNavigate();
-  const [status, setStatus] = useState<OotStatus | undefined>();
+  const [status, setStatus] = usePageFilter<OotStatus | undefined>('calibration.oot', 'status', undefined);
   const { data, isLoading } = useOotList({ status });
 
   return (

@@ -10,6 +10,7 @@ import { F, extractErr } from './resources/shared';
 import { useAuthStore, useHasPermission } from '@/stores/authStore';
 import { useProducts } from '@/lib/api/product';
 import { usePqr, type PqrAttribute, type PqrParams, type PqrReport } from '@/lib/api/limsReports';
+import PageToolbar from '@/components/layout/PageToolbar';
 
 const { RangePicker } = DatePicker;
 const EXACT: CSSProperties = { WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' };
@@ -33,10 +34,10 @@ export default function ReportsPage() {
 
   return (
     <PageContainer>
-      <div className="mb-4">
-        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FileBarChart size={22} className="text-gray-500" />Reports</h1>
-        <p className="text-xs text-gray-500 mt-0.5">Reports built from the records already in the system. The analytical record of a sample is opened from the sample page.</p>
-      </div>
+      <PageToolbar
+        icon={FileBarChart} title="Reports"
+        description="Reports built from the records already in the system. The analytical record of a sample is opened from the sample page."
+      />
 
       <div className="bg-white rounded-xl border border-gray-200 p-5 mb-4">
         <h3 className="text-sm font-semibold text-gray-900 mb-3">Product quality review</h3>

@@ -3,6 +3,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { allPages } from '@/lib/api/allPages';
 
 export interface Customer {
   id: string;
@@ -29,7 +30,7 @@ const keys = { all: ['lims-master', 'customers'] as const, list: (p: object) => 
 export const useCustomers = (params: { search?: string } = {}) =>
   useQuery<{ data: Customer[]; total: number }>({
     queryKey: keys.list(params),
-    queryFn: () => api.get('/lims-master/customers', { params: { ...params, page_size: 200 } }).then((r) => r.data),
+    queryFn: () => allPages('/lims-master/customers', params),
   });
 export const useCreateCustomer = () => {
   const qc = useQueryClient();

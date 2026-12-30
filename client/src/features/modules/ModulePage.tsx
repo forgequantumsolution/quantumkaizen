@@ -69,6 +69,7 @@ import { downloadTicketReport } from '@/features/tickets/report/downloadTicketRe
 import ModuleAnalytics from './analytics';
 import { BoardSkeleton } from '@/components/dashboard/kit';
 import ModuleFindingsRegister from './ModuleFindingsRegister';
+import { usePageFilter } from '@/store/usePageFilter';
 
 type KpiId = 'mine' | 'department' | 'createdByMe' | 'all' | 'pending' | 'saved';
 type Tab = 'dashboard' | 'workspace' | 'findings';
@@ -193,31 +194,33 @@ export default function ModulePage({
   // Drill-through target set when a KPI card on the Overview is clicked.
   const [statusView, setStatusView] = useState<StatusView | null>(null);
   const [showAllKpis, setShowAllKpis] = useState(false);
-  const [searchInput, setSearchInput] = useState('');
+  const [searchInput, setSearchInput] = usePageFilter<string>(`module.${typeId}`, 'search', '');
   const search = useDebounced(searchInput, 250);
   const [filterOpen, setFilterOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
-  const [priorityId, setPriorityId] = useState<string>('');
-  const [workflowFilterId, setWorkflowFilterId] = useState<string>('');
+  const [priorityId, setPriorityId] = usePageFilter<string>(`module.${typeId}`, 'priorityId', '');
+  const [workflowFilterId, setWorkflowFilterId] = usePageFilter<string>(`module.${typeId}`, 'workflowId', '');
   const [createOpen, setCreateOpen] = useState(false);
   const [tablePage, setTablePage] = useState(1);
 
-  // Reset transient filter state when switching modules. Tab itself is
+  // Reset transient view state when switching modules (search and filters are kept
+  // per module in the store). Tab itself is
   // derived from the URL above, so it doesn't need resetting here — and
   // must not depend on searchParams, or setTab's own update would loop back
   // and clobber statusView/activeKpi right after handleDrill sets them.
   useEffect(() => {
     setActiveKpi(null);
-    setSearchInput('');
-    setPriorityId('');
-    setWorkflowFilterId('');
     setStatusView(null);
   }, [typeId]);
 
   // Overview KPI card → jump to the My Tasks list filtered to that slice.
   const handleDrill = (view: StatusView) => {
     setActiveKpi(null);
+    // The card's number covers the whole module, so filters left from before must not narrow it.
+    setSearchInput('');
+    setPriorityId('');
+    setWorkflowFilterId('');
     setStatusView(view);
     setTab('workspace');
   };

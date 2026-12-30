@@ -19,6 +19,7 @@ import {
   isBatchClosed, useBatch, useBatches, useCreateBatch, useUpdateBatch,
   type Batch, type BatchFields, type BatchStatus, type BatchStockStatus,
 } from '@/lib/api/batches';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export const BATCH_STATUS: Record<BatchStatus, StatusMeta> = {
   QUARANTINE: { label: 'Quarantine', tone: 'amber' },
@@ -59,9 +60,9 @@ export default function BatchesPage() {
   // The product filter and the new-batch form read the product master, which has its own permission.
   const canReadProducts = useHasPermission('product.read');
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>();
-  const [productId, setProductId] = useState<string | undefined>();
+  const [search, setSearch] = usePageFilter<string>('lims.batches', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('lims.batches', 'status', undefined);
+  const [productId, setProductId] = usePageFilter<string | undefined>('lims.batches', 'productId', undefined);
   const { data, isLoading } = useBatches({ search: search || undefined, status: status as BatchStatus | undefined, product_id: productId });
   const rows = data?.data ?? [];
 
@@ -78,7 +79,7 @@ export default function BatchesPage() {
   return (
     <PageContainer>
       <ListHeader
-        icon={<Layers size={22} className="text-gray-500" />}
+        icon={Layers}
         title="Batches"
         subtitle="Every batch under control, from quarantine to release. Status moves with the work done on the batch."
         search={search} onSearch={setSearch} searchPlaceholder="Search batch no / product / GRN…"

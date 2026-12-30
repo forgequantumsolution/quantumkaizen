@@ -3,6 +3,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { allPages } from '@/lib/api/allPages';
 
 export type LabType = 'INTERNAL' | 'PARTNER' | 'CONTRACT';
 
@@ -55,7 +56,7 @@ const keys = {
 export const useLabs = (params: ListLabsParams = {}) =>
   useQuery<ListLabsResponse>({
     queryKey: keys.list(params),
-    queryFn: () => api.get('/lims/labs', { params: { ...params, page_size: 200 } }).then((r) => r.data),
+    queryFn: () => allPages('/lims/labs', params),
   });
 
 export const useCreateLab = () => {
@@ -380,7 +381,7 @@ const specKeys = {
 export const useSpecs = (params: { search?: string; status?: SpecStatus } = {}) =>
   useQuery<{ data: SpecSummary[]; total: number }>({
     queryKey: specKeys.list(params),
-    queryFn: () => api.get('/lims/specifications', { params: { ...params, page_size: 200 } }).then((r) => r.data),
+    queryFn: () => allPages('/lims/specifications', params),
   });
 export const useSpec = (id: string | undefined) =>
   useQuery<SpecDetail>({

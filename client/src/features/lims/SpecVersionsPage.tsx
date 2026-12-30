@@ -13,6 +13,9 @@ import {
   SPEC_STAGE_LABELS, SPEC_VERSION_STATUS_BADGE,
   type SpecVersionSummary, type SpecStage, type SpecVersionStatus, type SpecLine, type SpecVersionUpsert,
 } from '@/lib/api/specVersion';
+import PageToolbar from '@/components/layout/PageToolbar';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const STAGE_OPTIONS = (Object.keys(SPEC_STAGE_LABELS) as SpecStage[]).map((v) => ({ value: v, label: SPEC_STAGE_LABELS[v] }));
 const STATUS_OPTIONS: SpecVersionStatus[] = ['DRAFT', 'APPROVED', 'SUPERSEDED', 'RETIRED'];
@@ -23,9 +26,9 @@ function extractErr(err: unknown): string {
 
 export default function SpecVersionsPage() {
   const canCreate = useHasPermission('spec_version.create');
-  const [stage, setStage] = useState<SpecStage | undefined>();
-  const [status, setStatus] = useState<SpecVersionStatus | undefined>();
-  const [search, setSearch] = useState('');
+  const [stage, setStage] = usePageFilter<SpecStage | undefined>('lims.spec-versions', 'stage', undefined);
+  const [status, setStatus] = usePageFilter<SpecVersionStatus | undefined>('lims.spec-versions', 'status', undefined);
+  const [search, setSearch] = usePageFilter<string>('lims.spec-versions', 'search', '');
   const { data, isLoading } = useSpecVersions({ stage, status, search: search || undefined });
   const rows = data?.data ?? [];
 
@@ -34,22 +37,17 @@ export default function SpecVersionsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FileStack size={22} className="text-gray-500" />Specification Versions</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Versioned, multi-stage specifications — the limit authority for result evaluation.</p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Select value={stage} onChange={setStage} allowClear placeholder="All stages" style={{ width: 160 }} options={STAGE_OPTIONS} />
-          <Select value={status} onChange={setStatus} allowClear placeholder="All statuses" style={{ width: 150 }}
-            options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))} />
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / name…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 240 }} />
-          </div>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setEditorId(null)}>New Spec Version</Button>}
-        </div>
-      </div>
+      <PageToolbar
+        icon={FileStack} title="Specification Versions"
+        description="Versioned, multi-stage specifications — the limit authority for result evaluation."
+      >
+        <FilterBar inline search={search} onSearchChange={setSearch} searchPlaceholder="Search code / name…" title="Filter versions" activeCount={[stage, status].filter(Boolean).length} onClear={() => { setStage(undefined); setStatus(undefined); }}>
+          <FilterField label="Stage"><Select value={stage} onChange={setStage} allowClear placeholder="All stages" className="w-full" options={STAGE_OPTIONS} /></FilterField>
+          <FilterField label="Status"><Select value={status} onChange={setStatus} allowClear placeholder="All statuses" className="w-full"
+          options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))} /></FilterField>
+        </FilterBar>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setEditorId(null)}>New Spec Version</Button>}
+      </PageToolbar>
 
       <Table<SpecVersionSummary>
         size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}

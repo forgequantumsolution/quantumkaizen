@@ -10,6 +10,8 @@ import {
   TEST_STATUS_BADGE, TEST_DATA_TYPE_OPTIONS,
   type TestStatus, type TestDefinitionSummary, type TestAnalyte, type TestDefinitionUpsert,
 } from '@/lib/api/testDefinition';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 type AnalyteRow = Omit<TestAnalyte, 'id'>;
 const emptyAnalyte = (sequence: number): AnalyteRow => ({
@@ -19,8 +21,8 @@ const emptyAnalyte = (sequence: number): AnalyteRow => ({
 export default function TestDefinitionsPage() {
   const { message } = App.useApp();
   const canCreate = useHasPermission('test_definition.create');
-  const [status, setStatus] = useState<TestStatus | undefined>();
-  const [search, setSearch] = useState('');
+  const [status, setStatus] = usePageFilter<TestStatus | undefined>('lims.test-definitions', 'status', undefined);
+  const [search, setSearch] = usePageFilter<string>('lims.test-definitions', 'search', '');
   const { data, isLoading } = useTestDefinitions({ status, search: search || undefined });
   const rows = data?.data ?? [];
 
@@ -28,21 +30,18 @@ export default function TestDefinitionsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FlaskConical size={22} className="text-gray-500" />Test Definitions</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Reusable analytical tests with an ordered set of measured analytes.</p>
+      <PageToolbar
+        icon={FlaskConical} title="Test Definitions"
+        description="Reusable analytical tests with an ordered set of measured analytes."
+      >
+        <Select value={status} onChange={setStatus} allowClear placeholder="All statuses" style={{ width: 150 }}
+          options={[{ value: 'DRAFT', label: 'Draft' }, { value: 'APPROVED', label: 'Approved' }, { value: 'RETIRED', label: 'Retired' }]} />
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / name / technique…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 260 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Select value={status} onChange={setStatus} allowClear placeholder="All statuses" style={{ width: 150 }}
-            options={[{ value: 'DRAFT', label: 'Draft' }, { value: 'APPROVED', label: 'Approved' }, { value: 'RETIRED', label: 'Retired' }]} />
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / name / technique…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 260 }} />
-          </div>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpenId(null)}>New Test</Button>}
-        </div>
-      </div>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpenId(null)}>New Test</Button>}
+      </PageToolbar>
 
       <Table<TestDefinitionSummary>
         size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}

@@ -2,10 +2,10 @@
 // Until the database migration of this feature is applied the server answers
 // 503; the earlier Columns screen is shown then, so nothing that worked stops.
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Empty, Input, Select, Table } from 'antd';
+import { useNavigate } from 'react-router-dom';
+import { Alert, Button, Empty, Select, Table } from 'antd';
 import toast from 'react-hot-toast';
-import { Activity, AlertTriangle, Cylinder, Download, Plus, Search, Settings2 } from 'lucide-react';
+import { Activity, AlertTriangle, Cylinder, Download, Plus, Settings2 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { exportToCSV } from '@/lib/export';
 import { apiStatus } from '@/components/record/recordApi';
@@ -16,14 +16,16 @@ import ColumnFormDrawer from './ColumnFormDrawer';
 import ColumnSettingsDrawer from './ColumnSettingsDrawer';
 import { ColumnTags, LifeGauge } from './ColumnParts';
 import { COLUMN_TYPES, PHASES, PHASE_LABEL, STATUS, STATUSES, useColumns, type Column, type ListFilters } from './api';
+import PageToolbar from '@/components/layout/PageToolbar';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
+import { useRememberedParams, useSearchText } from '@/store/useRememberedParams';
 
 const STATUS_LABEL = Object.fromEntries(STATUSES.map((s) => [s, STATUS[s].label]));
 
 export default function ColumnListPage() {
   const nav = useNavigate();
   const canCreate = useHasPermission('lab_column.create');
-  const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState(params.get('q') ?? '');
+  const [params, setParams] = useRememberedParams('lims.columns');
   const [formOpen, setFormOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -33,6 +35,7 @@ export default function ColumnListPage() {
       for (const [key, value] of Object.entries(changes)) { if (value) n.set(key, value); else n.delete(key); }
       return n;
     }, { replace: true });
+  const [search, setSearch] = useSearchText(params.get('q') ?? '', (q) => set({ q }));
 
   const filters: ListFilters = {
     q: params.get('q') ?? undefined, status: params.get('status') ?? undefined, phase: params.get('phase') ?? undefined, column_type: params.get('type') ?? undefined,
@@ -83,29 +86,28 @@ export default function ColumnListPage() {
 
   return (
     <PageContainer>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900"><Cylinder size={22} className="text-gray-500" />Columns</h1>
-          <p className="mt-0.5 text-xs text-gray-500">Chromatography columns: what each is dedicated to, how much of its life is used, and how it is performing.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button icon={<Settings2 size={14} />} onClick={() => setSettingsOpen(true)}>Settings</Button>
-          <Button icon={<Download size={14} />} onClick={exportCsv} disabled={!rows.length}>Export</Button>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setFormOpen(true)}>Register a column</Button>}
-        </div>
-      </div>
+      <PageToolbar
+        icon={Cylinder} title="Columns"
+        description="Chromatography columns: what each is dedicated to, how much of its life is used, and how it is performing."
+      >
+        <FilterBar
+          inline search={search} onSearchChange={setSearch} searchPlaceholder="Code, serial, chemistry or product" title="Filter the list"
+          activeCount={[filters.status, filters.phase, filters.column_type, filters.dedication, filters.instrument_id].filter(Boolean).length}
+          onClear={() => set({ status: undefined, phase: undefined, type: undefined, dedication: undefined, instrument: undefined })}
+        >
+          <FilterField label="Status"><Select allowClear placeholder="Status" aria-label="Status" className="w-full" value={filters.status} onChange={(v) => set({ status: v })} options={options(STATUSES, STATUS_LABEL)} /></FilterField>
+          <FilterField label="Stationary phase"><Select allowClear showSearch optionFilterProp="label" placeholder="Stationary phase" aria-label="Stationary phase" className="w-full" value={filters.phase} onChange={(v) => set({ phase: v })} options={options(PHASES, PHASE_LABEL)} /></FilterField>
+          <FilterField label="Type"><Select allowClear placeholder="Type" aria-label="Type" className="w-full" value={filters.column_type} onChange={(v) => set({ type: v })} options={COLUMN_TYPES.map((t) => ({ value: t, label: t }))} /></FilterField>
+          <FilterField label="Dedication"><Select allowClear placeholder="Dedication" aria-label="Dedication" className="w-full" value={filters.dedication} onChange={(v) => set({ dedication: v })} options={[{ value: 'DEDICATED', label: 'Dedicated' }, { value: 'GENERAL', label: 'General purpose' }]} /></FilterField>
+          <FilterField label="Instrument"><Select allowClear showSearch optionFilterProp="label" placeholder="Instrument" aria-label="Instrument" className="w-full" value={filters.instrument_id} onChange={(v) => set({ instrument: v })} options={(data?.instruments ?? []).map((i) => ({ value: i.id, label: i.code }))} /></FilterField>
+        </FilterBar>
+        <Button icon={<Settings2 size={14} />} onClick={() => setSettingsOpen(true)}>Settings</Button>
+        <Button icon={<Download size={14} />} onClick={exportCsv} disabled={!rows.length}>Export</Button>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setFormOpen(true)}>Register a column</Button>}
+      </PageToolbar>
 
       <div className="rounded-lg border border-gray-200 bg-white">
         <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-          <Input
-            allowClear size="small" style={{ width: 230 }} prefix={<Search size={13} className="text-gray-400" />} placeholder="Code, serial, chemistry or product" aria-label="Search columns"
-            value={search} onChange={(e) => { setSearch(e.target.value); if (!e.target.value) set({ q: undefined }); }} onPressEnter={() => set({ q: search.trim() || undefined })}
-          />
-          <Select size="small" allowClear placeholder="Status" aria-label="Status" style={{ width: 160 }} value={filters.status} onChange={(v) => set({ status: v })} options={options(STATUSES, STATUS_LABEL)} />
-          <Select size="small" allowClear showSearch optionFilterProp="label" placeholder="Stationary phase" aria-label="Stationary phase" style={{ width: 180 }} value={filters.phase} onChange={(v) => set({ phase: v })} options={options(PHASES, PHASE_LABEL)} />
-          <Select size="small" allowClear placeholder="Type" aria-label="Type" style={{ width: 100 }} value={filters.column_type} onChange={(v) => set({ type: v })} options={COLUMN_TYPES.map((t) => ({ value: t, label: t }))} />
-          <Select size="small" allowClear placeholder="Dedication" aria-label="Dedication" style={{ width: 150 }} value={filters.dedication} onChange={(v) => set({ dedication: v })} options={[{ value: 'DEDICATED', label: 'Dedicated' }, { value: 'GENERAL', label: 'General purpose' }]} />
-          <Select size="small" allowClear showSearch optionFilterProp="label" placeholder="Instrument" aria-label="Instrument" style={{ width: 150 }} value={filters.instrument_id} onChange={(v) => set({ instrument: v })} options={(data?.instruments ?? []).map((i) => ({ value: i.id, label: i.code }))} />
           {chip('life', 'End of life near', data?.counts.near_end_of_life ?? 0, AlertTriangle, 'bg-amber-50 text-amber-800')}
           {chip('flagged', 'Performance flagged', data?.counts.flagged ?? 0, Activity, 'bg-red-50 text-red-700')}
           {filtered && <Button size="small" type="link" onClick={() => { setSearch(''); setParams({}, { replace: true }); }}>Clear filters</Button>}

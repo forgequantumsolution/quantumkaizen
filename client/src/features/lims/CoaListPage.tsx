@@ -11,6 +11,8 @@ import {
 } from '@/lib/api/coa';
 import { useSamples } from '@/lib/api/samples';
 import { useCustomers } from '@/lib/api/customer';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const STATUS_OPTIONS: { value: CoaStatus; label: string }[] = [
   { value: 'DRAFT', label: 'Draft' }, { value: 'ISSUED', label: 'Issued' }, { value: 'REVOKED', label: 'Revoked' },
@@ -25,8 +27,8 @@ export default function CoaListPage() {
   const nav = useNavigate();
   const canCreate = useHasPermission('coa.create');
   const canManage = useHasPermission('coa.manage');
-  const [status, setStatus] = useState<CoaStatus | undefined>();
-  const [search, setSearch] = useState('');
+  const [status, setStatus] = usePageFilter<CoaStatus | undefined>('lims.coa', 'status', undefined);
+  const [search, setSearch] = usePageFilter<string>('lims.coa', 'search', '');
   const { data, isLoading } = useCoas({ status, search: search || undefined });
   const rows = data?.data ?? [];
   const [genOpen, setGenOpen] = useState(false);
@@ -34,21 +36,18 @@ export default function CoaListPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Award size={22} className="text-gray-500" />Certificates of Analysis</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Generate, issue and verify certificates from released sample results.</p>
+      <PageToolbar
+        icon={Award} title="Certificates of Analysis"
+        description="Generate, issue and verify certificates from released sample results."
+      >
+        <Select value={status} onChange={setStatus} allowClear placeholder="All statuses" style={{ width: 160 }} options={STATUS_OPTIONS} />
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search no. / product / batch…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 280 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Select value={status} onChange={setStatus} allowClear placeholder="All statuses" style={{ width: 160 }} options={STATUS_OPTIONS} />
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search no. / product / batch…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 280 }} />
-          </div>
-          <Button icon={<FileText size={14} />} onClick={() => setTmplOpen(true)}>Templates</Button>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setGenOpen(true)}>Generate CoA</Button>}
-        </div>
-      </div>
+        <Button icon={<FileText size={14} />} onClick={() => setTmplOpen(true)}>Templates</Button>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setGenOpen(true)}>Generate CoA</Button>}
+      </PageToolbar>
 
       <Table<Coa>
         size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}

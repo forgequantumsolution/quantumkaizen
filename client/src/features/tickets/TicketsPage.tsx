@@ -5,15 +5,12 @@ import { App, Table } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
   Plus,
-  Search,
   Ticket as TicketIcon,
   AlertTriangle,
   TimerReset,
   Circle,
   CheckCircle2,
   XCircle,
-  Filter as FilterIcon,
-  X,
   Trash2,
 } from 'lucide-react';
 import {
@@ -21,12 +18,11 @@ import {
   Button,
   EmptyState,
   Spinner,
-  Input,
   Select,
   KpiCard,
 } from '@/components/ui';
 import PageContainer from '@/components/layout/PageContainer';
-import { cn, formatDate, displayWorkflowName } from '@/lib/utils';
+import { formatDate, displayWorkflowName } from '@/lib/utils';
 import { useHasAnyPermissionMatching } from '@/stores/authStore';
 import {
   useDeleteTicket,
@@ -40,6 +36,9 @@ import { usePriorities } from '@/lib/api/workflowLookups';
 import { useSlaTimers, type SlaTimer } from '@/lib/api/sla';
 import RaiseTicketDrawer from './shared/RaiseTicketDrawer';
 import TicketStatusBadge from './shared/TicketStatusBadge';
+import { usePageFilter } from '@/store/usePageFilter';
+import PageToolbar from '@/components/layout/PageToolbar';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
 
 type StatusFilter = NonNullable<ListTicketsQuery['status']>;
 
@@ -109,13 +108,13 @@ export default function TicketsPage() {
     });
   };
 
-  const [searchInput, setSearchInput] = useState('');
+  const [searchInput, setSearchInput] = usePageFilter<string>('tickets.tickets', 'searchInput', '');
   const search = useDebounced(searchInput, 250);
-  const [status, setStatus] = useState<StatusFilter>('all');
-  const [mine, setMine] = useState<'true' | 'false'>('false');
-  const [priorityId, setPriorityId] = useState<string>('');
-  const [workflowFilterId, setWorkflowFilterId] = useState<string>('');
-  const [assigneeId, setAssigneeId] = useState<string>('');
+  const [status, setStatus] = usePageFilter<StatusFilter>('tickets.tickets', 'status', 'all');
+  const [mine, setMine] = usePageFilter<'true' | 'false'>('tickets.tickets', 'mine', 'false');
+  const [priorityId, setPriorityId] = usePageFilter<string>('tickets.tickets', 'priorityId', '');
+  const [workflowFilterId, setWorkflowFilterId] = usePageFilter<string>('tickets.tickets', 'workflowFilterId', '');
+  const [assigneeId, setAssigneeId] = usePageFilter<string>('tickets.tickets', 'assigneeId', '');
   const [pageSize, setPageSize] = useState(50);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -170,26 +169,73 @@ export default function TicketsPage() {
 
   return (
     <PageContainer>
-      {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-h1 text-gray-900">Tickets</h1>
-            <span className="text-xs font-medium text-[#8A6C18] bg-[#C9A84C]/15 px-2 py-0.5 rounded-full">
-              {totalAll} {totalAll === 1 ? 'ticket' : 'tickets'}
-            </span>
-          </div>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Every quality record you can see, across all modules. What needs you is on My work.
-          </p>
+      <PageToolbar
+        icon={TicketIcon} title="Tickets" meta={`${totalAll} ${totalAll === 1 ? 'ticket' : 'tickets'}`}
+        description="Every quality record you can see, across all modules. What needs you is on My work."
+      >
+        <div className="w-36">
+          <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} options={STATUS_TABS.map((t) => ({ value: t.value, label: t.value === 'all' ? 'All statuses' : t.label }))} />
         </div>
+        <FilterBar
+          inline title="Filter tickets" searchPlaceholder="Search by ID or title"
+          search={searchInput} onSearchChange={setSearchInput}
+          activeCount={[mine === 'true', priorityId, workflowFilterId, assigneeId].filter(Boolean).length}
+          onClear={() => { setMine('false'); setPriorityId(''); setWorkflowFilterId(''); setAssigneeId(''); }}
+        >
+          <FilterField label="Raised by">
+            <Select value={mine} onChange={(e) => setMine(e.target.value as 'true' | 'false')} options={[{ value: 'false', label: 'Everyone' }, { value: 'true', label: 'Me' }]} />
+          </FilterField>
+          <FilterField label="Priority">
+            <Select
+              value={priorityId}
+              onChange={(e) => setPriorityId(e.target.value)}
+              placeholder="Any priority"
+              options={[
+                { value: '', label: 'Any priority' },
+                ...priorities.map((p) => ({ value: p.id, label: p.name })),
+              ]}
+              className="w-full"
+            />
+          </FilterField>
+          <FilterField label="Workflow">
+            <Select
+              value={workflowFilterId}
+              onChange={(e) => setWorkflowFilterId(e.target.value)}
+              placeholder="Any workflow"
+              options={[
+                { value: '', label: 'Any workflow' },
+                ...(activeWorkflowsData?.items ?? []).map((w) => ({
+                  value: w.id,
+                  label: displayWorkflowName(w),
+                })),
+              ]}
+              className="w-full"
+            />
+          </FilterField>
+          <FilterField label="Assignee">
+            <Select
+              value={assigneeId}
+              onChange={(e) => setAssigneeId(e.target.value)}
+              placeholder="Any assignee"
+              options={[
+                { value: '', label: 'Any assignee' },
+                { value: 'unassigned', label: 'Unassigned' },
+                ...(userDirectory?.items ?? []).map((u) => ({
+                  value: u.id,
+                  label: u.name,
+                })),
+              ]}
+              className="w-full"
+            />
+          </FilterField>
+        </FilterBar>
         {canCreate && (
-          <Button variant="primary" onClick={() => setCreateOpen(true)}>
-            <Plus size={16} />
+          <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus size={14} />
             <span className="ml-1.5">Raise Ticket</span>
           </Button>
         )}
-      </div>
+      </PageToolbar>
 
       {/* ── KPI strip ─────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
@@ -226,123 +272,6 @@ export default function TicketsPage() {
         />
         )}
       </div>
-
-      {/* ── Filter bar ────────────────────────────────────────────────────── */}
-      <Card className="!p-4">
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Status segmented tabs */}
-            <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5">
-              {STATUS_TABS.map((t) => (
-                <button
-                  key={t.value}
-                  type="button"
-                  onClick={() => setStatus(t.value)}
-                  className={cn(
-                    'px-3 py-1.5 text-xs font-medium rounded-md transition-colors',
-                    status === t.value
-                      ? 'bg-white text-gray-900 shadow-sm'
-                      : 'text-gray-600 hover:text-gray-900',
-                  )}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Scope */}
-            <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5">
-              {(
-                [
-                  { v: 'false' as const, label: 'Everyone' },
-                  { v: 'true' as const, label: 'Raised by me' },
-                ]
-              ).map((opt) => (
-                <button
-                  key={opt.v}
-                  type="button"
-                  onClick={() => setMine(opt.v)}
-                  className={cn(
-                    'px-3 py-1.5 text-xs font-medium rounded-md transition-colors',
-                    mine === opt.v
-                      ? 'bg-white text-gray-900 shadow-sm'
-                      : 'text-gray-600 hover:text-gray-900',
-                  )}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-          </div>
-
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(220px,1fr)_repeat(3,minmax(150px,180px))]">
-            <div className="relative">
-              <Search
-                size={14}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10"
-              />
-              <Input
-                placeholder="Search by ID or title…"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                className="pl-9"
-              />
-            </div>
-            <Select
-              value={priorityId}
-              onChange={(e) => setPriorityId(e.target.value)}
-              placeholder="Any priority"
-              options={[
-                { value: '', label: 'Any priority' },
-                ...priorities.map((p) => ({ value: p.id, label: p.name })),
-              ]}
-              className="w-full"
-            />
-            <Select
-              value={workflowFilterId}
-              onChange={(e) => setWorkflowFilterId(e.target.value)}
-              placeholder="Any workflow"
-              options={[
-                { value: '', label: 'Any workflow' },
-                ...(activeWorkflowsData?.items ?? []).map((w) => ({
-                  value: w.id,
-                  label: displayWorkflowName(w),
-                })),
-              ]}
-              className="w-full"
-            />
-            <Select
-              value={assigneeId}
-              onChange={(e) => setAssigneeId(e.target.value)}
-              placeholder="Any assignee"
-              options={[
-                { value: '', label: 'Any assignee' },
-                { value: 'unassigned', label: 'Unassigned' },
-                ...(userDirectory?.items ?? []).map((u) => ({
-                  value: u.id,
-                  label: u.name,
-                })),
-              ]}
-              className="w-full"
-            />
-          </div>
-
-          {hasActiveFilters && (
-            <div className="flex items-center gap-2 text-xs text-gray-500">
-              <FilterIcon size={12} />
-              <span>Filters active</span>
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="ml-auto inline-flex items-center gap-1 text-gray-600 hover:text-gray-900"
-              >
-                <X size={12} /> Clear all
-              </button>
-            </div>
-          )}
-        </div>
-      </Card>
 
       {/* ── Results ───────────────────────────────────────────────────────── */}
       <div>

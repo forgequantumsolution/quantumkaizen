@@ -174,7 +174,7 @@ export default function ImportResultsPage() {
   return (
     <PageContainer>
       <ListHeader
-        icon={<FileUp size={22} className="text-gray-500" />}
+        icon={FileUp}
         title="Import Results"
         subtitle="Load results exported from an instrument (balance, HPLC / CDS summary, KF titrator, pH meter) against existing sample tests. Each row is checked first; only matched rows are written, through the same checks as a typed result, and an existing result is never overwritten."
         action={step > 0 && step < 3 ? <Button icon={<RotateCcw size={13} />} onClick={startOver}>Start over</Button> : undefined}

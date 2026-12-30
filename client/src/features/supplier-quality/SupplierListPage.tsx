@@ -2,7 +2,7 @@
 // approved supplier list, next requalification, certificate flag, open
 // corrective actions and latest score. Status tabs, filters and CSV export.
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button, Input, Select, Switch, Table, Tabs } from 'antd';
 import { Download, Plus, Search } from 'lucide-react';
 import { HeaderActions } from '@/components/layout/ModuleHeader';
@@ -11,13 +11,15 @@ import { useHasPermission } from '@/stores/authStore';
 import { useSuppliers, type SupplierRow } from './api';
 import SupplierForm from './components/SupplierForm';
 import { ASL_STATUS, AslTag, Card, DueDate, Empty, LoadError, RISK_CLASS, RiskTag, SUPPLIER_TYPE, ScoreTag, Tag, options } from './components/shared';
+import { useRememberedParams, useSearchText } from '@/store/useRememberedParams';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
 
 const TABS = ['APPROVED', 'CONDITIONAL', 'PENDING', 'SUSPENDED', 'DISQUALIFIED', 'NOT_LISTED'];
 const PAGE = 50;
 
 export default function SupplierListPage() {
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useRememberedParams('suppliers.list');
   const status = TABS.find((s) => s === params.get('status'));
   const type = params.get('type') ?? undefined;
   const risk = params.get('risk') ?? undefined;
@@ -30,6 +32,7 @@ export default function SupplierListPage() {
     if (!('page' in changes)) next.delete('page');
     setParams(next, { replace: true });
   };
+  const [text, setText] = useSearchText(search, (q) => set({ q }));
   const canCreate = useHasPermission('supplier_quality.create');
   const [adding, setAdding] = useState(false);
   const { data, isLoading, isFetching, error, refetch } = useSuppliers({ status, supplier_type: type, risk_class: risk, attention: attention ? 'true' : undefined, search: search || undefined, page, page_size: PAGE });
@@ -48,11 +51,15 @@ export default function SupplierListPage() {
   return (
     <div className="space-y-3">
       <HeaderActions>
-        <Input size="small" allowClear aria-label="Search suppliers" prefix={<Search size={13} className="text-gray-400" />} placeholder="Name, code or country" style={{ width: 190 }} defaultValue={search}
-          onPressEnter={(e) => set({ q: e.currentTarget.value.trim() || undefined })} onChange={(e) => { if (!e.target.value) set({ q: undefined }); }} />
-        <Select size="small" aria-label="Supplier type" allowClear placeholder="All types" style={{ width: 150 }} popupMatchSelectWidth={220} value={type} onChange={(v) => set({ type: v })} options={options(SUPPLIER_TYPE)} />
-        <Select size="small" aria-label="Risk class" allowClear placeholder="All risk classes" style={{ width: 140 }} value={risk} onChange={(v) => set({ risk: v })} options={options(RISK_CLASS)} />
-        <label className="inline-flex items-center gap-1.5 text-[12px] text-gray-700"><Switch size="small" checked={attention} onChange={(v) => set({ attention: v ? '1' : undefined })} /> Needs attention{data ? ` (${data.needs_attention})` : ''}</label>
+        <FilterBar
+          inline search={text} onSearchChange={setText} searchPlaceholder="Name, code or country" title="Filter suppliers"
+          activeCount={[type, risk, attention].filter(Boolean).length}
+          onClear={() => set({ type: undefined, risk: undefined, attention: undefined })}
+        >
+          <FilterField label="Supplier type"><Select aria-label="Supplier type" allowClear placeholder="All types" className="w-full" value={type} onChange={(v) => set({ type: v })} options={options(SUPPLIER_TYPE)} /></FilterField>
+          <FilterField label="Risk class"><Select aria-label="Risk class" allowClear placeholder="All risk classes" className="w-full" value={risk} onChange={(v) => set({ risk: v })} options={options(RISK_CLASS)} /></FilterField>
+          <label className="flex items-center gap-2 text-[13px] text-gray-700"><Switch size="small" checked={attention} onChange={(v) => set({ attention: v ? '1' : undefined })} /> Needs attention{data ? ` (${data.needs_attention})` : ''}</label>
+        </FilterBar>
         <Button size="small" icon={<Download size={13} />} disabled={!rows.length} onClick={exportCsv} title="Export the rows shown">Export</Button>
         {canCreate && <Button size="small" type="primary" icon={<Plus size={13} />} onClick={() => setAdding(true)}>Add supplier</Button>}
       </HeaderActions>

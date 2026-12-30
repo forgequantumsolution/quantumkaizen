@@ -9,13 +9,15 @@ import {
   useTestDefinitions,
   type TestPanelSummary, type TestPanelUpsert,
 } from '@/lib/api/testDefinition';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 interface ItemRow { test_definition_id: string }
 
 export default function TestPanelsPage() {
   const { message } = App.useApp();
   const canCreate = useHasPermission('test_panel.create');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('lims.test-panels', 'search', '');
   const { data, isLoading } = useTestPanels({ search: search || undefined });
   const rows = data?.data ?? [];
 
@@ -23,19 +25,16 @@ export default function TestPanelsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Layers size={22} className="text-gray-500" />Test Panels</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Reusable bundles of test definitions for fast assignment in testing.</p>
+      <PageToolbar
+        icon={Layers} title="Test Panels"
+        description="Reusable bundles of test definitions for fast assignment in testing."
+      >
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / name…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 260 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / name…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 260 }} />
-          </div>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpenId(null)}>New Panel</Button>}
-        </div>
-      </div>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpenId(null)}>New Panel</Button>}
+      </PageToolbar>
 
       <Table<TestPanelSummary>
         size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}

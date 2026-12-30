@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import RecordsLibrary from './components/RecordsLibrary';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Select, Table, Button } from 'antd';
@@ -32,6 +32,7 @@ import DmsDashboard from './DmsDashboard';
 import ChangeRequestsPanel from './components/ChangeRequestsPanel';
 import ControlledCopiesPanel from './components/ControlledCopiesPanel';
 import DocumentTypesPanel from './components/DocumentTypesPanel';
+import { useLinkedFilters, usePageFilter } from '@/store/usePageFilter';
 
 type Tab = DocumentStatus | 'ALL' | 'REVIEW_DUE';
 const STATUS_TABS: { key: Tab; label: string }[] = [
@@ -88,9 +89,11 @@ export default function DocumentListPage() {
   );
   const showApprovalTab = !!docReviewType && canReadApproval;
 
-  const [status, setStatus] = useState<Tab>('ALL');
-  const [type, setType] = useState<DocumentType | undefined>();
-  const [search, setSearch] = useState('');
+  const linkedStatus = params.get('status');
+  useLinkedFilters('dms.document', { status: STATUS_TABS.some((t) => t.key === linkedStatus) ? linkedStatus : undefined });
+  const [status, setStatus] = usePageFilter<Tab>('dms.document', 'status', 'ALL');
+  const [type, setType] = usePageFilter<DocumentType | undefined>('dms.document', 'type', undefined);
+  const [search, setSearch] = usePageFilter<string>('dms.document', 'search', '');
 
   // "All" is the default view, so it is not a filter — only a deliberate move
   // off it counts towards the badge. Search shows in the bar itself.
@@ -100,7 +103,7 @@ export default function DocumentListPage() {
   const urlStatus = params.get('status');
   useEffect(() => {
     if (STATUS_TABS.some((t) => t.key === urlStatus)) setStatus(urlStatus as Tab);
-  }, [urlStatus]);
+  }, [urlStatus, setStatus]);
 
   const { data, isLoading } = useDocuments({
     status: status === 'ALL' || status === 'REVIEW_DUE' ? undefined : status,
@@ -115,7 +118,7 @@ export default function DocumentListPage() {
     <PageContainer>
       <div className="rounded-xl border border-gray-200/80 bg-white shadow-sm overflow-hidden mb-4 border-l-[3px] border-l-gold-500">
         <div className="px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-3 flex-wrap min-[1400px]:flex-nowrap">
+          <div className="flex items-center justify-between gap-3 flex-wrap lg:flex-nowrap">
             {/* Identity + tabs share the top row. */}
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-gold-400 to-gold-600 text-white flex items-center justify-center shadow-sm shrink-0">
@@ -190,7 +193,7 @@ export default function DocumentListPage() {
 
             {/* Actions — same position and order as the generic module hero
                 (ModulePage): search, Filter, then the create button. */}
-            <div className="flex items-center gap-2 flex-wrap justify-end min-[1400px]:flex-nowrap min-[1400px]:shrink-0">
+            <div className="header-controls flex items-center gap-2 flex-wrap justify-end lg:flex-nowrap lg:shrink-0">
               {view === 'list' && (
                 <FilterBar
                   inline
@@ -227,10 +230,10 @@ export default function DocumentListPage() {
                   </FilterField>
                 </FilterBar>
               )}
-              {/* The dashboard places its own filters here through <HeaderActions>,
+              {/* The dashboard and the records library place their filters here through <HeaderActions>,
                   which looks this element up by the id ModuleHeader uses. */}
-              {view === 'dashboard' && (
-                <div id="module-header-actions" className="flex flex-wrap items-center justify-end gap-2 empty:hidden print:hidden min-[1400px]:flex-nowrap" />
+              {view !== 'list' && (
+                <div id="module-header-actions" className="header-controls flex flex-wrap items-center justify-end gap-2 empty:hidden print:hidden lg:flex-nowrap" />
               )}
               {/* Creating a document belongs to the library, not to the
                   read-only dashboard or the approval queue. */}

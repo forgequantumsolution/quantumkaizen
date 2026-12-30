@@ -15,6 +15,7 @@ import {
   useDisposeReferenceStandard, useIssueReferenceStandard,
   type ReferenceStandard, type RefStdStatus, type StandardIssuance,
 } from '@/lib/api/labInventory';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export const REF_STD_STATUS: Record<RefStdStatus, StatusMeta> = {
   QUARANTINE: { label: 'Quarantine', tone: 'amber' },
@@ -52,8 +53,8 @@ export default function ReferenceStandardsPage() {
   const canRelease = useHasPermission('ref_standard.release');
   const canIssue = useHasPermission('ref_standard.issue');
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>();
+  const [search, setSearch] = usePageFilter<string>('lims.resources.reference-standards', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('lims.resources.reference-standards', 'status', undefined);
   const { data, isLoading } = useReferenceStandards({ search: search || undefined, status });
   const rows = data?.data ?? [];
 
@@ -77,7 +78,7 @@ export default function ReferenceStandardsPage() {
   return (
     <PageContainer>
       <ListHeader
-        icon={<Award size={22} className="text-gray-500" />}
+        icon={Award}
         title="Reference Standards"
         subtitle="Primary standards with potency, stock and an issuance log. Expand a row to see what was issued."
         search={search} onSearch={setSearch} searchPlaceholder="Search code / name / lot…"

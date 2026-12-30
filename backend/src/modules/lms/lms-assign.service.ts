@@ -21,18 +21,21 @@ import type {
   UpdateMatrixRuleInput,
 } from './lms.schema';
 import { moduleActive } from '../../lib/modules/state';
+import { notify } from '../escalation/notify';
+import { startNewCycle } from './training-control';
+import { validUntil } from './training.rules';
 
 const DAY = 24 * 3600 * 1000;
 
-type PublishedCourse = { id: string; code: string; version: number; validityMonths: number | null };
+type PublishedCourse = { id: string; code: string; title: string; version: number; validityMonths: number | null };
 
 // Resolve the latest published version in a course's lineage.
-const latestPublished = async (courseId: string): Promise<PublishedCourse> => {
+export const latestPublished = async (courseId: string): Promise<PublishedCourse> => {
   const c = await prisma.lmsCourse.findUnique({ where: { id: courseId }, select: { code: true } });
   if (!c) throw NotFound('Course not found');
   const latest = await prisma.lmsCourse.findFirst({
     where: { code: c.code, status: 'PUBLISHED', isLatestVersion: true, isDeleted: false },
-    select: { id: true, code: true, version: true, validityMonths: true },
+    select: { id: true, code: true, title: true, version: true, validityMonths: true },
   });
   if (!latest) throw BadRequest('Course has no published version to assign');
   return latest;
@@ -57,7 +60,7 @@ const sourceFor = (t: Targets) =>
   t.role_id ? 'ROLE' : t.department_id ? 'DEPARTMENT' : t.site_id ? 'SITE' : 'DIRECT';
 
 // Create an enrollment for the given published version unless one already exists.
-const enrollIfAbsent = async (
+export const enrollIfAbsent = async (
   course: PublishedCourse,
   userId: string,
   source: 'DIRECT' | 'ROLE' | 'DEPARTMENT' | 'SITE' | 'CURRICULUM' | 'MATRIX',
@@ -67,8 +70,9 @@ const enrollIfAbsent = async (
     where: { courseId_userId_courseVersion: { courseId: course.id, userId, courseVersion: course.version } },
   });
   if (existing) return false;
+  let enrollmentId: string;
   try {
-    await prisma.lmsEnrollment.create({
+    const row = await prisma.lmsEnrollment.create({
       data: {
         courseId: course.id,
         courseVersion: course.version,
@@ -80,6 +84,7 @@ const enrollIfAbsent = async (
         assignedById: opts.assignedById ?? null,
       },
     });
+    enrollmentId = row.id;
   } catch (e) {
     // findUnique-then-create is not atomic. The on-join path (syncMatrixForUser)
     // runs on every user save, so two concurrent saves can both pass the check —
@@ -88,6 +93,10 @@ const enrollIfAbsent = async (
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return false;
     throw e;
   }
+  await notify({
+    userId, type: 'TASK_ASSIGNED', title: `Training assigned: ${course.title}`,
+    body: `${course.code}${opts.dueDate ? ` · due ${opts.dueDate.toISOString().slice(0, 10)}` : ''}`, entityType: 'LmsEnrollment', entityId: enrollmentId,
+  }).catch(() => undefined);
   return true;
 };
 
@@ -316,8 +325,9 @@ const requiredCourses = async (rule: { requiresType: string; requiresId: string 
   return out;
 };
 
-export const syncMatrix = async (userId?: string) => {
-  const rules = await prisma.lmsTrainingMatrixRule.findMany({ where: { isDeleted: false, isActive: true } });
+/** `recertOnly` (the daily sweep) opens lapsed recurring training again and assigns nothing new. */
+export const syncMatrix = async (userId?: string, opts: { recertOnly?: boolean } = {}) => {
+  const rules = await prisma.lmsTrainingMatrixRule.findMany({ where: { isDeleted: false, isActive: true, ...(opts.recertOnly ? { recurring: true } : {}) } });
   let created = 0;
   let reopened = 0;
   const now = Date.now();
@@ -345,28 +355,22 @@ export const syncMatrix = async (userId?: string) => {
           where: { courseId_userId_courseVersion: { courseId: course.id, userId: uid, courseVersion: course.version } },
         });
         if (!existing) {
-          if (await enrollIfAbsent(course, uid, 'MATRIX', { sourceRef: rule.id, dueDate: due, assignedById: userId })) created++;
+          if (!opts.recertOnly && await enrollIfAbsent(course, uid, 'MATRIX', { sourceRef: rule.id, dueDate: due, assignedById: userId })) created++;
         } else if (
           rule.recurring &&
           existing.status === 'COMPLETED' &&
           existing.completedAt &&
           course.validityMonths &&
-          existing.completedAt.getTime() + course.validityMonths * 30 * DAY < now
+          validUntil(existing.completedAt, course.validityMonths)!.getTime() < now
         ) {
           // Recert period elapsed → re-open the enrollment for retraining.
-          await prisma.$transaction(async (tx) => {
-            await tx.lmsLessonProgress.deleteMany({ where: { enrollmentId: existing.id } });
-            await tx.lmsEnrollment.update({
-              where: { id: existing.id },
-              data: { status: 'ASSIGNED', progressPct: 0, completedAt: null, score: null, dueDate: due, certificateId: null },
-            });
-          });
+          await startNewCycle(existing.id, { dueDate: due, reason: 'Validity period is over', userId });
           reopened++;
         }
       }
     }
   }
-  await writeTrail({ entityType: 'LmsTrainingMatrixRule', entityId: 'sync', action: 'UPDATE', field: 'sync', newValue: `created ${created}, reopened ${reopened}` }, userId);
+  if (!opts.recertOnly || reopened) await writeTrail({ entityType: 'LmsTrainingMatrixRule', entityId: 'sync', action: 'UPDATE', field: 'sync', newValue: `created ${created}, reopened ${reopened}` }, userId);
   return { rules: rules.length, created, reopened };
 };
 

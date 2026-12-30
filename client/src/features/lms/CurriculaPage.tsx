@@ -6,6 +6,8 @@ import { useHasPermission } from '@/stores/authStore';
 import {
   useCurricula, useCreateCurriculum, useDeleteCurriculum, useCourses, type Curriculum,
 } from '@/lib/api/lms';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export default function CurriculaPage() {
   const { message } = App.useApp();
@@ -16,7 +18,7 @@ export default function CurriculaPage() {
   const del = useDeleteCurriculum();
 
   const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('lms.curricula', 'search', '');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [courseIds, setCourseIds] = useState<string[]>([]);
@@ -63,24 +65,17 @@ export default function CurriculaPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Layers size={22} className="text-gray-500" /> Training Programs
-          </h1>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Input
-            allowClear
-            prefix={<Search size={14} className="text-gray-400" />}
-            placeholder="Search programs"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ width: 240 }}
-          />
-          {canWrite && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpen(true)}>New Curriculum</Button>}
-        </div>
-      </div>
+      <PageToolbar icon={Layers} title="Training Programs">
+        <Input
+          allowClear
+          prefix={<Search size={14} className="text-gray-400" />}
+          placeholder="Search programs"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ width: 240 }}
+        />
+        {canWrite && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpen(true)}>New Curriculum</Button>}
+      </PageToolbar>
 
       {isLoading ? null : rows.length === 0 ? (
         <Empty description={q ? 'No programs match your search.' : 'No curricula yet.'} />

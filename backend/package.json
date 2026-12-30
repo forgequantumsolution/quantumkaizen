@@ -32,6 +32,7 @@
     "db:seed:doc-approval": "tsx prisma/seed-doc-approval-data.ts",
     "db:seed:lims": "tsx prisma/seed-lims-data.ts",
     "db:seed:coa": "tsx prisma/seed-lims-coa.ts",
+    "db:seed:lims-masters": "tsx prisma/seed-lims-masters.ts",
     "db:seed:lims-dashboard": "tsx prisma/seed-lims-dashboard.ts",
     "db:seed:qms-dashboard": "tsx prisma/seed-qms-dashboard.ts",
     "db:seed:lms": "tsx prisma/seed-lms-data.ts",
