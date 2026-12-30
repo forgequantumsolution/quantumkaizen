@@ -10,6 +10,7 @@ import {
   useWorkingStandards, usePrepareWorkingStandard, useVerifyWorkingStandard, useRejectWorkingStandard, useReferenceStandards,
   type WorkingStandard, type WorkingStdStatus,
 } from '@/lib/api/labInventory';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export const WORKING_STD_STATUS: Record<WorkingStdStatus, StatusMeta> = {
   PENDING_VERIFICATION: { label: 'Pending verification', tone: 'amber' },
@@ -26,8 +27,8 @@ export default function WorkingStandardsPage() {
   // The parent picker reads the reference-standard list, which has its own permission.
   const canReadParents = useHasPermission('ref_standard.read');
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>();
+  const [search, setSearch] = usePageFilter<string>('lims.resources.working-standards', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('lims.resources.working-standards', 'status', undefined);
   const { data, isLoading } = useWorkingStandards({ search: search || undefined, status });
   const rows = data?.data ?? [];
 
@@ -49,7 +50,7 @@ export default function WorkingStandardsPage() {
   return (
     <PageContainer>
       <ListHeader
-        icon={<Beaker size={22} className="text-gray-500" />}
+        icon={Beaker}
         title="Working Standards"
         subtitle="Prepared from a released reference standard and verified by a second person. Never outlives its parent."
         search={search} onSearch={setSearch} searchPlaceholder="Search code / name…"

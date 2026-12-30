@@ -7,6 +7,7 @@ import {
   ArrowLeft, Plus, Trash2, Send, ShieldCheck, GitBranch, Archive, FileText, Video, FileType, Link2, Presentation, Image as ImageIcon, BookOpen, FileQuestion,
 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
+import { apiError } from '@/components/record/recordApi';
 import ESignatureModal from '@/components/shared/ESignatureModal';
 import { useHasPermission } from '@/stores/authStore';
 import { useDocuments } from '@/lib/api/dms';
@@ -149,7 +150,7 @@ export default function CourseBuilderPage() {
 
   const onSubmit = async () => {
     try { await submit.mutateAsync(); message.success('Submitted for review'); }
-    catch { message.error('Could not submit (add a module first?)'); }
+    catch (e) { message.error(apiError(e, 'The course could not be submitted.')); }
   };
 
   const onPublish = async (password: string, meaning: string) => {
@@ -157,7 +158,7 @@ export default function CourseBuilderPage() {
       await publish.mutateAsync({ credential: password, meaning });
       message.success('Course published');
       setESignOpen(false);
-    } catch { message.error('Publish failed — check your signature credential'); }
+    } catch (e) { message.error(apiError(e, 'The course could not be published. Check your password.')); }
   };
 
   const onNewVersion = async () => {
@@ -165,7 +166,7 @@ export default function CourseBuilderPage() {
       const v = await createVersion.mutateAsync();
       message.success(`Draft v${v.version} created`);
       nav(`/lms/admin/courses/${v.id}`);
-    } catch { message.error('Could not create a new version'); }
+    } catch (e) { message.error(apiError(e, 'A new version could not be created.')); }
   };
 
   if (isLoading) return <PageContainer><div className="flex justify-center py-20"><Spin /></div></PageContainer>;

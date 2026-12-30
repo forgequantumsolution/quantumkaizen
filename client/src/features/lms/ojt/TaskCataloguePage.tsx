@@ -2,11 +2,10 @@
 // (checklist, rules, versions) with its actions: edit a draft, approve it for
 // use, start a new version, retire, assign to people.
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Button, DatePicker, Drawer, Input, Modal, Select, Table } from 'antd';
+import { Button, DatePicker, Drawer, Modal, Select, Table } from 'antd';
 import type { Dayjs } from 'dayjs';
 import toast from 'react-hot-toast';
-import { Check, CopyPlus, Pencil, PenLine, Plus, Search, UserPlus } from 'lucide-react';
+import { Check, CopyPlus, Pencil, PenLine, Plus, UserPlus } from 'lucide-react';
 import { HeaderActions } from '@/components/layout/ModuleHeader';
 import SignDialog from '@/features/lims/resources/SignDialog';
 import { F } from '@/features/lims/resources/shared';
@@ -16,6 +15,8 @@ import { useAuthStore } from '@/stores/authStore';
 import { PERM, TASK_STATUS, useOjtAction, useTask, useTasks, type TaskDetail, type TaskRow } from './api';
 import { EmptyState, GxpTag, MultiPick, SinglePick } from './parts';
 import TaskEditorDrawer from './TaskEditorDrawer';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
+import { useRememberedParams, useSearchText } from '@/store/useRememberedParams';
 
 const TaskStatusTag = ({ status }: { status: string }) => <StatusTag tone={TASK_STATUS[status]?.tone ?? 'neutral'}>{TASK_STATUS[status]?.label ?? status}</StatusTag>;
 
@@ -128,11 +129,11 @@ function TaskDrawer({ id, onClose, onOpen }: { id: string | null; onClose: () =>
 export default function TaskCataloguePage() {
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const canWrite = hasPermission(PERM.write);
-  const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState(params.get('q') ?? '');
+  const [params, setParams] = useRememberedParams('lms.ojt-tasks');
   const [creating, setCreating] = useState(false);
   const set = (changes: Record<string, string | undefined>) =>
     setParams((p) => { const n = new URLSearchParams(p); for (const [k, v] of Object.entries(changes)) { if (v) n.set(k, v); else n.delete(k); } return n; }, { replace: true });
+  const [search, setSearch] = useSearchText(params.get('q') ?? '', (q) => set({ q }));
   const filters = { status: params.get('status') ?? undefined, q: params.get('q') ?? undefined, department_id: params.get('department') ?? undefined };
   const { data, isLoading, isError, error, refetch, isFetching } = useTasks(filters);
   const filtered = !!(filters.status || filters.q || filters.department_id);
@@ -142,15 +143,19 @@ export default function TaskCataloguePage() {
 
   return (
     <div className="space-y-3 pb-6">
-      <HeaderActions>{canWrite && <Button size="small" type="primary" icon={<Plus size={13} />} onClick={() => setCreating(true)}>New task</Button>}</HeaderActions>
+      <HeaderActions>
+        <FilterBar
+          inline search={search} onSearchChange={setSearch} searchPlaceholder="Title, code or area" title="Filter the list"
+          activeCount={[filters.status, filters.department_id].filter(Boolean).length}
+          onClear={() => set({ status: undefined, department: undefined })}
+        >
+          <FilterField label="Status"><Select allowClear placeholder="Status" aria-label="Status" className="w-full" value={filters.status} onChange={(v) => set({ status: v })} options={Object.entries(TASK_STATUS).map(([value, s]) => ({ value, label: s.label }))} /></FilterField>
+          <FilterField label="Department"><SinglePick kind="departments" value={filters.department_id} onChange={(v) => set({ department: v ?? undefined })} placeholder="Department" /></FilterField>
+        </FilterBar>
+        {canWrite && <Button size="small" type="primary" icon={<Plus size={13} />} onClick={() => setCreating(true)}>New task</Button>}
+      </HeaderActions>
       <div className="rounded-lg border border-gray-200 bg-white">
-        <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-          <Input allowClear size="small" style={{ width: 260 }} prefix={<Search size={13} className="text-gray-400" />} placeholder="Title, code or area" aria-label="Search tasks"
-            value={search} onChange={(e) => { setSearch(e.target.value); if (!e.target.value) set({ q: undefined }); }} onPressEnter={() => set({ q: search.trim() || undefined })} />
-          <Select size="small" allowClear placeholder="Status" aria-label="Status" style={{ width: 140 }} value={filters.status} onChange={(v) => set({ status: v })} options={Object.entries(TASK_STATUS).map(([value, s]) => ({ value, label: s.label }))} />
-          <div style={{ width: 200 }}><SinglePick size="small" kind="departments" value={filters.department_id} onChange={(v) => set({ department: v ?? undefined })} placeholder="Department" /></div>
-          <span className="ml-auto text-[12px] text-gray-500">{data ? `${rows.length} ${rows.length === 1 ? 'task' : 'tasks'}` : ''}</span>
-        </div>
+        <p className="px-3 py-2 text-right text-[12px] text-gray-500">{data ? `${rows.length} ${rows.length === 1 ? 'task' : 'tasks'}` : ''}</p>
         {isLoading ? <Loading label="Loading the task catalogue" /> : rows.length === 0 ? (
           <div className="border-t border-gray-100 p-4">
             {filtered

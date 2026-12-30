@@ -13,6 +13,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, Conflict, NotFound } from '../../lib/httpError';
 import { writeTrail, recordSignature } from '../audit/compliance.service';
+import { assertOtherPerson } from '../../lib/lims-kit';
+import { getEffectivePermissionKeys } from '../../middleware/permissions';
 import type {
   CreateAssetInput,
   CreateCourseInput,
@@ -227,7 +229,7 @@ export const deleteCourse = async (id: string, userId?: string) => {
 export const submitCourse = async (id: string, userId?: string) => {
   const c = await getCourseRow(id);
   if (c.status !== 'DRAFT') throw Conflict('Only DRAFT courses can be submitted for review');
-  if (c.type !== 'DOC_ACK' && c.modules.length === 0) {
+  if (c.type !== 'DOC_ACK' && c.type !== 'CLASSROOM' && c.modules.length === 0) {
     throw BadRequest('Add at least one module before submitting for review');
   }
   await prisma.lmsCourse.update({ where: { id }, data: { status: 'IN_REVIEW' } });
@@ -238,6 +240,7 @@ export const submitCourse = async (id: string, userId?: string) => {
 export const publishCourse = async (id: string, input: PublishCourseInput, userId?: string) => {
   const c = await getCourseRow(id);
   if (c.status !== 'IN_REVIEW') throw Conflict('Only courses IN_REVIEW can be published');
+  assertOtherPerson(userId, [c.createdById], 'AUTHOR_CANNOT_PUBLISH', 'The author of a course cannot publish it. Ask another approver.');
 
   // 21 CFR Part 11 e-signature — re-authenticates the publisher.
   const sig = await recordSignature(
@@ -470,7 +473,12 @@ export const createAsset = async (input: CreateAssetInput, userId?: string) => {
 };
 
 // Full asset incl. inline file content — for the player/preview.
-export const getAsset = async (id: string) => {
+export const getAsset = async (id: string, userId: string) => {
+  // Someone who only takes courses may open the content of the courses they are assigned to.
+  if (!(await getEffectivePermissionKeys(userId)).has('lms_course.read')) {
+    const mine = await prisma.lmsLesson.count({ where: { assetId: id, module: { course: { enrollments: { some: { userId } } } } } });
+    if (!mine) throw NotFound('Asset not found');
+  }
   const a = await prisma.lmsContentAsset.findFirst({ where: { id, isDeleted: false } });
   if (!a) throw NotFound('Asset not found');
   return {

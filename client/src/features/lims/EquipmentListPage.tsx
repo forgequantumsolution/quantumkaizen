@@ -18,6 +18,8 @@ import {
   type EquipmentStatus,
   type EquipmentUpsert,
 } from '@/lib/api/lims';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const STATUS_OPTIONS = Object.entries(EQUIPMENT_STATUS_LABELS).map(([v, label]) => ({ value: v, label }));
 const STATUS_BADGE: Record<EquipmentStatus, string> = {
@@ -33,9 +35,9 @@ export default function EquipmentListPage() {
   const canUpdate = useHasPermission('equipment.update');
   const canDelete = useHasPermission('equipment.delete');
 
-  const [status, setStatus] = useState<EquipmentStatus | undefined>();
-  const [dueOnly, setDueOnly] = useState(false);
-  const [search, setSearch] = useState('');
+  const [status, setStatus] = usePageFilter<EquipmentStatus | undefined>('lims.equipment', 'status', undefined);
+  const [dueOnly, setDueOnly] = usePageFilter<boolean>('lims.equipment', 'dueOnly', false);
+  const [search, setSearch] = usePageFilter<string>('lims.equipment', 'search', '');
   const { data, isLoading } = useEquipment({ status, calibration_due: dueOnly || undefined, search: search || undefined });
   const rows = data?.data ?? [];
 
@@ -57,28 +59,22 @@ export default function EquipmentListPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Gauge size={22} className="text-gray-500" />
-            Equipment &amp; Calibration
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">Instruments with calibration schedules — overdue items are flagged not-for-use.</p>
+      <PageToolbar
+        icon={Gauge} title="Equipment"
+        description="Instruments with calibration schedules — overdue items are flagged not-for-use."
+      >
+        <Button type={dueOnly ? 'primary' : 'default'} size="middle" onClick={() => setDueOnly((v) => !v)}>Calibration due</Button>
+        <Select value={status} onChange={setStatus} allowClear placeholder="All statuses" style={{ width: 160 }} options={STATUS_OPTIONS} />
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / name / serial…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 250 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button type={dueOnly ? 'primary' : 'default'} size="middle" onClick={() => setDueOnly((v) => !v)}>Calibration due</Button>
-          <Select value={status} onChange={setStatus} allowClear placeholder="All statuses" style={{ width: 160 }} options={STATUS_OPTIONS} />
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / name / serial…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 250 }} />
-          </div>
-          {canCreate && (
-            <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setDrawerOpen(true); }}>
-              New Equipment
-            </Button>
-          )}
-        </div>
-      </div>
+        {canCreate && (
+          <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setDrawerOpen(true); }}>
+            New Equipment
+          </Button>
+        )}
+      </PageToolbar>
 
       <Table<EquipmentSummary>
         size="small"

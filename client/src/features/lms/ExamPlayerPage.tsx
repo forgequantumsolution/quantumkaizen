@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { App, Button, Checkbox, Empty, Input, Radio, Spin, Tag } from 'antd';
+import { Alert, App, Button, Checkbox, Empty, Input, Radio, Spin, Tag } from 'antd';
 import { ArrowLeft, ArrowRight, ShieldCheck, FileQuestion, CheckCircle2, XCircle, Clock3 } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
+import { apiError } from '@/components/record/recordApi';
 import { cn } from '@/lib/utils';
 import ESignatureModal from '@/components/shared/ESignatureModal';
 import {
@@ -11,6 +12,25 @@ import {
 } from '@/lib/api/lms';
 
 type AnswerMap = Record<string, { selected?: string[]; text?: string }>;
+
+// Answers are kept in this browser tab while an attempt is open, so a refresh does not lose them.
+const draftKey = (attemptId: string) => `lms-exam-${attemptId}`;
+const readDraft = (attemptId: string): AnswerMap => {
+  try { return JSON.parse(sessionStorage.getItem(draftKey(attemptId)) ?? '{}'); } catch { return {}; }
+};
+
+/** Seconds left on a timed attempt, or null when it has no limit. */
+function useTimeLeft(attempt: ActiveAttempt | null) {
+  const [now, setNow] = useState(() => Date.now());
+  const limit = attempt?.time_limit_minutes;
+  useEffect(() => {
+    if (!limit) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [limit, attempt?.attempt_id]);
+  return attempt && limit ? Math.max(0, Math.ceil((new Date(attempt.started_at).getTime() + limit * 60_000 - now) / 1000)) : null;
+}
 
 export default function ExamPlayerPage() {
   const { id = '' } = useParams(); // enrollment id
@@ -33,10 +53,11 @@ export default function ExamPlayerPage() {
       const a = await startAttempt(info.assessment_id);
       setAttempt(a);
       setQIndex(0);
-      setAnswers({});
+      setAnswers(readDraft(a.attempt_id));
       setResult(null);
     } catch (e) {
-      message.error('Could not start the exam (no attempts left?)');
+      message.error(apiError(e, 'The exam could not be started.'));
+      void refetch();
     } finally {
       setStarting(false);
     }
@@ -56,12 +77,13 @@ export default function ExamPlayerPage() {
         meaning,
       };
       const res = await submitAttempt(attempt.attempt_id, payload);
+      sessionStorage.removeItem(draftKey(attempt.attempt_id));
       setResult(res);
       setAttempt(null);
       setESignOpen(false);
       refetch();
-    } catch {
-      message.error('Submission failed');
+    } catch (e) {
+      message.error(apiError(e, 'The exam could not be submitted. Your answers are still here; try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -71,6 +93,20 @@ export default function ExamPlayerPage() {
     if (attempt?.require_esign) setESignOpen(true);
     else doSubmit();
   };
+
+  useEffect(() => {
+    if (attempt) sessionStorage.setItem(draftKey(attempt.attempt_id), JSON.stringify(answers));
+  }, [attempt, answers]);
+
+  const left = useTimeLeft(attempt);
+  const timeUp = left === 0;
+  // At time-up the exam is handed in as it stands; one that needs a signature asks for it.
+  const handedIn = useRef<string | null>(null);
+  useEffect(() => {
+    if (!timeUp || !attempt || handedIn.current === attempt.attempt_id) return;
+    handedIn.current = attempt.attempt_id;
+    onSubmitClick();
+  });
 
   if (isLoading) return <PageContainer><div className="flex justify-center py-20"><Spin /></div></PageContainer>;
   if (!info?.has_exam) return <PageContainer><Empty description="This course has no exam." /></PageContainer>;
@@ -182,7 +218,11 @@ export default function ExamPlayerPage() {
             : q.type === 'SINGLE' ? 'Select one answer'
             : 'Write your answer below';
           return (
-            <div className="flex flex-col lg:flex-row gap-5 lg:items-stretch">
+            <>
+            {timeUp && (
+              <Alert className="mb-4" type="error" showIcon message={attempt.require_esign ? 'Time is up. Sign now: after two minutes the attempt closes with a score of 0%.' : 'Time is up. Your exam is being submitted.'} action={<Button size="small" type="primary" loading={submitting} onClick={onSubmitClick}>{attempt.require_esign ? 'Sign and submit' : 'Submit again'}</Button>} />
+            )}
+            <fieldset disabled={timeUp} className="flex min-w-0 flex-col gap-5 lg:flex-row lg:items-stretch">
               {/* Question panel */}
               <div className="flex-1 min-w-0 w-full">
                 <div className="rounded-xl border border-gray-200 bg-white flex flex-col h-full min-h-[480px]">
@@ -250,6 +290,12 @@ export default function ExamPlayerPage() {
                 <div className="rounded-xl border border-gray-200 bg-white p-5">
                   <h2 className="text-sm font-semibold text-gray-900 leading-snug">{attempt.title}</h2>
                   <p className="text-xs text-gray-500 mt-1">Passing score {attempt.passing_score}%{attempt.require_esign ? ' · e-sign on submit' : ''}</p>
+                  {left !== null && (
+                    <p role="timer" className={cn('mt-3 flex items-center gap-2 rounded-lg px-3 py-2 text-lg font-semibold tabular-nums', left <= 60 ? 'bg-red-50 text-red-700' : left <= 300 ? 'bg-amber-50 text-amber-800' : 'bg-gray-50 text-gray-800')}>
+                      <Clock3 size={16} /> {String(Math.floor(left / 60)).padStart(2, '0')}:{String(left % 60).padStart(2, '0')}
+                      <span className="text-xs font-normal">left</span>
+                    </p>
+                  )}
                   <div className="mt-4">
                     <div className="flex items-center justify-between text-xs mb-1.5">
                       <span className="text-gray-500">Progress</span>
@@ -292,7 +338,8 @@ export default function ExamPlayerPage() {
                   </Button>
                 </div>
               </aside>
-            </div>
+            </fieldset>
+            </>
           );
         })()
       ) : (
@@ -311,10 +358,12 @@ export default function ExamPlayerPage() {
             </div>
             {info.passed && <Tag color="green" className="mb-3">Already passed{info.best_score != null ? ` (${info.best_score}%)` : ''}</Tag>}
             {info.require_esign && <p className="text-xs text-amber-700 mb-3 flex items-center gap-1"><ShieldCheck size={12} /> An e-signature is required on submission.</p>}
-            <Button type="primary" block loading={starting} disabled={(info.attempts_left ?? 0) <= 0 && !info.in_progress_attempt_id} onClick={begin}>
+            {info.blocked && !info.in_progress_attempt_id && <Alert className="mb-3" type={info.blocked.code === 'PASSED' ? 'success' : 'warning'} showIcon message={info.blocked.message} />}
+            {!!info.time_limit_minutes && !info.blocked && <p className="mb-3 text-xs text-gray-600">The clock starts when you start the exam and keeps running if you leave the page.</p>}
+            <Button type="primary" block loading={starting} disabled={!info.in_progress_attempt_id && (!!info.blocked || (info.attempts_left ?? 0) <= 0)} onClick={begin}>
               {info.in_progress_attempt_id ? 'Resume exam' : 'Start exam'}
             </Button>
-            {(info.attempts_left ?? 0) <= 0 && !info.in_progress_attempt_id && (
+            {!info.blocked && (info.attempts_left ?? 0) <= 0 && !info.in_progress_attempt_id && (
               <p className="text-xs text-gray-400 mt-2 text-center">No attempts remaining.</p>
             )}
           </div>

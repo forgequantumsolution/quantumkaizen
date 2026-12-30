@@ -14,6 +14,7 @@ import {
   useMarketRelease, useReleaseRecord, useReleaseRecords,
   type ReleaseRecord, type ReleaseStatus,
 } from '@/lib/api/batchReleases';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export const RELEASE_STATUS: Record<ReleaseStatus, StatusMeta> = {
   QC_APPROVED: { label: 'QC approved', tone: 'blue' },
@@ -30,7 +31,7 @@ const byAt = (name: string | null, at: string | null): ReactNode =>
 
 export default function BatchReleasePage() {
   const canRelease = useHasPermission('batch.release');
-  const [status, setStatus] = useState<string | undefined>();
+  const [status, setStatus] = usePageFilter<string | undefined>('lims.batch-release', 'status', undefined);
   const { data, isLoading } = useReleaseRecords({ status: status as ReleaseStatus | undefined });
   const rows = data?.data ?? [];
 
@@ -40,7 +41,7 @@ export default function BatchReleasePage() {
   return (
     <PageContainer>
       <ListHeader
-        icon={<ShieldCheck size={22} className="text-gray-500" />}
+        icon={ShieldCheck}
         title="Batch Release"
         subtitle="The QC usage decision on each batch and, for manufactured batches, the QA release to a market. Received materials (RM/PM) are closed by the QC decision; the QC decision itself is recorded from the Batches tab."
         status={status} onStatus={setStatus} statuses={statusOptions(RELEASE_STATUS)}

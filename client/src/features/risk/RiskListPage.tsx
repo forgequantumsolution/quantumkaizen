@@ -33,6 +33,7 @@ import {
 } from '@/lib/api/risk';
 import { RiskStatusBadge, RiskLevelBadge } from './riskStatusBadge';
 import FilterBar, { FilterField } from '@/components/shared/FilterBar';
+import { useLinkedFilters, usePageFilter } from '@/store/usePageFilter';
 
 const PAGE_SIZE = 15;
 
@@ -86,20 +87,15 @@ export default function RiskListPage() {
   const canDelete = useHasPermission('risk.delete');
   const confirmDelete = useConfirmDelete();
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>(params.get('status') ?? undefined);
-  const [registerId, setRegisterId] = useState<string | undefined>(
-    params.get('registerId') ?? undefined,
-  );
-  const [categoryId, setCategoryId] = useState<string | undefined>(
-    params.get('categoryId') ?? undefined,
-  );
-  const [levelCode, setLevelCode] = useState<string | undefined>(
-    params.get('levelCode') ?? undefined,
-  );
-  const [overdueReview, setOverdueReview] = useState(params.get('overdueReview') === 'true');
-  const [sortBy, setSortBy] = useState<string>('createdAt');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  useLinkedFilters('risk.risk', { status: params.get('status'), registerId: params.get('registerId'), categoryId: params.get('categoryId'), levelCode: params.get('levelCode'), overdueReview: params.get('overdueReview') === 'true' });
+  const [search, setSearch] = usePageFilter<string>('risk.risk', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('risk.risk', 'status', undefined);
+  const [registerId, setRegisterId] = usePageFilter<string | undefined>('risk.risk', 'registerId', undefined);
+  const [categoryId, setCategoryId] = usePageFilter<string | undefined>('risk.risk', 'categoryId', undefined);
+  const [levelCode, setLevelCode] = usePageFilter<string | undefined>('risk.risk', 'levelCode', undefined);
+  const [overdueReview, setOverdueReview] = usePageFilter<boolean>('risk.risk', 'overdueReview', false);
+  const [sortBy, setSortBy] = usePageFilter<string>('risk.risk', 'sortBy', 'createdAt');
+  const [sortDir, setSortDir] = usePageFilter<'asc' | 'desc'>('risk.risk', 'sortDir', 'desc');
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [form] = Form.useForm<RiskFormValues>();

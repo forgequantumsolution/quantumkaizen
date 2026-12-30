@@ -12,6 +12,7 @@ import {
   useReagents, useCreateReagent, useReleaseReagent, useQuarantineReagent, useConsumeReagent,
   type Reagent, type ReagentStatus,
 } from '@/lib/api/labInventory';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export const REAGENT_STATUS: Record<ReagentStatus, StatusMeta> = {
   QUARANTINE: { label: 'Quarantine', tone: 'amber' },
@@ -27,8 +28,8 @@ export default function ReagentsPage() {
   const canRelease = useHasPermission('reagent.release');
   const canUpdate = useHasPermission('reagent.update');
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>();
+  const [search, setSearch] = usePageFilter<string>('lims.resources.reagents', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('lims.resources.reagents', 'status', undefined);
   const { data, isLoading } = useReagents({ search: search || undefined, status });
   const rows = data?.data ?? [];
 
@@ -51,7 +52,7 @@ export default function ReagentsPage() {
   return (
     <PageContainer>
       <ListHeader
-        icon={<FlaskConical size={22} className="text-gray-500" />}
+        icon={FlaskConical}
         title="Reagents"
         subtitle="Reagent lots with expiry and stock. A GxP lot starts in quarantine and is released by a second person."
         search={search} onSearch={setSearch} searchPlaceholder="Search code / name / lot…"

@@ -8,6 +8,8 @@ import {
   useSamplingPoints, useCreateSamplingPoint, useUpdateSamplingPoint, useDeleteSamplingPoint,
   type SamplingPoint, type SamplingPointUpsert,
 } from '@/lib/api/samplingPoint';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export default function SamplingPointsPage() {
   const { modal, message } = App.useApp();
@@ -15,7 +17,7 @@ export default function SamplingPointsPage() {
   const canUpdate = useHasPermission('sampling_point.update');
   const canDelete = useHasPermission('sampling_point.delete');
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('lims.sampling-points', 'search', '');
   const { data, isLoading } = useSamplingPoints({ search: search || undefined });
   const rows = data?.data ?? [];
 
@@ -29,19 +31,16 @@ export default function SamplingPointsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><MapPin size={22} className="text-gray-500" />Sampling Points</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Locations where samples are drawn for testing.</p>
+      <PageToolbar
+        icon={MapPin} title="Sampling Points"
+        description="Locations where samples are drawn for testing."
+      >
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / name / area…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 250 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / name / area…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 250 }} />
-          </div>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Sampling Point</Button>}
-        </div>
-      </div>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Sampling Point</Button>}
+      </PageToolbar>
 
       <Table<SamplingPoint>
         size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}

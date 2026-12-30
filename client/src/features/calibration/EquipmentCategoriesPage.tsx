@@ -20,6 +20,7 @@ import {
   type ToleranceType,
   type InUseFrequency,
 } from '@/lib/api/calibration';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const KINDS = Object.keys(KIND_LABELS) as InstrumentKind[];
 const CRITICALITIES: Criticality[] = ['CRITICAL', 'MAJOR', 'MINOR', 'INDICATIVE'];
@@ -52,8 +53,8 @@ interface TplDraft {
  */
 export default function EquipmentCategoriesPage() {
   const { modal, message } = App.useApp();
-  const [search, setSearch] = useState('');
-  const [kind, setKind] = useState<InstrumentKind | undefined>();
+  const [search, setSearch] = usePageFilter<string>('calibration.equipment-categories', 'search', '');
+  const [kind, setKind] = usePageFilter<InstrumentKind | undefined>('calibration.equipment-categories', 'kind', undefined);
   const { data, isLoading } = useCategories({ search: search || undefined, kind });
   const canUpdate = useHasPermission('calibration_config.update');
 

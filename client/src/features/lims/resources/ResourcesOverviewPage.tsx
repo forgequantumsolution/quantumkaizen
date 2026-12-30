@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { useLabOverview, type LabOverview } from '@/lib/api/labInventory';
 import { extractErr } from './shared';
 import ColumnTiles from '../columns/ColumnTiles';
+import PageToolbar from '@/components/layout/PageToolbar';
 
 type Tone = 'neutral' | 'red' | 'amber';
 interface Stat {
@@ -87,10 +88,10 @@ export default function ResourcesOverviewPage() {
 
   return (
     <PageContainer>
-      <div className="mb-4">
-        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><LayoutGrid size={22} className="text-gray-500" />Lab Resources</h1>
-        <p className="text-xs text-gray-500 mt-0.5">What is expired, about to expire or waiting on someone, across everything a test depends on.</p>
-      </div>
+      <PageToolbar
+        icon={LayoutGrid} title="Lab Resources"
+        description="What is expired, about to expire or waiting on someone, across everything a test depends on."
+      />
       {body}
       <ColumnTiles />
     </PageContainer>

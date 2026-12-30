@@ -9,6 +9,8 @@ import {
   MATERIAL_TYPE_LABELS, type MaterialType, type Product, type ProductUpsert,
 } from '@/lib/api/product';
 import { useTestPanels } from '@/lib/api/testDefinition';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export default function ProductsPage() {
   const { modal, message } = App.useApp();
@@ -16,7 +18,7 @@ export default function ProductsPage() {
   const canUpdate = useHasPermission('product.update');
   const canDelete = useHasPermission('product.delete');
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('lims.products', 'search', '');
   const { data, isLoading } = useProducts({ search: search || undefined });
   const rows = data?.data ?? [];
 
@@ -30,19 +32,16 @@ export default function ProductsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Package size={22} className="text-gray-500" />Products</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Finished and in-process products under test across the LIMS.</p>
+      <PageToolbar
+        icon={Package} title="Products"
+        description="Finished and in-process products under test across the LIMS."
+      >
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / name / grade…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 250 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / name / grade…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 250 }} />
-          </div>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Product</Button>}
-        </div>
-      </div>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Product</Button>}
+      </PageToolbar>
 
       <Table<Product>
         size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}

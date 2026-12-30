@@ -7,12 +7,13 @@ import {
   Switch,
   message,
 } from 'antd';
-import { Plus, Edit3, Trash2 } from 'lucide-react';
+import { ListChecks, Plus, Edit3, Trash2 } from 'lucide-react';
 import type { QueryKey, UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { DataTable } from '@/components/ui';
 import type { LookupMaster, LookupMasterUpsert } from '@/lib/api/audit';
 import { useHasPermission } from '@/stores/authStore';
 import { useConfirmDelete } from '@/components/shared/useConfirmDelete';
+import PageToolbar from '@/components/layout/PageToolbar';
 
 interface PaginatedResp {
   data: LookupMaster[];
@@ -70,11 +71,7 @@ export default function LookupMasterPage({
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
-        <div>
-          <h2 className="text-base font-semibold text-gray-900">{title}</h2>
-          <p className="text-xs text-gray-500">{subtitle}</p>
-        </div>
+      <PageToolbar icon={ListChecks} title={title} description={subtitle}>
         {canCreate && (
           <Button
             type="primary"
@@ -87,7 +84,7 @@ export default function LookupMasterPage({
             New {title}
           </Button>
         )}
-      </div>
+      </PageToolbar>
 
       <div className="rounded-xl border border-gray-200 bg-white overflow-hidden shadow-sm">
         <DataTable<LookupMaster>

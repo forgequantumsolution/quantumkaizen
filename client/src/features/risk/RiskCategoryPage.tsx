@@ -30,6 +30,7 @@ import {
   useUpdateCategory,
   type RiskCategory,
 } from '@/lib/api/risk';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const DEFAULT_COLOR = '#64748B';
 
@@ -97,8 +98,8 @@ export default function RiskCategoryPage() {
   const canDelete = useHasPermission('risk_category.delete');
   const confirmDelete = useConfirmDelete();
 
-  const [search, setSearch] = useState('');
-  const [activeFilter, setActiveFilter] = useState<string | undefined>(undefined);
+  const [search, setSearch] = usePageFilter<string>('risk.risk-category', 'search', '');
+  const [activeFilter, setActiveFilter] = usePageFilter<string | undefined>('risk.risk-category', 'activeFilter', undefined);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<RiskCategory | null>(null);
   const [form] = Form.useForm<CategoryFormValues>();

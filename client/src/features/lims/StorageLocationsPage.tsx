@@ -8,6 +8,8 @@ import {
   useStorageLocations, useCreateStorage, useUpdateStorage, useDeleteStorage,
   type StorageLocation, type StorageUpsert,
 } from '@/lib/api/samples';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const TYPES = ['Freezer', 'Fridge', 'Ambient', 'Cabinet', 'Cold Room'];
 
@@ -16,7 +18,7 @@ export default function StorageLocationsPage() {
   const canCreate = useHasPermission('storage.create');
   const canUpdate = useHasPermission('storage.update');
   const canDelete = useHasPermission('storage.delete');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('lims.storage-locations', 'search', '');
   const { data, isLoading } = useStorageLocations({ search: search || undefined });
   const rows = data?.data ?? [];
   const [open, setOpen] = useState(false);
@@ -29,19 +31,16 @@ export default function StorageLocationsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Snowflake size={22} className="text-gray-500" />Storage Locations</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Freezers, fridges and zones where samples and aliquots are stored.</p>
+      <PageToolbar
+        icon={Snowflake} title="Storage Locations"
+        description="Freezers, fridges and zones where samples and aliquots are stored."
+      >
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / name…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 240 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / name…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 240 }} />
-          </div>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Location</Button>}
-        </div>
-      </div>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setOpen(true); }}>New Location</Button>}
+      </PageToolbar>
       <Table<StorageLocation> size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}
         columns={[
           { title: 'Code', dataIndex: 'code', width: 110, render: (v: string) => <span className="font-mono text-blue-600">{v}</span> },

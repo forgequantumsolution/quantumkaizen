@@ -1,10 +1,10 @@
 // Inspection list: status tabs with counts, filters on one line, rows with a
 // late response highlighted, export of everything under the filters.
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Empty, Input, Select, Table, Tabs } from 'antd';
+import { useNavigate } from 'react-router-dom';
+import { Button, Empty, Select, Table, Tabs } from 'antd';
 import toast from 'react-hot-toast';
-import { Download, Plus, Search } from 'lucide-react';
+import { Download, Plus } from 'lucide-react';
 import { HeaderActions } from '@/components/layout/ModuleHeader';
 import { exportToCSV } from '@/lib/export';
 import { apiError } from '@/components/record/recordApi';
@@ -12,6 +12,8 @@ import { DueDate, ErrorState, StatusTag, fmtDate } from '@/components/record/Rec
 import { useAuthStore } from '@/stores/authStore';
 import InspectionFormDrawer from './components/InspectionFormDrawer';
 import { STATUS, fetchInspectionExport, useInspectionOptions, useInspections, type Inspection, type ListFilters } from './api';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
+import { useRememberedParams, useSearchText } from '@/store/useRememberedParams';
 
 const TABS = [
   ['OPEN', 'Open'], ['UPCOMING', 'Upcoming'], ['IN_PROGRESS', 'In progress'], ['CLOSED_OUT', 'Closed out on site'], ['RESPONSE_DUE', 'Response due'],
@@ -27,8 +29,7 @@ const dates = (i: Inspection) => {
 export default function InspectionListPage() {
   const nav = useNavigate();
   const hasPermission = useAuthStore((s) => s.hasPermission);
-  const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState(params.get('q') ?? '');
+  const [params, setParams] = useRememberedParams('inspections.list');
   const [exporting, setExporting] = useState(false);
   const tab = TABS.some(([k]) => k === params.get('status')) ? params.get('status')! : 'OPEN';
   const page = Math.max(1, Number(params.get('page')) || 1);
@@ -42,6 +43,7 @@ export default function InspectionListPage() {
       if (!('page' in changes)) n.delete('page');
       return n;
     }, { replace: true });
+  const [search, setSearch] = useSearchText(params.get('q') ?? '', (q) => set({ q }));
 
   const filters: ListFilters = {
     status: tab === 'ALL' ? undefined : tab,
@@ -73,6 +75,15 @@ export default function InspectionListPage() {
   return (
     <div className="space-y-3">
       <HeaderActions>
+        <FilterBar
+          inline search={search} onSearchChange={setSearch} searchPlaceholder="Number, title, inspector or reference" title="Filter the list"
+          activeCount={[filters.authority, filters.inspection_type, filters.mine ? 'mine' : undefined].filter(Boolean).length}
+          onClear={() => set({ authority: undefined, type: undefined, mine: undefined })}
+        >
+          <FilterField label="Authority"><Select allowClear placeholder="Authority" aria-label="Authority" className="w-full" value={filters.authority} onChange={(v) => set({ authority: v })} options={(opts?.authorities ?? []).map((a) => ({ value: a.code, label: a.name }))} /></FilterField>
+          <FilterField label="Inspection type"><Select allowClear placeholder="Type" aria-label="Inspection type" className="w-full" value={filters.inspection_type} onChange={(v) => set({ type: v })} options={(opts?.types ?? []).map((t) => ({ value: t.code, label: t.name }))} /></FilterField>
+          <FilterField label="More filters"><Select allowClear placeholder="More filters" aria-label="More filters" className="w-full" value={filters.mine ? 'mine' : undefined} onChange={(v) => set({ mine: v === 'mine' ? '1' : undefined })} options={[{ value: 'mine', label: 'I am on the team' }]} /></FilterField>
+        </FilterBar>
         {hasPermission('reg_inspection.export') && <Button size="small" icon={<Download size={13} />} loading={exporting} onClick={exportCsv} disabled={!data?.total}>Export</Button>}
         {hasPermission('reg_inspection.create') && <Button size="small" type="primary" icon={<Plus size={13} />} onClick={() => set({ new: '1' })}>Record an inspection</Button>}
       </HeaderActions>
@@ -80,22 +91,12 @@ export default function InspectionListPage() {
       <div className="rounded-lg border border-gray-200 bg-white">
         <Tabs
           activeKey={tab} onChange={(k) => set({ status: k === 'OPEN' ? undefined : k })} size="small" className="px-3" tabBarStyle={{ marginBottom: 0 }}
+          tabBarExtraContent={<span className="text-[12px] text-gray-500">{data ? `${data.total} ${data.total === 1 ? 'inspection' : 'inspections'}` : ''}</span>}
           items={TABS.map(([key, label]) => ({
             key,
             label: <span>{label}{data && <span className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums ${key === 'RESPONSE_OVERDUE' && (data.counts.RESPONSE_OVERDUE ?? 0) > 0 ? 'bg-red-50 text-red-700' : 'bg-gray-100 text-gray-600'}`}>{data.counts[key] ?? 0}</span>}</span>,
           }))}
         />
-        <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 px-3 py-2">
-          <Input
-            allowClear size="small" style={{ width: 260 }} prefix={<Search size={13} className="text-gray-400" />} placeholder="Number, title, inspector or reference" aria-label="Search inspections"
-            value={search} onChange={(e) => { setSearch(e.target.value); if (!e.target.value) set({ q: undefined }); }} onPressEnter={() => set({ q: search.trim() || undefined })}
-          />
-          <Select size="small" allowClear placeholder="Authority" aria-label="Authority" style={{ width: 230 }} value={filters.authority} onChange={(v) => set({ authority: v })} options={(opts?.authorities ?? []).map((a) => ({ value: a.code, label: a.name }))} />
-          <Select size="small" allowClear placeholder="Type" aria-label="Inspection type" style={{ width: 160 }} value={filters.inspection_type} onChange={(v) => set({ type: v })} options={(opts?.types ?? []).map((t) => ({ value: t.code, label: t.name }))} />
-          <Select size="small" allowClear placeholder="More filters" aria-label="More filters" style={{ width: 170 }} value={filters.mine ? 'mine' : undefined} onChange={(v) => set({ mine: v === 'mine' ? '1' : undefined })} options={[{ value: 'mine', label: 'I am on the team' }]} />
-          {filtered && <Button size="small" type="link" onClick={() => { setSearch(''); set({ authority: undefined, type: undefined, q: undefined, mine: undefined }); }}>Clear filters</Button>}
-          <span className="ml-auto text-[12px] text-gray-500">{data ? `${data.total} ${data.total === 1 ? 'inspection' : 'inspections'}` : ''}</span>
-        </div>
 
         {isError ? (
           <div className="pb-10"><ErrorState error={error} what="The inspection list" onRetry={() => refetch()} /></div>

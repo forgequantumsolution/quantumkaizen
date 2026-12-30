@@ -9,19 +9,21 @@ import { Button, Modal, Select } from '@/components/ui';
 import { ErrorState, fmtDateTime, StatusTag } from '@/components/record/RecordParts';
 import { apiError } from '@/components/record/recordApi';
 import { fetchLibraryFile, useRecordsLibrary, type LibraryFile } from '@/lib/api/records';
+import { usePageFilter } from '@/store/usePageFilter';
+import { HeaderActions } from '@/components/layout/ModuleHeader';
 
 const KIND = { REPORT: { label: 'Report', icon: FileText }, ATTACHMENT: { label: 'Attachment', icon: Paperclip }, RAW_DATA: { label: 'Raw data', icon: FlaskConical } } as const;
 const size = (n: number | null) => (n === null ? '—' : n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const canView = (f: LibraryFile) => f.store === 'FILE' && /^(application\/pdf|text\/html|image\/(png|jpe?g|gif|webp))/.test(f.mime_type ?? '');
 
 export default function RecordsLibrary() {
-  const [kind, setKind] = useState('');
-  const [group, setGroup] = useState('');
-  const [term, setTerm] = useState('');
-  const [search, setSearch] = useState('');
+  const [kind, setKind] = usePageFilter<string>('dms.records-library', 'kind', '');
+  const [group, setGroup] = usePageFilter<string>('dms.records-library', 'group', '');
+  const [search, setSearch] = usePageFilter<string>('dms.records-library', 'search', '');
+  const [term, setTerm] = useState(search);
   const [page, setPage] = useState(1);
   const [viewing, setViewing] = useState<LibraryFile | null>(null);
-  useEffect(() => { const t = setTimeout(() => { setSearch(term.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [term]);
+  useEffect(() => { const t = setTimeout(() => { setSearch(term.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [term, setSearch]);
   const q = useRecordsLibrary({ kind: kind || undefined, group: group || undefined, search: search || undefined, page });
 
   const download = async (f: LibraryFile) => {
@@ -37,14 +39,14 @@ export default function RecordsLibrary() {
   const filtered = !!(kind || group || search);
   return (
     <div className="rounded-xl border border-gray-200 bg-white">
-      <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 p-3">
-        <div className="relative min-w-[220px] flex-1">
+      <HeaderActions>
+        <div className="relative w-48">
           <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden />
           <input value={term} onChange={(e) => setTerm(e.target.value)} aria-label="Search files" placeholder="Search file name, person or ticket number" className="input-base !pl-9" />
         </div>
-        <div className="w-44"><Select aria-label="Kind of file" value={kind} onChange={(e) => { setKind(e.target.value); setPage(1); }} options={[{ value: '', label: 'All kinds' }, ...Object.entries(KIND).map(([value, k]) => ({ value, label: k.label }))]} /></div>
-        <div className="w-56"><Select aria-label="Module" value={group} onChange={(e) => { setGroup(e.target.value); setPage(1); }} options={[{ value: '', label: 'All modules' }, ...(q.data?.groups ?? []).map((g) => ({ value: g, label: g }))]} /></div>
-      </div>
+        <div className="w-32"><Select aria-label="Kind of file" value={kind} onChange={(e) => { setKind(e.target.value); setPage(1); }} options={[{ value: '', label: 'All kinds' }, ...Object.entries(KIND).map(([value, k]) => ({ value, label: k.label }))]} /></div>
+        <div className="w-40"><Select aria-label="Module" value={group} onChange={(e) => { setGroup(e.target.value); setPage(1); }} options={[{ value: '', label: 'All modules' }, ...(q.data?.groups ?? []).map((g) => ({ value: g, label: g }))]} /></div>
+      </HeaderActions>
       <Table<LibraryFile>
         size="small" rowKey={(f) => `${f.store}:${f.id}`} loading={q.isLoading} dataSource={q.data?.data ?? []} scroll={{ x: 'max-content' }}
         pagination={{ current: page, pageSize: q.data?.page_size ?? 25, total: q.data?.total ?? 0, showSizeChanger: false, onChange: setPage, showTotal: (n) => `${n} file${n === 1 ? '' : 's'}`, className: '!px-3' }}

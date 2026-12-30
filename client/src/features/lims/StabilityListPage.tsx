@@ -10,34 +10,33 @@ import {
   useStabilityStudies,
   STUDY_STATUS_BADGE, type StudySummary, type StudyStatus,
 } from '@/lib/api/stability';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const STATUS_OPTIONS: StudyStatus[] = ['DRAFT', 'ACTIVE', 'COMPLETED', 'CANCELLED'];
 export default function StabilityListPage() {
   const nav = useNavigate();
   const canCreate = useHasPermission('stability.create');
-  const [status, setStatus] = useState<StudyStatus | undefined>();
-  const [search, setSearch] = useState('');
+  const [status, setStatus] = usePageFilter<StudyStatus | undefined>('lims.stability', 'status', undefined);
+  const [search, setSearch] = usePageFilter<string>('lims.stability', 'search', '');
   const { data, isLoading } = useStabilityStudies({ status, search: search || undefined });
   const rows = data?.data ?? [];
   const [open, setOpen] = useState(false);
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FlaskConical size={22} className="text-gray-500" />Stability Studies</h1>
-          <p className="text-xs text-gray-500 mt-0.5">ICH Q1A stability protocols: conditions, time points, an approved protocol and the pull schedule generated from it.</p>
+      <PageToolbar
+        icon={FlaskConical} title="Stability Studies"
+        description="ICH Q1A stability protocols: conditions, time points, an approved protocol and the pull schedule generated from it."
+      >
+        <Select value={status} onChange={setStatus} allowClear placeholder="All statuses" style={{ width: 160 }}
+          options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))} />
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / title / product / batch…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 280 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Select value={status} onChange={setStatus} allowClear placeholder="All statuses" style={{ width: 160 }}
-            options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))} />
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / title / product / batch…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 280 }} />
-          </div>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpen(true)}>New Study</Button>}
-        </div>
-      </div>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpen(true)}>New Study</Button>}
+      </PageToolbar>
 
       <Table<StudySummary>
         size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}

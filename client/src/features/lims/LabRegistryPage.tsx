@@ -14,6 +14,8 @@ import {
   type LabType,
   type LabUpsert,
 } from '@/lib/api/lims';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const TYPE_OPTIONS = Object.entries(LAB_TYPE_LABELS).map(([v, label]) => ({ value: v, label }));
 
@@ -29,8 +31,8 @@ export default function LabRegistryPage() {
   const canUpdate = useHasPermission('lab.update');
   const canDelete = useHasPermission('lab.delete');
 
-  const [type, setType] = useState<LabType | undefined>();
-  const [search, setSearch] = useState('');
+  const [type, setType] = usePageFilter<LabType | undefined>('lims.lab-registry', 'type', undefined);
+  const [search, setSearch] = usePageFilter<string>('lims.lab-registry', 'search', '');
   const { data, isLoading } = useLabs({ type, search: search || undefined });
   const rows = data?.data ?? [];
 
@@ -54,36 +56,28 @@ export default function LabRegistryPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <FlaskConical size={22} className="text-gray-500" />
-            Lab Registry
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Internal, partner and contract laboratories — GMP classification and accreditation.
-          </p>
+      <PageToolbar
+        icon={FlaskConical} title="Lab Registry"
+        description="Internal, partner and contract laboratories — GMP classification and accreditation."
+      >
+        <Select
+          value={type}
+          onChange={setType}
+          allowClear
+          placeholder="All types"
+          style={{ width: 160 }}
+          options={TYPE_OPTIONS}
+        />
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / name / location…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 260 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Select
-            value={type}
-            onChange={setType}
-            allowClear
-            placeholder="All types"
-            style={{ width: 160 }}
-            options={TYPE_OPTIONS}
-          />
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / name / location…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 260 }} />
-          </div>
-          {canCreate && (
-            <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setDrawerOpen(true); }}>
-              New Lab
-            </Button>
-          )}
-        </div>
-      </div>
+        {canCreate && (
+          <Button type="primary" icon={<Plus size={14} />} onClick={() => { setEditing(null); setDrawerOpen(true); }}>
+            New Lab
+          </Button>
+        )}
+      </PageToolbar>
 
       <Table<Lab>
         size="small"

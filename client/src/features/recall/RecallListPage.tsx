@@ -1,10 +1,10 @@
 // Recall list: recalls and mock recalls are kept apart by a switch, with
 // status tabs, filters, overdue highlight and export.
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Dropdown, Empty, Input, Segmented, Select, Table, Tabs } from 'antd';
+import { useNavigate } from 'react-router-dom';
+import { Button, Dropdown, Empty, Segmented, Select, Table, Tabs } from 'antd';
 import toast from 'react-hot-toast';
-import { ChevronDown, Download, Plus, Search } from 'lucide-react';
+import { ChevronDown, Download, Plus } from 'lucide-react';
 import { HeaderActions } from '@/components/layout/ModuleHeader';
 import { exportToCSV } from '@/lib/export';
 import { apiError } from '@/components/record/recordApi';
@@ -13,6 +13,8 @@ import { useAuthStore } from '@/stores/authStore';
 import RecallFormDrawer from './components/RecallFormDrawer';
 import { MockTag } from './components/MockBanner';
 import { CLASSES, CLASS_LABEL, CLASS_TONE, DEPTH_LABEL, STATUS, TRIGGERS, TRIGGER_LABEL, TYPE_LABEL, fetchRecallExport, fmtHours, useRecalls, type ListFilters, type Recall } from './api';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
+import { useRememberedParams, useSearchText } from '@/store/useRememberedParams';
 
 const TABS = [
   ['OPEN', 'Open'], ['INITIATED', 'Initiated'], ['NOTIFYING', 'Notifying consignees'], ['RETRIEVING', 'Retrieving stock'], ['EFFECTIVENESS_CHECK', 'Effectiveness check'],
@@ -23,8 +25,7 @@ const KINDS = [{ value: 'real', label: 'Recalls' }, { value: 'mock', label: 'Moc
 export default function RecallListPage() {
   const nav = useNavigate();
   const hasPermission = useAuthStore((s) => s.hasPermission);
-  const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState(params.get('q') ?? '');
+  const [params, setParams] = useRememberedParams('recalls.list');
   const [exporting, setExporting] = useState(false);
   const tab = TABS.some(([k]) => k === params.get('status')) ? params.get('status')! : 'OPEN';
   const kind = (KINDS.some((k) => k.value === params.get('kind')) ? params.get('kind') : 'real') as 'real' | 'mock' | 'all';
@@ -39,6 +40,7 @@ export default function RecallListPage() {
       if (!('page' in changes)) n.delete('page');
       return n;
     }, { replace: true });
+  const [search, setSearch] = useSearchText(params.get('q') ?? '', (q) => set({ q }));
 
   const filters: ListFilters = {
     status: tab === 'ALL' ? undefined : tab, kind, recall_class: params.get('class') ?? undefined, trigger_type: params.get('trigger') ?? undefined,
@@ -70,7 +72,15 @@ export default function RecallListPage() {
   return (
     <div className="space-y-3">
       <HeaderActions>
-        <Segmented size="small" aria-label="Show" value={kind} onChange={(v) => set({ kind: v === 'real' ? undefined : String(v) })} options={KINDS} />
+        <FilterBar
+          inline search={search} onSearchChange={setSearch} searchPlaceholder="Number, title, product or batch" title="Filter the list"
+          activeCount={[kind !== 'real', filters.recall_class, filters.trigger_type].filter(Boolean).length}
+          onClear={() => set({ kind: undefined, class: undefined, trigger: undefined })}
+        >
+          <FilterField label="Show"><Select aria-label="Show" className="w-full" value={kind} onChange={(v) => set({ kind: v === 'real' ? undefined : v })} options={KINDS} /></FilterField>
+          <FilterField label="Class"><Select allowClear placeholder="Class" aria-label="Class" className="w-full" value={filters.recall_class} onChange={(v) => set({ class: v })} options={options(CLASSES, CLASS_LABEL)} /></FilterField>
+          <FilterField label="Trigger"><Select allowClear placeholder="Trigger" aria-label="Trigger" className="w-full" value={filters.trigger_type} onChange={(v) => set({ trigger: v })} options={options(TRIGGERS, TRIGGER_LABEL)} /></FilterField>
+        </FilterBar>
         {hasPermission('recall.export') && <Button size="small" icon={<Download size={13} />} loading={exporting} onClick={exportCsv} disabled={!data?.total}>Export</Button>}
         {hasPermission('recall.create') && (
           <Dropdown menu={{ items: [{ key: '1', label: 'Start a recall' }, { key: 'mock', label: 'Start a mock recall (exercise)' }], onClick: ({ key }) => set({ new: key }) }} trigger={['click']}>
@@ -82,18 +92,9 @@ export default function RecallListPage() {
       <div className="rounded-lg border border-gray-200 bg-white">
         <Tabs
           activeKey={tab} onChange={(k) => set({ status: k === 'OPEN' ? undefined : k })} size="small" className="px-3" tabBarStyle={{ marginBottom: 0 }}
+          tabBarExtraContent={<span className="text-[12px] text-gray-500">{data ? `${data.total} ${data.total === 1 ? 'record' : 'records'}${kind === 'real' ? ' · mock recalls not shown' : kind === 'mock' ? ' · exercises only' : ''}` : ''}</span>}
           items={TABS.map(([key, label]) => ({ key, label: <span>{label}{data && <span className="ml-1.5 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums text-gray-600">{data.counts[key] ?? 0}</span>}</span> }))}
         />
-        <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 px-3 py-2">
-          <Input
-            allowClear size="small" style={{ width: 260 }} prefix={<Search size={13} className="text-gray-400" />} placeholder="Number, title, product or batch" aria-label="Search recalls"
-            value={search} onChange={(e) => { setSearch(e.target.value); if (!e.target.value) set({ q: undefined }); }} onPressEnter={() => set({ q: search.trim() || undefined })}
-          />
-          <Select size="small" allowClear placeholder="Class" aria-label="Class" style={{ width: 120 }} value={filters.recall_class} onChange={(v) => set({ class: v })} options={options(CLASSES, CLASS_LABEL)} />
-          <Select size="small" allowClear placeholder="Trigger" aria-label="Trigger" style={{ width: 190 }} value={filters.trigger_type} onChange={(v) => set({ trigger: v })} options={options(TRIGGERS, TRIGGER_LABEL)} />
-          {filtered && <Button size="small" type="link" onClick={() => { setSearch(''); set({ class: undefined, trigger: undefined, q: undefined }); }}>Clear filters</Button>}
-          <span className="ml-auto text-[12px] text-gray-500">{data ? `${data.total} ${data.total === 1 ? 'record' : 'records'}${kind === 'real' ? ' · mock recalls not shown' : kind === 'mock' ? ' · exercises only' : ''}` : ''}</span>
-        </div>
 
         {isError ? (
           <div className="pb-10"><ErrorState error={error} what="The recall list" onRetry={() => refetch()} /></div>

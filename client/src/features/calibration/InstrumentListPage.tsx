@@ -21,6 +21,8 @@ import {
   type InstrumentUpsert,
   type Criticality,
 } from '@/lib/api/calibration';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
+import { useLinkedFilters, usePageFilter } from '@/store/usePageFilter';
 
 const KINDS = Object.keys(KIND_LABELS) as InstrumentKind[];
 const CRITICALITIES: Criticality[] = ['CRITICAL', 'MAJOR', 'MINOR', 'INDICATIVE'];
@@ -34,15 +36,16 @@ export default function InstrumentListPage() {
   const canUpdate = useHasPermission('calibration_instrument.update');
   const canDelete = useHasPermission('calibration_instrument.delete');
 
-  const [search, setSearch] = useState('');
-  const [kind, setKind] = useState<InstrumentKind | undefined>();
-  const [status, setStatus] = useState<string | undefined>(params.get('status') ?? undefined);
-  const [dueOnly, setDueOnly] = useState(false);
+  useLinkedFilters('calibration.instrument', { status: params.get('status') });
+  const [search, setSearch] = usePageFilter<string>('calibration.instrument', 'search', '');
+  const [kind, setKind] = usePageFilter<InstrumentKind | undefined>('calibration.instrument', 'kind', undefined);
+  const [status, setStatus] = usePageFilter<string | undefined>('calibration.instrument', 'status', undefined);
+  const [dueOnly, setDueOnly] = usePageFilter<boolean>('calibration.instrument', 'dueOnly', false);
 
   useEffect(() => {
     const s = params.get('status');
     if (s) setStatus(s);
-  }, [params]);
+  }, [params, setStatus]);
 
   const { data, isLoading } = useInstruments({
     search: search || undefined,
@@ -86,35 +89,23 @@ export default function InstrumentListPage() {
         icon={Ruler}
         actions={
           <>
-            <Select
-              allowClear
-              placeholder="Kind"
-              value={kind}
-              onChange={setKind}
-              style={{ width: 160 }}
-              options={KINDS.map((k) => ({ value: k, label: KIND_LABELS[k] }))}
-            />
-            <Select
-              allowClear
-              placeholder="Status"
-              value={status}
-              onChange={(v) => (v ? setStatus(v) : clearStatus())}
-              style={{ width: 150 }}
-              options={Object.entries(STATUS_BADGE).map(([k, v]) => ({ value: k, label: v.label }))}
-            />
             <Button type={dueOnly ? 'primary' : 'default'} onClick={() => setDueOnly((v) => !v)}>
               Due in 30 days
             </Button>
-            <div className="relative">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-              <Input
-                placeholder="Code / name / serial…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9"
-                style={{ width: 220 }}
-              />
-            </div>
+            <FilterBar
+              inline search={search} onSearchChange={setSearch} searchPlaceholder="Code / name / serial…" title="Filter instruments"
+              activeCount={[kind, status].filter(Boolean).length} onClear={() => { setKind(undefined); clearStatus(); }}
+            >
+              <FilterField label="Kind">
+                <Select allowClear placeholder="All kinds" className="w-full" value={kind} onChange={setKind} options={KINDS.map((k) => ({ value: k, label: KIND_LABELS[k] }))} />
+              </FilterField>
+              <FilterField label="Status">
+                <Select
+                  allowClear placeholder="All statuses" className="w-full" value={status} onChange={(v) => (v ? setStatus(v) : clearStatus())}
+                  options={Object.entries(STATUS_BADGE).map(([k, v]) => ({ value: k, label: v.label }))}
+                />
+              </FilterField>
+            </FilterBar>
             {canCreate && (
               <Button
                 type="primary"

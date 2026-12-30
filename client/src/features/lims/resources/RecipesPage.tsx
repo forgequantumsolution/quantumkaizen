@@ -10,6 +10,7 @@ import {
   useSolutionRecipes, useCreateSolutionRecipe, useUpdateSolutionRecipe, useApproveSolutionRecipe, useRetireSolutionRecipe,
   type SolutionRecipe, type RecipeStatus,
 } from '@/lib/api/labInventory';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export const RECIPE_STATUS: Record<RecipeStatus, StatusMeta> = {
   DRAFT: { label: 'Draft', tone: 'amber' },
@@ -22,8 +23,8 @@ export default function RecipesPage() {
   const canCreate = useHasPermission('solution_recipe.create');
   const canApprove = useHasPermission('solution_recipe.approve');
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>();
+  const [search, setSearch] = usePageFilter<string>('lims.resources.recipes', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('lims.resources.recipes', 'status', undefined);
   const { data, isLoading } = useSolutionRecipes({ search: search || undefined, status });
   const rows = data?.data ?? [];
 
@@ -45,7 +46,7 @@ export default function RecipesPage() {
   return (
     <PageContainer>
       <ListHeader
-        icon={<ScrollText size={22} className="text-gray-500" />}
+        icon={ScrollText}
         title="Solution Recipes"
         subtitle="How a solution is made and how long it keeps. A recipe is approved by someone other than its author before use."
         search={search} onSearch={setSearch} searchPlaceholder="Search code / name…"

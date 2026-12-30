@@ -1,10 +1,10 @@
 // Complaint list: status tabs with counts, filters on one line, overdue rows
 // highlighted, export of everything under the filters.
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Empty, Input, Select, Table, Tabs, Tooltip } from 'antd';
+import { useNavigate } from 'react-router-dom';
+import { Button, Empty, Select, Table, Tabs, Tooltip } from 'antd';
 import toast from 'react-hot-toast';
-import { Download, Plus, Repeat, Search } from 'lucide-react';
+import { Download, Plus, Repeat } from 'lucide-react';
 import { HeaderActions } from '@/components/layout/ModuleHeader';
 import { exportToCSV } from '@/lib/export';
 import { apiError } from '@/components/record/recordApi';
@@ -15,6 +15,8 @@ import {
   CATEGORIES, CATEGORY_LABEL, SEVERITIES, SEVERITY_TONE, SOURCES, SOURCE_LABEL, STATUS, fetchComplaintExport, useComplaints,
   type Complaint, type ListFilters,
 } from './api';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
+import { useRememberedParams, useSearchText } from '@/store/useRememberedParams';
 
 const TABS = [
   ['OPEN', 'Open'], ['OVERDUE', 'Overdue'], ['RECEIVED', 'Received'], ['CLASSIFIED', 'Classified'], ['UNDER_INVESTIGATION', 'Under investigation'],
@@ -34,8 +36,7 @@ export const nextDue = (c: Complaint): { label: string; date: string | null; lat
 export default function ComplaintListPage() {
   const nav = useNavigate();
   const hasPermission = useAuthStore((s) => s.hasPermission);
-  const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState(params.get('q') ?? '');
+  const [params, setParams] = useRememberedParams('complaints.list');
   const [exporting, setExporting] = useState(false);
   const tab = TABS.some(([k]) => k === params.get('status')) ? params.get('status')! : 'OPEN';
   const page = Math.max(1, Number(params.get('page')) || 1);
@@ -48,6 +49,7 @@ export default function ComplaintListPage() {
       if (!('page' in changes)) n.delete('page');
       return n;
     }, { replace: true });
+  const [search, setSearch] = useSearchText(params.get('q') ?? '', (q) => set({ q }));
 
   const filters: ListFilters = {
     status: tab === 'ALL' ? undefined : tab,
@@ -83,6 +85,16 @@ export default function ComplaintListPage() {
   return (
     <div className="space-y-3">
       <HeaderActions>
+        <FilterBar
+          inline search={search} onSearchChange={setSearch} searchPlaceholder="Number, product, batch or reporter" title="Filter the list"
+          activeCount={[filters.severity, filters.category, filters.source, filters.owner_id ? 'mine' : filters.repeat ? 'repeat' : filters.reportable ? 'reportable' : undefined].filter(Boolean).length}
+          onClear={() => set({ severity: undefined, category: undefined, source: undefined, mine: undefined, repeat: undefined, reportable: undefined })}
+        >
+          <FilterField label="Severity"><Select allowClear placeholder="Severity" aria-label="Severity" className="w-full" value={filters.severity} onChange={(v) => set({ severity: v })} options={options(SEVERITIES)} /></FilterField>
+          <FilterField label="Category"><Select allowClear placeholder="Category" aria-label="Category" className="w-full" value={filters.category} onChange={(v) => set({ category: v })} options={options(CATEGORIES, CATEGORY_LABEL)} /></FilterField>
+          <FilterField label="Received from"><Select allowClear placeholder="Received from" aria-label="Received from" className="w-full" value={filters.source} onChange={(v) => set({ source: v })} options={options(SOURCES, SOURCE_LABEL)} /></FilterField>
+          <FilterField label="More filters"><Select allowClear placeholder="More filters" aria-label="More filters" className="w-full" value={filters.owner_id ? 'mine' : filters.repeat ? 'repeat' : filters.reportable ? 'reportable' : undefined} onChange={(v) => set({ mine: v === 'mine' ? '1' : undefined, repeat: v === 'repeat' ? 'true' : undefined, reportable: v === 'reportable' ? 'true' : undefined })} options={[{ value: 'mine', label: 'Assigned to me' }, { value: 'repeat', label: 'Repeat complaints' }, { value: 'reportable', label: 'Reportable to an authority' }]} /></FilterField>
+        </FilterBar>
         {hasPermission('complaint.export') && <Button size="small" icon={<Download size={13} />} loading={exporting} onClick={exportCsv} disabled={!data?.total}>Export</Button>}
         {hasPermission('complaint.create') && <Button size="small" type="primary" icon={<Plus size={13} />} onClick={() => set({ new: '1' })}>Record a complaint</Button>}
       </HeaderActions>
@@ -90,28 +102,12 @@ export default function ComplaintListPage() {
       <div className="rounded-lg border border-gray-200 bg-white">
         <Tabs
           activeKey={tab} onChange={(k) => set({ status: k === 'OPEN' ? undefined : k })} size="small" className="px-3" tabBarStyle={{ marginBottom: 0 }}
+          tabBarExtraContent={<span className="text-[12px] text-gray-500">{data ? `${data.total} ${data.total === 1 ? 'complaint' : 'complaints'}` : ''}</span>}
           items={TABS.map(([key, label]) => ({
             key,
             label: <span>{label}{data && <span className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums ${key === 'OVERDUE' && (data.counts.OVERDUE ?? 0) > 0 ? 'bg-red-50 text-red-700' : 'bg-gray-100 text-gray-600'}`}>{data.counts[key] ?? 0}</span>}</span>,
           }))}
         />
-        <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 px-3 py-2">
-          <Input
-            allowClear size="small" style={{ width: 260 }} prefix={<Search size={13} className="text-gray-400" />} placeholder="Number, product, batch or reporter" aria-label="Search complaints"
-            value={search} onChange={(e) => { setSearch(e.target.value); if (!e.target.value) set({ q: undefined }); }} onPressEnter={() => set({ q: search.trim() || undefined })}
-          />
-          <Select size="small" allowClear placeholder="Severity" aria-label="Severity" style={{ width: 120 }} value={filters.severity} onChange={(v) => set({ severity: v })} options={options(SEVERITIES)} />
-          <Select size="small" allowClear placeholder="Category" aria-label="Category" style={{ width: 180 }} value={filters.category} onChange={(v) => set({ category: v })} options={options(CATEGORIES, CATEGORY_LABEL)} />
-          <Select size="small" allowClear placeholder="Received from" aria-label="Received from" style={{ width: 190 }} value={filters.source} onChange={(v) => set({ source: v })} options={options(SOURCES, SOURCE_LABEL)} />
-          <Select
-            size="small" allowClear placeholder="More filters" aria-label="More filters" style={{ width: 170 }}
-            value={filters.owner_id ? 'mine' : filters.repeat ? 'repeat' : filters.reportable ? 'reportable' : undefined}
-            onChange={(v) => set({ mine: v === 'mine' ? '1' : undefined, repeat: v === 'repeat' ? 'true' : undefined, reportable: v === 'reportable' ? 'true' : undefined })}
-            options={[{ value: 'mine', label: 'Assigned to me' }, { value: 'repeat', label: 'Repeat complaints' }, { value: 'reportable', label: 'Reportable to an authority' }]}
-          />
-          {filtered && <Button size="small" type="link" onClick={() => { setSearch(''); set({ severity: undefined, category: undefined, source: undefined, q: undefined, mine: undefined, repeat: undefined, reportable: undefined }); }}>Clear filters</Button>}
-          <span className="ml-auto text-[12px] text-gray-500">{data ? `${data.total} ${data.total === 1 ? 'complaint' : 'complaints'}` : ''}</span>
-        </div>
 
         {isError ? (
           <div className="pb-10"><ErrorState error={error} what="The complaint list" onRetry={() => refetch()} /></div>

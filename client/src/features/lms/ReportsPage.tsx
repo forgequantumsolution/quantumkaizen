@@ -1,12 +1,12 @@
 import { formatDate } from '@/lib/utils';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Button, DatePicker, Empty, Progress, Segmented, Select, Spin, Table, Tag } from 'antd';
-import { BarChart3, Download, FileText, RotateCcw } from 'lucide-react';
+import { BarChart3, Download, FileText } from 'lucide-react';
 import {
   PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, Legend,
 } from 'recharts';
-import dayjs, { type Dayjs } from 'dayjs';
+import { type Dayjs } from 'dayjs';
 import PageContainer from '@/components/layout/PageContainer';
 import {
   useComplianceReport,
@@ -22,6 +22,9 @@ import { useRoleDirectory } from '@/features/admin/roles/hooks';
 import { useDepartments } from '@/features/admin/departments/hooks';
 import { useSites } from '@/lib/api/sites';
 import { KpiCard } from '@/components/ui';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
 
 function downloadCsv(filename: string, rows: (string | number | null)[][]) {
   const esc = (v: string | number | null) => {
@@ -42,12 +45,12 @@ type Dimension = 'Department' | 'Role' | 'Site';
 
 export default function ReportsPage() {
   // ── Filters ──
-  const [deptId, setDeptId] = useState<string>();
-  const [roleId, setRoleId] = useState<string>();
-  const [siteId, setSiteId] = useState<string>();
-  const [courseId, setCourseId] = useState<string>();
-  const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
-  const [dim, setDim] = useState<Dimension>('Department');
+  const [deptId, setDeptId] = usePageFilter<string | undefined>('lms.reports', 'deptId', undefined);
+  const [roleId, setRoleId] = usePageFilter<string | undefined>('lms.reports', 'roleId', undefined);
+  const [siteId, setSiteId] = usePageFilter<string | undefined>('lms.reports', 'siteId', undefined);
+  const [courseId, setCourseId] = usePageFilter<string | undefined>('lms.reports', 'courseId', undefined);
+  const [range, setRange] = usePageFilter<[Dayjs | null, Dayjs | null] | null>('lms.reports', 'range', null);
+  const [dim, setDim] = usePageFilter<Dimension>('lms.reports', 'dim', 'Department');
 
   const filter = useMemo<ReportFilter>(
     () => ({
@@ -70,10 +73,9 @@ export default function ReportsPage() {
   const { data: sitesResp } = useSites({ pageSize: 200 });
   const { data: courses } = useCourses({ status: 'PUBLISHED', latest_only: true });
 
-  const [userId, setUserId] = useState<string>();
+  const [userId, setUserId] = usePageFilter<string | undefined>('lms.reports', 'userId', undefined);
   const { data: transcript } = useTranscript(userId);
 
-  const hasFilters = !!(deptId || roleId || siteId || courseId || range?.[0]);
   const resetFilters = () => {
     setDeptId(undefined); setRoleId(undefined); setSiteId(undefined);
     setCourseId(undefined); setRange(null);
@@ -99,33 +101,40 @@ export default function ReportsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-5 flex-wrap">
-        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2 shrink-0">
-          <BarChart3 size={22} className="text-gray-500" /> Training Reports
-        </h1>
-        <div className="flex items-center gap-2 flex-wrap justify-end">
-          <Select allowClear showSearch optionFilterProp="label" style={{ width: 160 }} value={deptId} onChange={setDeptId}
-            placeholder="All departments"
-            options={(deptResp?.items ?? []).map((d) => ({ value: d.id, label: d.name }))} />
-          <Select allowClear showSearch optionFilterProp="label" style={{ width: 140 }} value={roleId} onChange={setRoleId}
-            placeholder="All roles"
-            options={(rolesResp?.items ?? []).map((r) => ({ value: r.id, label: r.name }))} />
-          <Select allowClear showSearch optionFilterProp="label" style={{ width: 140 }} value={siteId} onChange={setSiteId}
-            placeholder="All sites"
-            options={(sitesResp?.items ?? []).map((s) => ({ value: s.id, label: s.name }))} />
-          <Select allowClear showSearch optionFilterProp="label" style={{ width: 190 }} value={courseId} onChange={setCourseId}
-            placeholder="All courses"
-            options={(courses?.data ?? []).map((c) => ({ value: c.id, label: `${c.code} — ${c.title}` }))} />
-          <DatePicker.RangePicker value={range as [Dayjs, Dayjs] | null} onChange={(v) => setRange(v as [Dayjs | null, Dayjs | null] | null)} placeholder={['Assigned from', 'to']} />
-          {hasFilters && (
-            <Button icon={<RotateCcw size={13} />} onClick={resetFilters}>Reset</Button>
-          )}
-          {isFetching && !isLoading && <Spin size="small" />}
-          <Button type="primary" icon={<Download size={14} />} onClick={() => downloadEnrollmentsCsv(filter)}>
-            Export records (CSV)
-          </Button>
-        </div>
-      </div>
+      <PageToolbar icon={BarChart3} title="Training Reports">
+        <FilterBar
+          inline title="Filter the report" onClear={resetFilters}
+          activeCount={[deptId, roleId, siteId, courseId, range?.[0]].filter(Boolean).length}
+        >
+          <FilterField label="Department">
+            <Select allowClear showSearch optionFilterProp="label" style={{ width: '100%' }} value={deptId} onChange={setDeptId}
+          placeholder="All departments"
+          options={(deptResp?.items ?? []).map((d) => ({ value: d.id, label: d.name }))} />
+          </FilterField>
+          <FilterField label="Role">
+            <Select allowClear showSearch optionFilterProp="label" style={{ width: '100%' }} value={roleId} onChange={setRoleId}
+          placeholder="All roles"
+          options={(rolesResp?.items ?? []).map((r) => ({ value: r.id, label: r.name }))} />
+          </FilterField>
+          <FilterField label="Site">
+            <Select allowClear showSearch optionFilterProp="label" style={{ width: '100%' }} value={siteId} onChange={setSiteId}
+          placeholder="All sites"
+          options={(sitesResp?.items ?? []).map((s) => ({ value: s.id, label: s.name }))} />
+          </FilterField>
+          <FilterField label="Course">
+            <Select allowClear showSearch optionFilterProp="label" style={{ width: '100%' }} value={courseId} onChange={setCourseId}
+          placeholder="All courses"
+          options={(courses?.data ?? []).map((c) => ({ value: c.id, label: `${c.code} — ${c.title}` }))} />
+          </FilterField>
+          <FilterField label="Assigned">
+            <DatePicker.RangePicker className="w-full" value={range as [Dayjs, Dayjs] | null} onChange={(v) => setRange(v as [Dayjs | null, Dayjs | null] | null)} placeholder={['Assigned from', 'to']} />
+          </FilterField>
+        </FilterBar>
+        {isFetching && !isLoading && <Spin size="small" />}
+        <Button type="primary" icon={<Download size={14} />} onClick={() => downloadEnrollmentsCsv(filter)}>
+          Export records (CSV)
+        </Button>
+      </PageToolbar>
 
       {isLoading || !report ? (
         <div className="flex justify-center py-20"><Spin /></div>

@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { App, Button, Empty, Input, InputNumber, Modal, Select, Spin, Switch, Tag } from 'antd';
 import { ArrowLeft, Plus, Trash2, CheckCircle2, FileQuestion } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
+import { apiError } from '@/components/record/recordApi';
+import { BankImportButton } from './manage/BankPages';
 import { useHasPermission } from '@/stores/authStore';
 import { useCourse } from '@/lib/api/lms';
 import {
@@ -148,7 +150,7 @@ export default function ExamBuilderPage() {
     try {
       await createAssessment.mutateAsync({ title: `${course?.title ?? 'Course'} — Final Exam`, passing_score: course?.passing_score ?? 70 });
       message.success('Exam created');
-    } catch { message.error('Could not create exam'); }
+    } catch (e) { message.error(apiError(e, 'The exam could not be created.')); }
   };
 
   return (
@@ -187,7 +189,7 @@ export default function ExamBuilderPage() {
 
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-gray-700">Questions ({exam.questions.length})</h3>
-            {editable && canWrite && <Button size="small" icon={<Plus size={13} />} onClick={() => setQModalFor(exam.id)}>Add question</Button>}
+            {editable && canWrite && <div className="flex gap-2"><BankImportButton assessmentId={exam.id} /><Button size="small" icon={<Plus size={13} />} onClick={() => setQModalFor(exam.id)}>Add question</Button></div>}
           </div>
 
           {exam.questions.length === 0 ? (
@@ -238,7 +240,7 @@ export default function ExamBuilderPage() {
             await addQuestion.mutateAsync({ assessmentId: qModalFor, body });
             message.success('Question added');
             setQModalFor(null);
-          } catch { message.error('Could not add question'); }
+          } catch (e) { message.error(apiError(e, 'The question could not be added.')); }
         }}
       />
     </PageContainer>

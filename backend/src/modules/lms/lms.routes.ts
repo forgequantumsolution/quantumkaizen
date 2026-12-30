@@ -35,15 +35,21 @@ import {
 } from './lms.schema';
 import { validate } from '../../middleware/validate';
 import { requireAuth } from '../../middleware/auth';
-import { requirePermission } from '../../middleware/permissions';
+import { requireAnyPermission, requirePermission } from '../../middleware/permissions';
 import { asyncHandler } from '../../lib/asyncHandler';
 import ojtRoutes from './ojt.routes';
+import trainingRoutes from './training.routes';
+import { featureHandler } from '../../lib/feature-setup';
+import { TRAINING_MIGRATION } from './training-control';
 
 const router = Router();
 router.use(requireAuth);
 
 // ── On-the-job training / task qualification (own routes, own permissions) ──
 router.use('/ojt', ojtRoutes);
+
+// ── Training management: assignment register, classroom, people, planning (own routes) ──
+router.use('/manage', trainingRoutes);
 
 // ── Learner (Phase 3) — declared before /courses/:id to avoid param capture ──
 router.get('/my', requirePermission('lms_my.read'), asyncHandler(ctrl.myLearning));
@@ -77,7 +83,7 @@ router.delete('/lessons/:id', requirePermission('lms_course.write'), validate(Id
 
 // ── Content assets ──
 router.post('/assets', requirePermission('lms_course.write'), validate(CreateAssetSchema), asyncHandler(ctrl.createAsset));
-router.get('/assets/:id', requirePermission('lms_course.read'), validate(IdParamSchema, 'params'), asyncHandler(ctrl.getAsset));
+router.get('/assets/:id', requireAnyPermission('lms_course.read', 'lms_my.read'), validate(IdParamSchema, 'params'), asyncHandler(ctrl.getAsset));
 
 // ── Assessment authoring (Phase 4) ──
 router.get('/courses/:id/assessments', requirePermission('lms_assessment.read'), validate(IdParamSchema, 'params'), asyncHandler(ctrl.listAssessments));
@@ -117,7 +123,7 @@ router.get('/matrix', requirePermission('lms_matrix.read'), asyncHandler(ctrl.li
 router.post('/matrix', requirePermission('lms_matrix.write'), validate(CreateMatrixRuleSchema), asyncHandler(ctrl.createMatrixRule));
 router.patch('/matrix/:id', requirePermission('lms_matrix.write'), validate(IdParamSchema, 'params'), validate(UpdateMatrixRuleSchema), asyncHandler(ctrl.updateMatrixRule));
 router.delete('/matrix/:id', requirePermission('lms_matrix.write'), validate(IdParamSchema, 'params'), asyncHandler(ctrl.deleteMatrixRule));
-router.post('/matrix/sync', requirePermission('lms_matrix.write'), asyncHandler(ctrl.syncMatrix));
+router.post('/matrix/sync', requirePermission('lms_matrix.write'), featureHandler(TRAINING_MIGRATION)(ctrl.syncMatrix));
 
 // ── Reporting (Phase 6) ──
 router.get('/reports/compliance', requirePermission('lms_report.read'), validate(ReportFilterSchema, 'query'), asyncHandler(ctrl.complianceReport));

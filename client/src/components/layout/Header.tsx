@@ -23,7 +23,8 @@ const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 const breadcrumbMap: Record<string, string> = {
   dashboard: 'Dashboard', qms: 'Quality', dms: 'Documents',
-  lms: 'Training', lims: 'LIMS', ojt: 'On the job', qualifications: 'Qualifications', compliance: 'Regulatory',
+  lms: 'Training', lims: 'LIMS', ojt: 'On the job', classroom: 'Classroom', sessions: 'Sessions', trainers: 'Trainers', external: 'Outside training',
+  people: 'People', team: 'Training files', jobs: 'Job descriptions', inductions: 'Induction', planning: 'Planning', plans: 'Annual plan', effectiveness: 'Effectiveness', 'induction-templates': 'Induction checklists', learn: 'Course', bank: 'Question bank', qualifications: 'Qualifications', compliance: 'Regulatory',
   'non-conformances': 'Non-Conformances', capa: 'CAPA',
   risks: 'Risk Register', audits: 'Audits', fmea: 'FMEA',
   documents: 'Documents', training: 'Training Programs',

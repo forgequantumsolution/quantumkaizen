@@ -40,6 +40,7 @@ import {
   type HazardLibraryItem,
   type HazardType,
 } from '@/lib/api/risk';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const PAGE_SIZE = 15;
 
@@ -52,7 +53,7 @@ const extractErr = (err: unknown): string =>
     ?.message ?? 'Operation failed';
 
 export default function RiskLibraryPage() {
-  const [tab, setTab] = useState('hazard');
+  const [tab, setTab] = usePageFilter<string>('risk.library', 'tab', 'hazard');
 
   return (
     <Tabs
@@ -102,8 +103,8 @@ function HazardLibraryTab() {
   const canDelete = useHasPermission('risk_library.delete');
   const confirmDelete = useConfirmDelete();
 
-  const [search, setSearch] = useState('');
-  const [type, setType] = useState<HazardType | undefined>(undefined);
+  const [search, setSearch] = usePageFilter<string>('risk.hazard-library', 'search', '');
+  const [type, setType] = usePageFilter<HazardType | undefined>('risk.hazard-library', 'type', undefined);
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<HazardLibraryItem | null>(null);
@@ -449,9 +450,9 @@ function ControlLibraryTab() {
   const canDelete = useHasPermission('risk_library.delete');
   const confirmDelete = useConfirmDelete();
 
-  const [search, setSearch] = useState('');
-  const [type, setType] = useState<ControlType | undefined>(undefined);
-  const [hierarchy, setHierarchy] = useState<ControlHierarchy | undefined>(undefined);
+  const [search, setSearch] = usePageFilter<string>('risk.control-library', 'search', '');
+  const [type, setType] = usePageFilter<ControlType | undefined>('risk.control-library', 'type', undefined);
+  const [hierarchy, setHierarchy] = usePageFilter<ControlHierarchy | undefined>('risk.control-library', 'hierarchy', undefined);
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<ControlLibraryItem | null>(null);

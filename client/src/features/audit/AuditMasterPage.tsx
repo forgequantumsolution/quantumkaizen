@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { Button, Space } from 'antd';
-import { Plus, Edit3, Trash2 } from 'lucide-react';
+import { ClipboardList, Plus, Edit3, Trash2 } from 'lucide-react';
 import { DataTable } from '@/components/ui';
 import {
   useAuditMasters,
@@ -9,6 +9,7 @@ import {
 } from '@/lib/api/audit';
 import { useHasPermission } from '@/stores/authStore';
 import { useConfirmDelete } from '@/components/shared/useConfirmDelete';
+import PageToolbar from '@/components/layout/PageToolbar';
 
 export default function AuditMasterPage() {
   const nav = useNavigate();
@@ -31,13 +32,10 @@ export default function AuditMasterPage() {
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
-        <div>
-          <h2 className="text-base font-semibold text-gray-900">Audit Master</h2>
-          <p className="text-xs text-gray-500">
-            Reusable audit templates — type, frequency, default checklist and ISO standard.
-          </p>
-        </div>
+      <PageToolbar
+        icon={ClipboardList} title="Audit Master"
+        description="Reusable audit templates — type, frequency, default checklist and ISO standard."
+      >
         {canCreate && (
           <Button
             type="primary"
@@ -47,7 +45,7 @@ export default function AuditMasterPage() {
             New Master
           </Button>
         )}
-      </div>
+      </PageToolbar>
 
       <div className="rounded-xl border border-gray-200 bg-white overflow-hidden shadow-sm">
         <DataTable<AuditMaster>

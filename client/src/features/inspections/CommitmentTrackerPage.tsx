@@ -1,16 +1,18 @@
 // Commitment tracker: every commitment made to an authority, across all
 // inspections, with the overdue ones first and highlighted.
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Empty, Input, Select, Table, Tabs } from 'antd';
+import { Link, useNavigate } from 'react-router-dom';
+import { Button, Empty, Select, Table, Tabs } from 'antd';
 import toast from 'react-hot-toast';
-import { Download, Search } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { HeaderActions } from '@/components/layout/ModuleHeader';
 import { exportToCSV } from '@/lib/export';
 import { apiError } from '@/components/record/recordApi';
 import { DueDate, ErrorState, StatusTag, fmtDate } from '@/components/record/RecordParts';
 import { useAuthStore } from '@/stores/authStore';
 import { CLASSIFICATION, COMMITMENT_STATE, fetchCommitmentExport, useCommitments, useInspectionOptions, type CommitmentFilters, type TrackedCommitment } from './api';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
+import { useRememberedParams, useSearchText } from '@/store/useRememberedParams';
 
 const TABS = [['OPEN', 'Open'], ['OVERDUE', 'Overdue'], ['DUE_SOON', 'Due within 14 days'], ['COMPLETED', 'Completed'], ['CANCELLED', 'Cancelled'], ['ALL', 'All']] as const;
 const kind = (k: string) => (k === 'CORRECTIVE' ? 'Corrective' : 'Preventive');
@@ -18,8 +20,7 @@ const kind = (k: string) => (k === 'CORRECTIVE' ? 'Corrective' : 'Preventive');
 export default function CommitmentTrackerPage() {
   const nav = useNavigate();
   const hasPermission = useAuthStore((s) => s.hasPermission);
-  const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState(params.get('q') ?? '');
+  const [params, setParams] = useRememberedParams('inspections.commitments');
   const [exporting, setExporting] = useState(false);
   const tab = TABS.some(([k]) => k === params.get('status')) ? params.get('status')! : 'OPEN';
   const page = Math.max(1, Number(params.get('page')) || 1);
@@ -32,6 +33,7 @@ export default function CommitmentTrackerPage() {
       if (!('page' in changes)) n.delete('page');
       return n;
     }, { replace: true });
+  const [search, setSearch] = useSearchText(params.get('q') ?? '', (q) => set({ q }));
 
   const filters: CommitmentFilters = {
     status: tab, kind: params.get('kind') ?? undefined, authority: params.get('authority') ?? undefined, q: params.get('q') ?? undefined,
@@ -61,28 +63,27 @@ export default function CommitmentTrackerPage() {
   return (
     <div className="space-y-3">
       <HeaderActions>
+        <FilterBar
+          inline search={search} onSearchChange={setSearch} searchPlaceholder="Commitment, inspection or CAPA number" title="Filter the list"
+          activeCount={[filters.kind, filters.authority, filters.mine ? 'mine' : undefined].filter(Boolean).length}
+          onClear={() => set({ kind: undefined, authority: undefined, mine: undefined })}
+        >
+          <FilterField label="Type"><Select allowClear placeholder="Type" aria-label="Type" className="w-full" value={filters.kind} onChange={(v) => set({ kind: v })} options={[{ value: 'CORRECTIVE', label: 'Corrective' }, { value: 'PREVENTIVE', label: 'Preventive' }]} /></FilterField>
+          <FilterField label="Authority"><Select allowClear placeholder="Authority" aria-label="Authority" className="w-full" value={filters.authority} onChange={(v) => set({ authority: v })} options={(opts?.authorities ?? []).map((a) => ({ value: a.code, label: a.name }))} /></FilterField>
+          <FilterField label="More filters"><Select allowClear placeholder="More filters" aria-label="More filters" className="w-full" value={filters.mine ? 'mine' : undefined} onChange={(v) => set({ mine: v === 'mine' ? '1' : undefined })} options={[{ value: 'mine', label: 'Owned by me' }]} /></FilterField>
+        </FilterBar>
         {hasPermission('reg_inspection.export') && <Button size="small" icon={<Download size={13} />} loading={exporting} onClick={exportCsv} disabled={!data?.total}>Export</Button>}
       </HeaderActions>
 
       <div className="rounded-lg border border-gray-200 bg-white">
         <Tabs
           activeKey={tab} onChange={(k) => set({ status: k === 'OPEN' ? undefined : k })} size="small" className="px-3" tabBarStyle={{ marginBottom: 0 }}
+          tabBarExtraContent={<span className="text-[12px] text-gray-500">{data ? `${data.total} ${data.total === 1 ? 'commitment' : 'commitments'}` : ''}</span>}
           items={TABS.map(([key, label]) => ({
             key,
             label: <span>{label}{data && <span className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums ${key === 'OVERDUE' && (data.counts.OVERDUE ?? 0) > 0 ? 'bg-red-50 text-red-700' : 'bg-gray-100 text-gray-600'}`}>{data.counts[key] ?? 0}</span>}</span>,
           }))}
         />
-        <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 px-3 py-2">
-          <Input
-            allowClear size="small" style={{ width: 260 }} prefix={<Search size={13} className="text-gray-400" />} placeholder="Commitment, inspection or CAPA number" aria-label="Search commitments"
-            value={search} onChange={(e) => { setSearch(e.target.value); if (!e.target.value) set({ q: undefined }); }} onPressEnter={() => set({ q: search.trim() || undefined })}
-          />
-          <Select size="small" allowClear placeholder="Type" aria-label="Type" style={{ width: 130 }} value={filters.kind} onChange={(v) => set({ kind: v })} options={[{ value: 'CORRECTIVE', label: 'Corrective' }, { value: 'PREVENTIVE', label: 'Preventive' }]} />
-          <Select size="small" allowClear placeholder="Authority" aria-label="Authority" style={{ width: 230 }} value={filters.authority} onChange={(v) => set({ authority: v })} options={(opts?.authorities ?? []).map((a) => ({ value: a.code, label: a.name }))} />
-          <Select size="small" allowClear placeholder="More filters" aria-label="More filters" style={{ width: 150 }} value={filters.mine ? 'mine' : undefined} onChange={(v) => set({ mine: v === 'mine' ? '1' : undefined })} options={[{ value: 'mine', label: 'Owned by me' }]} />
-          {filtered && <Button size="small" type="link" onClick={() => { setSearch(''); set({ kind: undefined, authority: undefined, q: undefined, mine: undefined }); }}>Clear filters</Button>}
-          <span className="ml-auto text-[12px] text-gray-500">{data ? `${data.total} ${data.total === 1 ? 'commitment' : 'commitments'}` : ''}</span>
-        </div>
 
         {isError ? (
           <div className="pb-10"><ErrorState error={error} what="The commitment tracker" onRetry={() => refetch()} /></div>

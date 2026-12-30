@@ -99,7 +99,7 @@ export const createAsset = async (req: Request, res: Response) => {
   res.status(201).json(await service.createAsset(req.body as CreateAssetInput, uid(req)));
 };
 export const getAsset = async (req: Request, res: Response) => {
-  res.json(await service.getAsset(req.params.id as string));
+  res.json(await service.getAsset(req.params.id as string, uid(req) as string));
 };
 
 // ── Learner (Phase 3) ──

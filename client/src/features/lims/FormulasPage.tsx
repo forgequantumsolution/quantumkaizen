@@ -12,6 +12,7 @@ import {
   useApproveCalcFormula, useCalcFormulas, useCalcKinds, useCreateCalcFormula, useRetireCalcFormula,
   type CalcFormula, type CalcKindDef, type FormulaStatus,
 } from '@/lib/api/calcFormulas';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const FORMULA_STATUS: Record<FormulaStatus, StatusMeta> = {
   DRAFT: { label: 'Draft', tone: 'amber' },
@@ -25,8 +26,8 @@ export default function FormulasPage() {
   const canApprove = useHasPermission('calc_formula.approve');
   const currentUserId = useAuthStore((s) => s.user?.id);
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>();
+  const [search, setSearch] = usePageFilter<string>('lims.formulas', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('lims.formulas', 'status', undefined);
   const { data, isLoading } = useCalcFormulas({ status: status as FormulaStatus | undefined });
   const { data: kinds } = useCalcKinds();
   const { data: methodsData } = useMethods();
@@ -57,7 +58,7 @@ export default function FormulasPage() {
   return (
     <PageContainer>
       <ListHeader
-        icon={<Calculator size={22} className="text-gray-500" />}
+        icon={Calculator}
         title="Calculation Formulas"
         subtitle="Versioned formulas that work out a result from raw data. A version is approved with an e-signature by a second person and never edited; a change is a new version."
         search={search} onSearch={setSearch} searchPlaceholder="Search code / name…"

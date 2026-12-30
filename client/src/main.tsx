@@ -8,6 +8,8 @@ import { ToastProvider } from '@/components/shared/Toast';
 import { antdTheme } from '@/lib/antdTheme';
 import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
 import { installGlobalErrorReporting } from '@/lib/errorReporting';
+import { Provider } from 'react-redux';
+import { store } from '@/store';
 import App from './App';
 import './index.css';
 
@@ -45,6 +47,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <ConfigProvider theme={antdTheme}>
       <AntApp>
         <ErrorBoundary>
+        <Provider store={store}>
         <QueryClientProvider client={queryClient}>
           <BrowserRouter>
             <ToastProvider>
@@ -62,6 +65,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             </ToastProvider>
           </BrowserRouter>
         </QueryClientProvider>
+        </Provider>
         </ErrorBoundary>
       </AntApp>
     </ConfigProvider>

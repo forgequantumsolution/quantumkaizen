@@ -524,3 +524,18 @@ html.dark {
 /* Mute only the dropdown/calendar affordance arrows, not the values. */
 .form-readonly .ant-select-disabled .ant-select-arrow,
 .form-readonly .ant-picker-disabled .ant-picker-suffix { opacity: 0.45; }
+
+/* Controls at the right end of a page header: one size, and narrower on a laptop so
+   they stay on the line. The width a page gives a control is its width on a wide screen. */
+@media (max-width: 1535px) {
+  .header-controls .ant-select { width: auto !important; min-width: 104px; max-width: 128px; }
+  .header-controls .ant-picker-range { width: 210px !important; }
+  .header-controls > .ant-input-affix-wrapper,
+  .header-controls > .ant-input-search,
+  .header-controls .relative > input.ant-input,
+  .header-controls .relative > .ant-input-affix-wrapper { width: 160px !important; }
+  .header-controls .relative:has(> input.ant-input, > .ant-input-affix-wrapper) { width: auto; }
+}
+
+/* A wide table scrolls inside its own box instead of pushing the page sideways. */
+.config-page .ant-table-content { overflow-x: auto; }

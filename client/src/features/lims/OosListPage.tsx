@@ -18,6 +18,8 @@ import {
   type OosStatus,
   type OosClassification,
 } from '@/lib/api/oos';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const STATUSES: OosStatus[] = ['OPEN', 'IN_PROGRESS', 'CLOSED'];
 const PHASES: OosPhase[] = ['PHASE_1A', 'PHASE_1B', 'PHASE_2', 'CLOSED'];
@@ -25,68 +27,61 @@ const PHASES: OosPhase[] = ['PHASE_1A', 'PHASE_1B', 'PHASE_2', 'CLOSED'];
 export default function OosListPage() {
   const nav = useNavigate();
   const canCreate = useHasPermission('oos.create');
-  const [status, setStatus] = useState<OosStatus | undefined>();
-  const [phase, setPhase] = useState<OosPhase | undefined>();
-  const [search, setSearch] = useState('');
+  const [status, setStatus] = usePageFilter<OosStatus | undefined>('lims.oos', 'status', undefined);
+  const [phase, setPhase] = usePageFilter<OosPhase | undefined>('lims.oos', 'phase', undefined);
+  const [search, setSearch] = usePageFilter<string>('lims.oos', 'search', '');
   const { data, isLoading } = useInvestigations({ status, phase, search: search || undefined });
   // The list endpoint has no kind filter, so this one is applied here.
-  const [kind, setKind] = useState<OosKind | undefined>();
+  const [kind, setKind] = usePageFilter<OosKind | undefined>('lims.oos', 'kind', undefined);
   const rows = (data?.data ?? []).filter((r) => !kind || (r.kind ?? 'OOS') === kind);
   const [open, setOpen] = useState(false);
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <AlertTriangle size={22} className="text-gray-500" />OOS / OOT Investigations
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Out-of-specification and out-of-trend investigations through a phased lab review.
-          </p>
+      <PageToolbar
+        icon={AlertTriangle} title="OOS / OOT Investigations"
+        description="Out-of-specification and out-of-trend investigations through a phased lab review."
+      >
+        <Select
+          value={status}
+          onChange={setStatus}
+          allowClear
+          placeholder="All statuses"
+          style={{ width: 160 }}
+          options={STATUSES.map((s) => ({ value: s, label: s.replace(/_/g, ' ') }))}
+        />
+        <Select
+          value={kind}
+          onChange={setKind}
+          allowClear
+          placeholder="OOS and OOT"
+          style={{ width: 140 }}
+          options={[{ value: 'OOS', label: 'OOS' }, { value: 'OOT', label: 'OOT' }]}
+        />
+        <Select
+          value={phase}
+          onChange={setPhase}
+          allowClear
+          placeholder="All phases"
+          style={{ width: 170 }}
+          options={PHASES.map((p) => ({ value: p, label: PHASE_LABELS[p] }))}
+        />
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input
+            placeholder="Search code / title…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+            style={{ width: 280 }}
+          />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Select
-            value={status}
-            onChange={setStatus}
-            allowClear
-            placeholder="All statuses"
-            style={{ width: 160 }}
-            options={STATUSES.map((s) => ({ value: s, label: s.replace(/_/g, ' ') }))}
-          />
-          <Select
-            value={kind}
-            onChange={setKind}
-            allowClear
-            placeholder="OOS and OOT"
-            style={{ width: 140 }}
-            options={[{ value: 'OOS', label: 'OOS' }, { value: 'OOT', label: 'OOT' }]}
-          />
-          <Select
-            value={phase}
-            onChange={setPhase}
-            allowClear
-            placeholder="All phases"
-            style={{ width: 170 }}
-            options={PHASES.map((p) => ({ value: p, label: PHASE_LABELS[p] }))}
-          />
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input
-              placeholder="Search code / title…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9"
-              style={{ width: 280 }}
-            />
-          </div>
-          {canCreate && (
-            <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpen(true)}>
-              New Investigation
-            </Button>
-          )}
-        </div>
-      </div>
+        {canCreate && (
+          <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpen(true)}>
+            New Investigation
+          </Button>
+        )}
+      </PageToolbar>
 
       <Table<Investigation>
         size="small"

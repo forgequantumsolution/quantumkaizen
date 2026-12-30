@@ -15,6 +15,8 @@ import ReasonDialog from './ReasonDialog';
 import { CalcAction, CalcTag } from './CalcDialog';
 import { useUsableFormulas, formulaLabel } from '@/lib/api/calcFormulas';
 import { extractErrCode } from './resources/shared';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 function extractErr(err: unknown): string {
   return (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message ?? 'Operation failed';
@@ -22,8 +24,8 @@ function extractErr(err: unknown): string {
 
 export default function WorklistsPage() {
   const canCreate = useHasPermission('worklist.create');
-  const [status, setStatus] = useState<WorklistStatus | undefined>();
-  const [search, setSearch] = useState('');
+  const [status, setStatus] = usePageFilter<WorklistStatus | undefined>('lims.worklists', 'status', undefined);
+  const [search, setSearch] = usePageFilter<string>('lims.worklists', 'search', '');
   const { data, isLoading } = useWorklists({ status, search: search || undefined });
   const rows = data?.data ?? [];
 
@@ -32,21 +34,18 @@ export default function WorklistsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Layers size={22} className="text-gray-500" />Worklists</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Group sample tests into analyst worklists for batched result entry.</p>
+      <PageToolbar
+        icon={Layers} title="Worklists"
+        description="Group sample tests into analyst worklists for batched result entry."
+      >
+        <Select value={status} onChange={setStatus} allowClear placeholder="All statuses" style={{ width: 160 }}
+          options={Object.entries(WORKLIST_STATUS_LABELS).map(([v, label]) => ({ value: v, label }))} />
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder="Search code / name…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 260 }} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Select value={status} onChange={setStatus} allowClear placeholder="All statuses" style={{ width: 160 }}
-            options={Object.entries(WORKLIST_STATUS_LABELS).map(([v, label]) => ({ value: v, label }))} />
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder="Search code / name…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" style={{ width: 260 }} />
-          </div>
-          {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New Worklist</Button>}
-        </div>
-      </div>
+        {canCreate && <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New Worklist</Button>}
+      </PageToolbar>
 
       <Table<Worklist>
         size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }}

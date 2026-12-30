@@ -9,6 +9,7 @@ import {
   useSolutions, usePrepareSolution, useDiscardSolution, useSolutionRecipes, useReagents,
   type Solution, type SolutionReagent, type SolutionStatus,
 } from '@/lib/api/labInventory';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export const SOLUTION_STATUS: Record<SolutionStatus, StatusMeta> = {
   IN_USE: { label: 'In use', tone: 'green' },
@@ -23,8 +24,8 @@ export default function SolutionsPage() {
   const canReadRecipes = useHasPermission('solution_recipe.read');
   const canReadReagents = useHasPermission('reagent.read');
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>();
+  const [search, setSearch] = usePageFilter<string>('lims.resources.solutions', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('lims.resources.solutions', 'status', undefined);
   const { data, isLoading } = useSolutions({ search: search || undefined, status });
   const rows = data?.data ?? [];
 
@@ -45,7 +46,7 @@ export default function SolutionsPage() {
   return (
     <PageContainer>
       <ListHeader
-        icon={<Droplets size={22} className="text-gray-500" />}
+        icon={Droplets}
         title="Solutions"
         subtitle="Solutions prepared from an approved recipe, with the reagent lots that went into each. Expand a row for the record."
         search={search} onSearch={setSearch} searchPlaceholder="Search code / recipe…"

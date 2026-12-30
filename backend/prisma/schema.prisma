@@ -4349,6 +4349,16 @@ model LmsClassroomSession {
   endsAt       DateTime?
   capacity     Int?
   status       LmsSessionStatus @default(SCHEDULED)
+  sessionNo    String?          @unique
+  trainerId    String? // LmsTrainer.id
+  mode         String           @default("CLASSROOM") // CLASSROOM | VIRTUAL
+  meetingUrl   String?
+  agenda       String?
+  passingScore Int? // % a person must score, when the session is assessed
+  cancelReason String?
+  closedById   String?
+  closedAt     DateTime?
+  signatureId  String?
 
   isDeleted   Boolean  @default(false)
   createdById String?
@@ -4371,9 +4381,294 @@ model LmsSessionAttendance {
   status       LmsAttendanceStatus @default(REGISTERED)
   markedById   String?
   markedAt     DateTime?
+  score           Float?
+  remarks         String?
+  registeredById  String?
+  registeredAt    DateTime            @default(now())
+  feedbackRating  Int?
+  feedbackComment String?
+  feedbackAt      DateTime?
 
   @@unique([sessionId, userId])
   @@index([userId])
+}
+
+// ─────────────────────────── Training management (docs/LMS-industry-standard-upgrade-plan.md) ───────────────────────────
+
+/// Side record of an enrollment: which cycle it is in, extra attempts, and which notices went out.
+model LmsEnrollmentControl {
+  enrollmentId        String    @id
+  cycle               Int       @default(1)
+  cycleStartedAt      DateTime? // attempts started before this belong to an earlier cycle
+  extraAttempts       Int       @default(0)
+  remindersSent       Int[]
+  lastOverdueNoticeAt DateTime?
+  escalatedAt         DateTime?
+  updatedAt           DateTime  @updatedAt
+}
+
+/// Append-only: completions kept when a course is taken again, and training done outside the system.
+model LmsTrainingRecord {
+  id            String    @id @default(uuid())
+  recordNo      String    @unique
+  origin        String // CYCLE | EXTERNAL
+  userId        String
+  enrollmentId  String?
+  courseId      String?
+  courseCode    String?
+  title         String
+  courseVersion Int?
+  cycle         Int?
+  completedAt   DateTime
+  score         Float?
+  certificateId String?
+  expiresAt     DateTime?
+  provider      String?
+  hours         Float?
+  remarks       String?
+  status        String    @default("VERIFIED") // PENDING | VERIFIED | REJECTED
+  createdById   String?
+  verifiedById  String?
+  verifiedAt    DateTime?
+  verifyNote    String?
+  signatureId   String?
+  createdAt     DateTime  @default(now())
+
+  @@index([userId, completedAt])
+  @@index([enrollmentId])
+  @@index([status])
+}
+
+model LmsTrainer {
+  id              String    @id @default(uuid())
+  trainerNo       String    @unique
+  userId          String?   @unique // null = external trainer
+  name            String
+  organisation    String?
+  qualification   String?
+  experienceYears Int?
+  subjects        String[]
+  courseCodes     String[] // empty = any course
+  status          String    @default("PROPOSED") // PROPOSED | APPROVED | SUSPENDED
+  validUntil      DateTime?
+  remarks         String?
+  createdById     String?
+  approvedById    String?
+  approvedAt      DateTime?
+  signatureId     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status])
+}
+
+model LmsJobDescription {
+  id               String    @id @default(uuid())
+  code             String
+  version          Int       @default(1)
+  isLatestVersion  Boolean   @default(true)
+  title            String
+  departmentId     String?
+  reportsTo        String?
+  purpose          String?
+  responsibilities String[]
+  qualification    String?
+  experience       String?
+  courseIds        String[]
+  curriculumIds    String[]
+  dueWithinDays    Int       @default(30)
+  status           String    @default("DRAFT") // DRAFT | APPROVED | SUPERSEDED | RETIRED
+  createdById      String?
+  approvedById     String?
+  approvedAt       DateTime?
+  signatureId      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  assignments LmsJobAssignment[]
+
+  @@unique([code, version])
+  @@index([status])
+}
+
+model LmsJobAssignment {
+  id           String            @id @default(uuid())
+  jobId        String
+  job          LmsJobDescription @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  userId       String
+  status       String            @default("ASSIGNED") // ASSIGNED | ACCEPTED | ENDED
+  assignedById String?
+  assignedAt   DateTime          @default(now())
+  acceptedAt   DateTime?
+  signatureId  String?
+  endedAt      DateTime?
+  endReason    String?
+
+  @@index([userId, status])
+  @@index([jobId])
+}
+
+model LmsInductionTemplate {
+  id           String   @id @default(uuid())
+  name         String
+  departmentId String?
+  items        Json // [{ title, area, course_id }]
+  isActive     Boolean  @default(true)
+  createdById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model LmsInduction {
+  id            String    @id @default(uuid())
+  inductionNo   String    @unique
+  userId        String
+  templateName  String
+  dueDate       DateTime?
+  status        String    @default("IN_PROGRESS") // IN_PROGRESS | COMPLETED
+  createdById   String?
+  completedById String?
+  completedAt   DateTime?
+  signatureId   String?
+  createdAt     DateTime  @default(now())
+
+  items LmsInductionItem[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+model LmsInductionItem {
+  id             String       @id @default(uuid())
+  inductionId    String
+  induction      LmsInduction @relation(fields: [inductionId], references: [id], onDelete: Cascade)
+  seq            Int
+  title          String
+  area           String?
+  courseId       String?
+  doneAt         DateTime?
+  doneById       String?
+  remarks        String?
+  acknowledgedAt DateTime? // by the new joiner
+
+  @@index([inductionId])
+}
+
+model LmsBankQuestion {
+  id           String          @id @default(uuid())
+  questionNo   String          @unique
+  topic        String
+  difficulty   String          @default("MEDIUM") // EASY | MEDIUM | HARD
+  type         LmsQuestionType @default(SINGLE)
+  prompt       String
+  points       Int             @default(1)
+  explanation  String?
+  options      Json // [{ text, is_correct }]
+  status       String          @default("DRAFT") // DRAFT | APPROVED | RETIRED
+  timesUsed    Int             @default(0)
+  createdById  String?
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@index([status, topic])
+}
+
+model LmsTrainingNeed {
+  id             String    @id @default(uuid())
+  needNo         String    @unique
+  title          String
+  reason         String
+  source         String    @default("REQUEST") // REQUEST | SKILL_GAP | QUALITY_RECORD | REGULATORY | NEW_EQUIPMENT
+  sourceId       String? // ticket id when raised from a quality record
+  sourceNumber   String?
+  courseId       String?
+  userIds        String[]
+  priority       String    @default("MEDIUM") // LOW | MEDIUM | HIGH
+  neededBy       DateTime?
+  status         String    @default("REQUESTED") // REQUESTED | APPROVED | REJECTED | CLOSED
+  requestedById  String?
+  decidedById    String?
+  decidedAt      DateTime?
+  decisionReason String?
+  closedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status])
+  @@index([sourceId])
+}
+
+model LmsAnnualPlan {
+  id           String    @id @default(uuid())
+  planNo       String    @unique
+  year         Int
+  title        String
+  departmentId String?
+  status       String    @default("DRAFT") // DRAFT | APPROVED | CLOSED
+  createdById  String?
+  approvedById String?
+  approvedAt   DateTime?
+  signatureId  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  items LmsAnnualPlanItem[]
+
+  @@index([year])
+}
+
+model LmsAnnualPlanItem {
+  id          String        @id @default(uuid())
+  planId      String
+  plan        LmsAnnualPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  topic       String
+  courseId    String?
+  needId      String?
+  audience    String?
+  month       Int // 1-12
+  status      String        @default("PLANNED") // PLANNED | DONE | DROPPED
+  sessionId   String?
+  completedOn DateTime?
+  remarks     String?
+  createdAt   DateTime      @default(now())
+
+  @@index([planId])
+}
+
+model LmsEffectivenessCheck {
+  id            String    @id @default(uuid())
+  checkNo       String    @unique
+  enrollmentId  String
+  cycle         Int       @default(1)
+  userId        String
+  courseId      String
+  evaluatorId   String?
+  dueDate       DateTime
+  status        String    @default("PENDING") // PENDING | EFFECTIVE | NOT_EFFECTIVE
+  method        String?
+  findings      String?
+  evaluatedById String?
+  evaluatedAt   DateTime?
+  signatureId   String?
+  lastNoticeAt  DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@unique([enrollmentId, cycle])
+  @@index([status, dueDate])
+  @@index([evaluatorId])
+}
+
+/// Follow-up rules of a course, shared by all its versions.
+model LmsCourseRule {
+  courseCode        String    @id
+  effectivenessDays Int? // null = no effectiveness check
+  effectivenessFrom DateTime? // completions before this are not checked
+  retrainOnRevision Boolean   @default(true) // read-and-acknowledge courses: new SOP version, new training
+  retrainDays       Int       @default(15)
+  updatedById       String?
+  updatedAt         DateTime  @updatedAt
 }
 
 // ─── Risk management ─────────────────────────────────────────────────────────

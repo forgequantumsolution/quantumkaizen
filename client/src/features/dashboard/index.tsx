@@ -40,11 +40,17 @@ function Pending({ title, className }: { title: string; className?: string }) {
   return <div role="status" aria-label={`Loading ${title}`} className={className}><WidgetSkeleton shape="donut" className="h-full" /></div>;
 }
 
-/** Chart area taller than the kit's, for a bar per module. */
-function TallChart({ rows, empty, children }: { rows: number; empty?: string | false; children: ReactElement }) {
-  const height = Math.max(200, rows * 30 + 40);
-  if (empty) return <div className="flex items-center justify-center text-center text-sm text-gray-400" style={{ height }}>{empty}</div>;
-  return <div style={{ height }}><ResponsiveContainer>{children}</ResponsiveContainer></div>;
+/** Chart area of a fixed height; a chart with more bars than fit scrolls inside it. Printing shows every bar. */
+const PANEL_HEIGHT = 320;
+function ScrollChart({ label, rows, empty, children }: { label: string; rows: number; empty?: string | false; children: ReactElement }) {
+  if (empty) return <div className="flex items-center justify-center text-center text-sm text-gray-400" style={{ height: PANEL_HEIGHT }}>{empty}</div>;
+  const height = Math.max(PANEL_HEIGHT, rows * 42);
+  const scrolls = height > PANEL_HEIGHT;
+  return (
+    <div {...(scrolls ? { role: 'region', 'aria-label': label, tabIndex: 0 } : {})} className="overflow-y-auto overflow-x-hidden print:!max-h-none print:overflow-visible" style={{ maxHeight: PANEL_HEIGHT }}>
+      <div style={{ height }}><ResponsiveContainer>{children}</ResponsiveContainer></div>
+    </div>
+  );
 }
 
 /** What needs the signed-in person, above the company-wide figures. Hidden when nothing does. */
@@ -148,6 +154,7 @@ export default function QualityDashboard() {
   if (lims?.oos) work.push({ name: 'OOS / OOT', open: lims.oos.open, late: lims.oos.open_over_30_days, lateIs: 'open for more than 30 days' });
   if (cal?.instruments) work.push({ name: 'Calibration', open: cal.events?.open_workload ?? 0, late: cal.instruments.overdue, lateIs: 'instruments overdue' });
   if (risk) work.push({ name: 'Risk', open: risk.risks.open, late: risk.risks.reviews_past_due, lateIs: 'reviews past the due date' });
+  work.sort((a, b) => b.open - a.open || b.late - a.late); // the busiest modules show without scrolling
 
   // ── Alerts raised by each module's own rules, counted by severity ──
   const tally = (name: string, items: Pick<Alert, 'severity'>[]) => ({ name, critical: items.filter((a) => a.severity === 'critical').length, warning: items.filter((a) => a.severity === 'warning').length });
@@ -234,18 +241,18 @@ export default function QualityDashboard() {
         {/* ── Every module at a glance ── */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
           <Widget title="Open and late work by module" sub={modulesLoading ? 'Loading more modules…' : 'Open items, and how many of them are late'} aside={<Legend swatch items={[['Open', SERIES_1], ['Late', BAD]]} />} className="xl:col-span-2">
-            <TallChart rows={work.length * 1.4} empty={!work.length && 'No module to show for your access'}>
+            <ScrollChart label="Open and late work by module" rows={work.length} empty={!work.length && 'No module to show for your access'}>
               <BarChart data={work} layout="vertical" margin={across} barCategoryGap="22%" barGap={2}>
                 {acrossGrid}
-                <XAxis type="number" allowDecimals={false} tick={AXIS} tickLine={false} axisLine={false} />{names(112)}
+                <XAxis type="number" allowDecimals={false} hide />{names(112)}
                 <Tooltip {...TIP} cursor={{ fill: '#f3f4f6' }} formatter={(v, n, p) => [v, n === 'Late' ? `Late (${(p.payload as { lateIs: string }).lateIs})` : n]} />
                 <Bar dataKey="open" name="Open" fill={SERIES_1} radius={[0, 4, 4, 0]} isAnimationActive={false}><LabelList dataKey="open" position="right" style={label} /></Bar>
                 <Bar dataKey="late" name="Late" fill={BAD} radius={[0, 4, 4, 0]} isAnimationActive={false}><LabelList dataKey="late" position="right" style={label} /></Bar>
               </BarChart>
-            </TallChart>
+            </ScrollChart>
           </Widget>
           <Widget title="Alerts by module" sub={`${alertTotal.critical} critical · ${alertTotal.warning} warning`} aside={<Legend swatch items={[['Critical', BAD], ['Warning', WARN]]} />}>
-            <TallChart rows={work.length * 1.4} empty={!alertTotal.critical && !alertTotal.warning && 'Nothing needs attention right now'}>
+            <ScrollChart label="Alerts by module" rows={alertRows.length} empty={!alertTotal.critical && !alertTotal.warning && 'Nothing needs attention right now'}>
               <BarChart data={alertRows} layout="vertical" margin={across} barCategoryGap="30%">
                 {acrossGrid}
                 <XAxis type="number" allowDecimals={false} tick={AXIS} tickLine={false} axisLine={false} />{names(100)}
@@ -255,7 +262,7 @@ export default function QualityDashboard() {
                   <LabelList position="right" valueAccessor={(e: { critical?: number; warning?: number }) => (e.critical ?? 0) + (e.warning ?? 0)} style={label} />
                 </Bar>
               </BarChart>
-            </TallChart>
+            </ScrollChart>
           </Widget>
         </div>
 

@@ -12,6 +12,9 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequest, Conflict, Forbidden, NotFound } from '../../lib/httpError';
 import { writeTrail, recordSignature } from '../audit/compliance.service';
+import { assertOtherPerson, nextNumber } from '../../lib/lims-kit';
+import { attemptsUsed, attendancePending, controlOf } from './training-control';
+import { EXAM_BLOCK_TEXT, examBlock, timeUp, validUntil } from './training.rules';
 import type { GradeAttemptInput, SubmitAttemptInput } from './lms.schema';
 
 const TEXT_TYPES = ['SHORT_TEXT', 'LONG_TEXT'];
@@ -55,6 +58,29 @@ const toLearnerQuestion = (q: AssessmentFull['questions'][number]) => ({
   options: TEXT_TYPES.includes(q.type) ? [] : q.options.map((o) => ({ id: o.id, text: o.text })),
 });
 
+/** Why this person may not start the exam now, and how many attempts they have. */
+const gateFor = async (assessment: { id: string; courseId: string | null; maxAttempts: number }, enr: { id: string; courseId: string; userId: string; status: string }) => {
+  const control = await controlOf(enr.id);
+  const [used, lessonsLeft, course] = await Promise.all([
+    attemptsUsed(assessment.id, enr.userId, control),
+    prisma.lmsLesson.count({ where: { isMandatory: true, module: { courseId: enr.courseId }, NOT: { progress: { some: { enrollmentId: enr.id, completed: true } } } } }),
+    prisma.lmsCourse.findUniqueOrThrow({ where: { id: enr.courseId }, select: { type: true } }),
+  ]);
+  const allowed = assessment.maxAttempts + control.extraAttempts;
+  const block = examBlock({ status: enr.status, lessonsLeft, used, allowed, attendanceNeeded: await attendancePending(course.type, enr.id, control), isFinal: !!assessment.courseId });
+  return { control, used, allowed, block };
+};
+
+/** An attempt left open past its time limit is closed as failed: its answers were never submitted. */
+const closeLate = async (attemptId: string, userId: string) => {
+  const now = new Date();
+  const closed = await prisma.lmsAssessmentAttempt.updateMany({ where: { id: attemptId, status: 'IN_PROGRESS' }, data: { status: 'GRADED', submittedAt: now, gradedAt: now, score: 0, passed: false } });
+  if (!closed.count) return;
+  await prisma.lmsAttemptAnswer.updateMany({ where: { attemptId, awardedPoints: null }, data: { awardedPoints: 0, isCorrect: false } });
+  await writeTrail({ entityType: 'LmsAssessmentAttempt', entityId: attemptId, action: 'UPDATE', field: 'score', newValue: '0% FAIL (time limit passed)' }, userId);
+  await finalizeOutcome(attemptId);
+};
+
 // ─────────────────────────── Exam info (pre-start) ───────────────────────────
 export const getExamForEnrollment = async (enrollmentId: string, userId: string) => {
   const enr = await prisma.lmsEnrollment.findUnique({ where: { id: enrollmentId } });
@@ -66,8 +92,9 @@ export const getExamForEnrollment = async (enrollmentId: string, userId: string)
   });
   if (!assessment) return { has_exam: false };
 
+  const gate = await gateFor(assessment, enr);
   const attempts = await prisma.lmsAssessmentAttempt.findMany({
-    where: { assessmentId: assessment.id, userId, status: { in: ['SUBMITTED', 'GRADED'] } },
+    where: { assessmentId: assessment.id, userId, status: { in: ['SUBMITTED', 'GRADED'] }, ...(gate.control.cycleStartedAt ? { startedAt: { gte: gate.control.cycleStartedAt } } : {}) },
     orderBy: { attemptNo: 'desc' },
   });
   const inProgress = await prisma.lmsAssessmentAttempt.findFirst({
@@ -81,12 +108,13 @@ export const getExamForEnrollment = async (enrollmentId: string, userId: string)
     title: assessment.title,
     description: assessment.description,
     passing_score: assessment.passingScore,
-    max_attempts: assessment.maxAttempts,
+    max_attempts: gate.allowed,
+    blocked: gate.block ? { code: gate.block, message: EXAM_BLOCK_TEXT[gate.block] } : null,
     time_limit_minutes: assessment.timeLimitMinutes,
     require_esign: assessment.requireESign,
     question_count: assessment.randomizeFrom ?? assessment.questions.length,
     attempts_used: attempts.length,
-    attempts_left: Math.max(0, assessment.maxAttempts - attempts.length),
+    attempts_left: Math.max(0, gate.allowed - attempts.length),
     best_score: best,
     passed: attempts.some((a) => a.passed),
     in_progress_attempt_id: inProgress?.id ?? null,
@@ -108,15 +136,16 @@ export const startAttempt = async (assessmentId: string, userId: string) => {
     where: { assessmentId, userId, status: 'IN_PROGRESS' },
     include: { answers: true },
   });
-  if (open) {
+  if (open && timeUp(open.startedAt, assessment.timeLimitMinutes)) {
+    await closeLate(open.id, userId);
+  } else if (open) {
     const presented = assessment.questions.filter((q) => open.answers.some((a) => a.questionId === q.id));
     return serializeAttemptForTaking(open.id, assessment, presented, open.startedAt);
   }
 
-  const used = await prisma.lmsAssessmentAttempt.count({
-    where: { assessmentId, userId, status: { in: ['SUBMITTED', 'GRADED'] } },
-  });
-  if (used >= assessment.maxAttempts) throw Conflict('No attempts remaining for this exam');
+  // Read again: closing a late attempt may have changed the enrollment.
+  const { used, block } = await gateFor(assessment, await prisma.lmsEnrollment.findUniqueOrThrow({ where: { id: enr.id } }));
+  if (block) throw Conflict(EXAM_BLOCK_TEXT[block]);
 
   // Select questions: optional shuffle / random subset.
   let presented = assessment.shuffleQuestions ? shuffle(assessment.questions) : assessment.questions;
@@ -176,6 +205,10 @@ export const submitAttempt = async (attemptId: string, input: SubmitAttemptInput
   if (!attempt) throw NotFound('Attempt not found');
   if (attempt.userId !== userId) throw Forbidden('This attempt belongs to another user');
   if (attempt.status !== 'IN_PROGRESS') throw Conflict('This attempt has already been submitted');
+  if (timeUp(attempt.startedAt, attempt.assessment.timeLimitMinutes)) {
+    await closeLate(attemptId, userId);
+    return getAttemptResult(attemptId, userId);
+  }
 
   const assessment = attempt.assessment;
   const qById = new Map(assessment.questions.map((q) => [q.id, q]));
@@ -248,9 +281,13 @@ export const gradeAttempt = async (attemptId: string, input: GradeAttemptInput, 
   });
   if (!attempt) throw NotFound('Attempt not found');
   if (attempt.status !== 'SUBMITTED') throw Conflict('Only submitted attempts awaiting grading can be graded');
+  assertOtherPerson(graderId, [attempt.userId], 'OWN_EXAM', 'You cannot grade your own exam.');
 
   const pointsById = new Map(attempt.assessment.questions.map((q) => [q.id, q.points]));
   const gradeById = new Map(input.grades.map((g) => [g.question_id, g.awarded_points]));
+
+  const left = attempt.answers.filter((a) => a.awardedPoints === null && !gradeById.has(a.questionId)).length;
+  if (left) throw BadRequest(`Give points for every written answer: ${left} left`);
 
   await prisma.$transaction(async (tx) => {
     for (const [questionId, awarded] of gradeById) {
@@ -280,10 +317,8 @@ export const gradeAttempt = async (attemptId: string, input: GradeAttemptInput, 
 };
 
 // ─────────────────────────── Outcome → enrollment + certificate ───────────────────────────
-const nextCertSerial = async (year: number): Promise<string> => {
-  const count = await prisma.lmsCertificate.count({ where: { serial: { startsWith: `CERT-${year}-` } } });
-  return `CERT-${year}-${String(count + 1).padStart(4, '0')}`;
-};
+const nextCertSerial = () =>
+  nextNumber('CERT', { perYear: true, existing: async (p) => (await prisma.lmsCertificate.findMany({ where: { serial: { startsWith: p } }, select: { serial: true } })).map((c) => c.serial) });
 
 const finalizeOutcome = async (attemptId: string) => {
   const attempt = await prisma.lmsAssessmentAttempt.findUnique({
@@ -299,10 +334,8 @@ const finalizeOutcome = async (attemptId: string) => {
     const course = await prisma.lmsCourse.findUnique({ where: { id: enr.courseId } });
     let certificateId = enr.certificateId;
     if (!certificateId) {
-      const serial = await nextCertSerial(new Date().getFullYear());
-      const expiresAt = course?.validityMonths
-        ? new Date(Date.now() + course.validityMonths * 30 * 24 * 3600 * 1000)
-        : null;
+      const serial = await nextCertSerial();
+      const expiresAt = validUntil(new Date(), course?.validityMonths);
       const cert = await prisma.lmsCertificate.create({
         data: { serial, courseId: enr.courseId, userId: enr.userId, expiresAt, verifyToken: randomUUID() },
       });
@@ -322,10 +355,9 @@ const finalizeOutcome = async (attemptId: string) => {
     await writeTrail({ entityType: 'LmsEnrollment', entityId: enr.id, action: 'UPDATE', field: 'status', newValue: 'COMPLETED (exam passed)' }, enr.userId);
   } else {
     // Out of attempts and not passed → mark failed.
-    const used = await prisma.lmsAssessmentAttempt.count({
-      where: { assessmentId: attempt.assessmentId, userId: enr.userId, status: { in: ['SUBMITTED', 'GRADED'] } },
-    });
-    if (used >= attempt.assessment.maxAttempts) {
+    const control = await controlOf(enr.id);
+    const used = await attemptsUsed(attempt.assessmentId, enr.userId, control);
+    if (used >= attempt.assessment.maxAttempts + control.extraAttempts) {
       await prisma.lmsEnrollment.update({ where: { id: enr.id }, data: { status: 'FAILED', score: attempt.score } });
       await writeTrail({ entityType: 'LmsEnrollment', entityId: enr.id, action: 'UPDATE', field: 'status', newValue: 'FAILED (attempts exhausted)' }, enr.userId);
     }

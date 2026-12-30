@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { Input, Select } from 'antd';
 import { Search } from 'lucide-react';
 import type { Dayjs } from 'dayjs';
+import type { ElementType } from 'react';
+import PageToolbar from '@/components/layout/PageToolbar';
 
 export function extractErr(err: unknown, fallback = 'Operation failed'): string {
   return (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message ?? fallback;
@@ -59,7 +61,7 @@ export const statusOptions = <S extends string>(meta: Record<S, StatusMeta>) =>
 export function ListHeader({
   icon, title, subtitle, search, onSearch, searchPlaceholder, status, onStatus, statuses, action,
 }: {
-  icon: ReactNode;
+  icon: ElementType;
   title: string;
   subtitle: string;
   search?: string;
@@ -71,31 +73,25 @@ export function ListHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">{icon}{title}</h1>
-        <p className="text-xs text-gray-500 mt-0.5">{subtitle}</p>
-      </div>
-      <div className="flex items-center gap-2 flex-wrap">
-        {onSearch && (
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
-            <Input placeholder={searchPlaceholder ?? 'Search…'} value={search} onChange={(e) => onSearch(e.target.value)} className="pl-9" style={{ width: 240 }} allowClear />
-          </div>
-        )}
-        {onStatus && statuses && (
-          <Select
-            value={status}
-            onChange={(v) => onStatus(v || undefined)}
-            allowClear
-            placeholder="All statuses"
-            style={{ width: 180 }}
-            options={statuses}
-          />
-        )}
-        {action}
-      </div>
-    </div>
+    <PageToolbar icon={icon} title={title} description={subtitle}>
+      {onSearch && (
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <Input placeholder={searchPlaceholder ?? 'Search…'} value={search} onChange={(e) => onSearch(e.target.value)} className="pl-9" style={{ width: 240 }} allowClear />
+        </div>
+      )}
+      {onStatus && statuses && (
+        <Select
+          value={status}
+          onChange={(v) => onStatus(v || undefined)}
+          allowClear
+          placeholder="All statuses"
+          style={{ width: 180 }}
+          options={statuses}
+        />
+      )}
+      {action}
+    </PageToolbar>
   );
 }
 

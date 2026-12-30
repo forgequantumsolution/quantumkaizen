@@ -35,16 +35,20 @@ interface ModuleHeaderProps {
   /** The header normally brings its own page gutter; pass false inside a PageContainer. */
   gutter?: boolean;
   className?: string;
+  /** For a module with many tabs: the page's controls take a row of their own, so the tabs keep the full width. */
+  controlsBelow?: boolean;
+  /** The page's own controls, for a header that belongs to a single page (see PageToolbar). */
+  actions?: ReactNode;
 }
 
-const SLOT_ID = 'module-header-actions';
+export const SLOT_ID = 'module-header-actions';
 
 const isActive = (tab: ModuleTab, pathname: string) =>
   tab.end
     ? pathname === tab.to
     : [tab.to, ...(tab.activeFor ?? [])].some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
-export default function ModuleHeader({ icon: Icon, title, eyebrow, meta, tabs = [], description, gutter = true, className }: ModuleHeaderProps) {
+export default function ModuleHeader({ icon: Icon, title, eyebrow, meta, tabs = [], description, gutter = true, className, controlsBelow, actions }: ModuleHeaderProps) {
   const { pathname } = useLocation();
 
   // The tab strip scrolls sideways when the tabs do not fit, so no label is ever
@@ -81,8 +85,8 @@ export default function ModuleHeader({ icon: Icon, title, eyebrow, meta, tabs = 
           {tabs.length > 1 ? (
             <>
               <div className="h-6 w-px bg-gray-200 shrink-0 hidden sm:block" />
-              {/* Takes the free space and scrolls when the tabs do not fit; never squeezed below 220px by the page controls, which wrap instead. */}
-              <div className="flex-1 min-w-[220px] -my-1">
+              {/* Takes the free space and scrolls when the tabs do not fit; never squeezed below 150px (220px on a wide screen) by the page controls, which wrap instead. */}
+              <div className="flex-1 min-w-[150px] 2xl:min-w-[220px] -my-1">
                 <nav ref={navRef} aria-label={`${title} pages`} className="flex w-fit max-w-full gap-1 p-1 rounded-lg bg-gray-100/80 ring-1 ring-inset ring-gray-200/60 overflow-x-auto scrollbar-none">
                   {tabs.map((t) => {
                     const TabIcon = t.icon;
@@ -106,11 +110,17 @@ export default function ModuleHeader({ icon: Icon, title, eyebrow, meta, tabs = 
               </div>
             </>
           ) : (
-            description && <p className="hidden md:block flex-1 min-w-0 truncate text-[13px] text-gray-500 pl-3 border-l border-gray-200">{description}</p>
+            // The text needs 180px; with less room than that it drops to a second row, which is cut off.
+            description && (
+              <div className="hidden h-5 min-w-0 flex-1 flex-wrap overflow-hidden md:flex" title={description}>
+                <span className="h-5 w-px" aria-hidden />
+                <p className="min-w-0 grow basis-[180px] truncate border-l border-gray-200 pl-3 text-[13px] leading-5 text-gray-500">{description}</p>
+              </div>
+            )
           )}
 
           {/* Controls of the page in view land here (see HeaderActions). */}
-          <div id={SLOT_ID} className="ml-auto flex shrink-0 flex-wrap items-center gap-2 pr-1.5 empty:hidden print:hidden" />
+          <div id={SLOT_ID} data-own={actions !== undefined || undefined} className={cn('header-controls ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2 pr-1.5 empty:hidden print:hidden', controlsBelow && 'w-full border-t border-gray-100 pt-2')}>{actions}</div>
         </div>
       </div>
     </div>

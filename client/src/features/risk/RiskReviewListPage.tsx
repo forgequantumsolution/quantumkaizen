@@ -27,6 +27,7 @@ import {
 } from '@/lib/api/risk';
 import { RiskStatusBadge } from './riskStatusBadge';
 import { CompleteReviewDrawer } from './RiskDetailPage';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const PAGE_SIZE = 15;
 
@@ -60,10 +61,10 @@ export default function RiskReviewListPage() {
   const nav = useNavigate();
   const canUpdate = useHasPermission('risk_review.update');
 
-  const [view, setView] = useState<View>('outstanding');
-  const [registerId, setRegisterId] = useState<string | undefined>();
-  const [outcome, setOutcome] = useState<ReviewOutcome | undefined>();
-  const [sortBy, setSortBy] = useState<(typeof SORTS)[number]['value']>('dueAt');
+  const [view, setView] = usePageFilter<View>('risk.risk-review', 'view', 'outstanding');
+  const [registerId, setRegisterId] = usePageFilter<string | undefined>('risk.risk-review', 'registerId', undefined);
+  const [outcome, setOutcome] = usePageFilter<ReviewOutcome | undefined>('risk.risk-review', 'outcome', undefined);
+  const [sortBy, setSortBy] = usePageFilter<(typeof SORTS)[number]['value']>('risk.risk-review', 'sortBy', 'dueAt');
   const [page, setPage] = useState(1);
   const [completing, setCompleting] = useState<RiskReview | null>(null);
 

@@ -82,7 +82,7 @@ export default function WebhooksPage() {
       <Link to="/integrations" className="inline-flex items-center gap-1 text-[12px] font-medium text-gray-500 hover:text-gray-900"><ArrowLeft size={13} /> Integrations</Link>
 
       <ListHeader
-        icon={<Webhook size={22} className="text-gray-500" />}
+        icon={Webhook}
         title="Webhooks"
         subtitle="Send an HTTPS request to your own systems when something happens here: a record is created, closed or overdue, an OOS is raised, a document becomes effective, a batch is released. Every request is signed with the endpoint's secret."
         action={canManage && !notSetUp ? <Button type="primary" icon={<Plus size={14} />} onClick={() => setAdding(true)}>Add endpoint</Button> : undefined}

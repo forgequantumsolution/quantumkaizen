@@ -16,6 +16,7 @@ import { type ReactNode, useState } from 'react';
 import { Input as AntInput } from 'antd';
 import { Filter as FilterIcon, Search, X } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
+import { HeaderActions } from '@/components/layout/ModuleHeader';
 
 export interface FilterBarProps {
   /** Omit both to render no search field (pages that filter by select only). */
@@ -35,8 +36,8 @@ export interface FilterBarProps {
   /**
    * Render the controls bare, with no row wrapper or bottom margin, so they can
    * sit inside a container the caller already has — the module hero header's
-   * action area (ModulePage, DMS). Default is the standalone row used by pages
-   * whose header lives in a separate layout component (Risk).
+   * action area (ModulePage, DMS). By default they are placed at the right end of
+   * the module header (Risk).
    */
   inline?: boolean;
 }
@@ -76,6 +77,7 @@ export default function FilterBar({
       <AntInput
         allowClear
         placeholder={searchPlaceholder}
+        aria-label={searchPlaceholder}
         value={search}
         onChange={(e) => onSearchChange(e.target.value)}
         className="!pl-10 !rounded-full"
@@ -106,11 +108,11 @@ export default function FilterBar({
           {actions}
         </>
       ) : (
-        <div className="flex items-center gap-2 flex-wrap mb-4">
+        <HeaderActions>
           {searchField}
           {filterButton}
-          {actions && <div className="flex items-center gap-2 flex-wrap ml-auto">{actions}</div>}
-        </div>
+          {actions}
+        </HeaderActions>
       )}
 
       <Modal

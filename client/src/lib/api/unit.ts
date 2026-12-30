@@ -3,6 +3,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { allPages } from '@/lib/api/allPages';
 
 export interface UnitOfMeasure {
   id: string;
@@ -27,7 +28,7 @@ const unitKeys = { all: ['lims-master', 'units'] as const, list: (p: object) => 
 export const useUnits = (params: { search?: string } = {}) =>
   useQuery<{ data: UnitOfMeasure[]; total: number }>({
     queryKey: unitKeys.list(params),
-    queryFn: () => api.get('/lims-master/units', { params: { ...params, page_size: 200 } }).then((r) => r.data),
+    queryFn: () => allPages('/lims-master/units', params),
   });
 export const useCreateUnit = () => {
   const qc = useQueryClient();

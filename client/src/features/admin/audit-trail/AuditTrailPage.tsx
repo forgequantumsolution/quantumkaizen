@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, Button, DatePicker, Input, Select, Table, Tooltip, message } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { Download, History, RotateCcw, ShieldCheck, ShieldAlert, Search } from 'lucide-react';
+import { Download, History, ShieldCheck, ShieldAlert } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { useHasPermission } from '@/stores/authStore';
 import { buildTrailColumns } from '@/components/shared/EntityAuditTrail';
@@ -15,6 +15,9 @@ import {
   type TrailFilters,
   type TrailRow,
 } from '@/lib/api/auditTrail';
+import { usePageFilter } from '@/store/usePageFilter';
+import PageToolbar from '@/components/layout/PageToolbar';
+import FilterBar, { FilterField } from '@/components/shared/FilterBar';
 
 const { RangePicker } = DatePicker;
 const PAGE_SIZE = 25;
@@ -30,13 +33,13 @@ export default function AuditTrailPage() {
   const canExport = useHasPermission('audit_trail.export');
   const canReview = useHasPermission('data_review.read');
 
-  const [entityType, setEntityType] = useState<string | undefined>();
-  const [module, setModule] = useState<string | undefined>();
-  const [action, setAction] = useState<string | undefined>();
-  const [criticality, setCriticality] = useState<string | undefined>();
-  const [user, setUser] = useState('');
-  const [search, setSearch] = useState('');
-  const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
+  const [entityType, setEntityType] = usePageFilter<string | undefined>('admin.audit-trail.audit-trail', 'entityType', undefined);
+  const [module, setModule] = usePageFilter<string | undefined>('admin.audit-trail.audit-trail', 'module', undefined);
+  const [action, setAction] = usePageFilter<string | undefined>('admin.audit-trail.audit-trail', 'action', undefined);
+  const [criticality, setCriticality] = usePageFilter<string | undefined>('admin.audit-trail.audit-trail', 'criticality', undefined);
+  const [user, setUser] = usePageFilter<string>('admin.audit-trail.audit-trail', 'user', '');
+  const [search, setSearch] = usePageFilter<string>('admin.audit-trail.audit-trail', 'search', '');
+  const [range, setRange] = usePageFilter<[Dayjs | null, Dayjs | null] | null>('admin.audit-trail.audit-trail', 'range', null);
   const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState(false);
   const [selected, setSelected] = useState<TrailRow | null>(null);
@@ -81,7 +84,7 @@ export default function AuditTrailPage() {
   if (!canRead) {
     return (
       <PageContainer>
-        <Header />
+        <PageToolbar icon={History} title="Audit Trail" />
         <div className="bg-white rounded-xl border border-gray-200 py-16 text-center">
           <ShieldCheck size={32} className="mx-auto text-gray-300 mb-3" />
           <div className="text-sm font-medium text-gray-700">No access to the audit trail</div>
@@ -97,7 +100,70 @@ export default function AuditTrailPage() {
 
   return (
     <PageContainer>
-      <Header />
+      <PageToolbar
+        icon={History} title="Audit Trail" description="Every recorded action across the system: who did it, when, and what changed."
+        meta={data?.meta ? `${data.meta.total.toLocaleString('en-IN')} entries` : undefined}
+      >
+        <FilterBar
+          inline title="Filter the audit trail" searchPlaceholder="Search record, value or reason"
+          search={search} onSearchChange={on(setSearch)}
+          activeCount={[module, entityType, action, criticality, user, range?.[0]].filter(Boolean).length}
+          onClear={reset}
+        >
+          <FilterField label="Module">
+            <Select
+              allowClear placeholder="Module" className="w-full" value={module}
+              onChange={on(setModule)}
+              options={(facets?.data.modules ?? []).map((m) => ({ value: m, label: m }))}
+            />
+          </FilterField>
+          <FilterField label="Record type">
+            <Select
+              allowClear showSearch placeholder="Record type" className="w-full" value={entityType}
+              onChange={on(setEntityType)}
+              options={(facets?.data.entity_types ?? []).map((e) => ({ value: e, label: e }))}
+            />
+          </FilterField>
+          <FilterField label="Action">
+            <Select
+              allowClear showSearch placeholder="Action" className="w-full" value={action}
+              onChange={on(setAction)}
+              options={(facets?.data.actions ?? []).map((a) => ({
+                value: a, label: a.replace(/_/g, ' '),
+              }))}
+            />
+          </FilterField>
+          <FilterField label="Criticality">
+            <Select
+              allowClear placeholder="Criticality" className="w-full" value={criticality}
+              onChange={on(setCriticality)}
+              options={[
+                { value: 'CRITICAL', label: 'Critical only' },
+                { value: 'NORMAL', label: 'Normal' },
+              ]}
+            />
+          </FilterField>
+          <FilterField label="User">
+            <Input
+              allowClear placeholder="User" className="w-full" value={user}
+              onChange={(e) => on(setUser)(e.target.value)}
+            />
+          </FilterField>
+          <FilterField label="Date">
+            <RangePicker className="w-full"
+              value={range as never}
+              onChange={(v) => on(setRange)(v as [Dayjs | null, Dayjs | null] | null)}
+            />
+          </FilterField>
+        </FilterBar>
+        {canExport && (
+          <Tooltip title="Exports are themselves recorded in the trail">
+            <Button icon={<Download size={14} />} loading={exporting} onClick={doExport}>
+              Export CSV
+            </Button>
+          </Tooltip>
+        )}
+      </PageToolbar>
 
       {status && (
         <Alert
@@ -122,64 +188,6 @@ export default function AuditTrailPage() {
           function: available without the Laboratory licence. */}
       {canReview && <PeriodicReviewSection />}
 
-      <div className="bg-white rounded-xl border border-gray-200 p-3 mb-4 flex flex-wrap gap-2 items-center">
-        <Input
-          allowClear
-          prefix={<Search size={14} className="text-gray-400" />}
-          placeholder="Search record, value or reason"
-          className="w-64"
-          value={search}
-          onChange={(e) => on(setSearch)(e.target.value)}
-        />
-        <Select
-          allowClear placeholder="Module" className="w-40" value={module}
-          onChange={on(setModule)}
-          options={(facets?.data.modules ?? []).map((m) => ({ value: m, label: m }))}
-        />
-        <Select
-          allowClear showSearch placeholder="Record type" className="w-48" value={entityType}
-          onChange={on(setEntityType)}
-          options={(facets?.data.entity_types ?? []).map((e) => ({ value: e, label: e }))}
-        />
-        <Select
-          allowClear showSearch placeholder="Action" className="w-44" value={action}
-          onChange={on(setAction)}
-          options={(facets?.data.actions ?? []).map((a) => ({
-            value: a, label: a.replace(/_/g, ' '),
-          }))}
-        />
-        <Select
-          allowClear placeholder="Criticality" className="w-36" value={criticality}
-          onChange={on(setCriticality)}
-          options={[
-            { value: 'CRITICAL', label: 'Critical only' },
-            { value: 'NORMAL', label: 'Normal' },
-          ]}
-        />
-        <Input
-          allowClear placeholder="User" className="w-40" value={user}
-          onChange={(e) => on(setUser)(e.target.value)}
-        />
-        <RangePicker
-          value={range as never}
-          onChange={(v) => on(setRange)(v as [Dayjs | null, Dayjs | null] | null)}
-        />
-        <Button icon={<RotateCcw size={14} />} onClick={reset}>Reset</Button>
-        <div className="ml-auto flex items-center gap-2">
-          {data?.meta && (
-            <span className="text-xs text-gray-500">
-              {data.meta.total.toLocaleString('en-IN')} entries
-            </span>
-          )}
-          {canExport && (
-            <Tooltip title="Exports are themselves recorded in the trail">
-              <Button icon={<Download size={14} />} loading={exporting} onClick={doExport}>
-                Export CSV
-              </Button>
-            </Tooltip>
-          )}
-        </div>
-      </div>
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         <Table<TrailRow>
@@ -210,16 +218,3 @@ export default function AuditTrailPage() {
   );
 }
 
-function Header() {
-  return (
-    <div className="mb-4">
-      <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
-        <History size={20} className="text-gray-400" />
-        Audit Trail
-      </h1>
-      <p className="text-sm text-gray-500 mt-0.5">
-        Every recorded action across the system — who did it, when, and what changed.
-      </p>
-    </div>
-  );
-}

@@ -13,10 +13,11 @@ import {
   fmtDate,
   type Provider,
 } from '@/lib/api/calibration';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export default function ProvidersPage() {
   const { modal, message } = App.useApp();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('calibration.providers', 'search', '');
   const { data, isLoading } = useProviders({ search: search || undefined });
   const { data: perf } = useProviderPerformance(180);
   const canCreate = useHasPermission('calibration_provider.create');

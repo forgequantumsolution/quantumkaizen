@@ -8,6 +8,7 @@ import AuditModuleLayout from '@/features/audit/AuditModuleLayout';
 import LmsModuleLayout, { LmsIndexRedirect } from '@/features/lms/LmsModuleLayout';
 import LmsConfigLayout from '@/features/lms/LmsConfigLayout';
 import OjtLayout, { OjtIndexRedirect } from '@/features/lms/ojt/OjtLayout';
+import TrainingSection, { TrainingSectionRedirect } from '@/features/lms/manage/TrainingSection';
 import LimsConfigLayout from '@/features/lims/LimsConfigLayout';
 import LimsModuleLayout from '@/features/lims/LimsModuleLayout';
 import LimsRouteGuard from '@/features/lims/LimsRouteGuard';
@@ -83,6 +84,28 @@ const OjtTaskCataloguePage = lazyPage(() => import('@/features/lms/ojt/TaskCatal
 const OjtMatrixPage = lazyPage(() => import('@/features/lms/ojt/OjtMatrixPage'));
 const OjtBoardPage = lazyPage(() => import('@/features/lms/ojt/OjtBoardPage'));
 const OjtQualificationPage = lazyPage(() => import('@/features/lms/ojt/QualificationPage'));
+// Training management: classroom, people, planning, question bank.
+const TmAssignmentRegisterPage = lazyPage(() => import('@/features/lms/manage/AssignmentRegisterPage'));
+const TmTrainingFilePage = lazyPage(() => import('@/features/lms/manage/TrainingFilePage'));
+const TmSessionsPage = lazyPage(() => import('@/features/lms/manage/ClassroomPages').then((m) => ({ default: m.SessionsPage })));
+const TmTrainersPage = lazyPage(() => import('@/features/lms/manage/ClassroomPages').then((m) => ({ default: m.TrainersPage })));
+const TmExternalPage = lazyPage(() => import('@/features/lms/manage/ClassroomPages').then((m) => ({ default: m.ExternalPage })));
+const TmSessionFormPage = lazyPage(() => import('@/features/lms/manage/SessionPages').then((m) => ({ default: m.SessionFormPage })));
+const TmSessionPage = lazyPage(() => import('@/features/lms/manage/SessionPages').then((m) => ({ default: m.SessionPage })));
+const TmTeamPage = lazyPage(() => import('@/features/lms/manage/PeoplePages').then((m) => ({ default: m.TeamPage })));
+const TmJobsPage = lazyPage(() => import('@/features/lms/manage/PeoplePages').then((m) => ({ default: m.JobsPage })));
+const TmJobFormPage = lazyPage(() => import('@/features/lms/manage/PeoplePages').then((m) => ({ default: m.JobFormPage })));
+const TmJobPage = lazyPage(() => import('@/features/lms/manage/PeoplePages').then((m) => ({ default: m.JobPage })));
+const TmInductionsPage = lazyPage(() => import('@/features/lms/manage/PeoplePages').then((m) => ({ default: m.InductionsPage })));
+const TmTemplatePage = lazyPage(() => import('@/features/lms/manage/PeoplePages').then((m) => ({ default: m.TemplatePage })));
+const TmInductionPage = lazyPage(() => import('@/features/lms/manage/PeoplePages').then((m) => ({ default: m.InductionPage })));
+const TmNeedsPage = lazyPage(() => import('@/features/lms/manage/PlanningPages').then((m) => ({ default: m.NeedsPage })));
+const TmNeedFormPage = lazyPage(() => import('@/features/lms/manage/PlanningPages').then((m) => ({ default: m.NeedFormPage })));
+const TmPlansPage = lazyPage(() => import('@/features/lms/manage/PlanningPages').then((m) => ({ default: m.PlansPage })));
+const TmPlanPage = lazyPage(() => import('@/features/lms/manage/PlanningPages').then((m) => ({ default: m.PlanPage })));
+const TmEffectivenessPage = lazyPage(() => import('@/features/lms/manage/PlanningPages').then((m) => ({ default: m.EffectivenessPage })));
+const TmRulesPage = lazyPage(() => import('@/features/lms/manage/PlanningPages').then((m) => ({ default: m.RulesPage })));
+const TmBankPage = lazyPage(() => import('@/features/lms/manage/BankPages').then((m) => ({ default: m.BankPage })));
 const LabRegistryPage = lazyPage(() => import('@/features/lims/LabRegistryPage'));
 const EquipmentListPage = lazyPage(() => import('@/features/lims/EquipmentListPage'));
 const EquipmentDetailPage = lazyPage(() => import('@/features/lims/EquipmentDetailPage'));
@@ -92,6 +115,7 @@ const FormulasPage = lazyPage(() => import('@/features/lims/FormulasPage'));
 const SpecListPage = lazyPage(() => import('@/features/lims/SpecListPage'));
 const SpecDetailPage = lazyPage(() => import('@/features/lims/SpecDetailPage'));
 const SampleListPage = lazyPage(() => import('@/features/lims/SampleListPage'));
+const SampleRegisterPage = lazyPage(() => import('@/features/lims/SampleRegisterPage'));
 const SampleDetailPage = lazyPage(() => import('@/features/lims/SampleDetailPage'));
 const StorageLocationsPage = lazyPage(() => import('@/features/lims/StorageLocationsPage'));
 const ProductsPage = lazyPage(() => import('@/features/lims/ProductsPage'));
@@ -264,8 +288,12 @@ export default function App() {
             <Route path="/lms/overview" element={<LmsDashboardPage />} />
             <Route path="/lms/my" element={<MyLearningPage />} />
             <Route path="/lms/catalog" element={<CatalogPage />} />
-            <Route path="/lms/admin/assignments" element={<AssignmentsPage />} />
-            <Route path="/lms/admin/grading" element={<GradingPage />} />
+            <Route path="/lms/assignments" element={<TrainingSectionRedirect name="assignments" />} />
+            <Route path="/lms/admin/assignments/new" element={<AssignmentsPage />} />
+            <Route element={<TrainingSection name="assignments" />}>
+              <Route path="/lms/admin/assignments" element={<TmAssignmentRegisterPage />} />
+              <Route path="/lms/admin/grading" element={<GradingPage />} />
+            </Route>
             <Route path="/lms/admin/reports" element={<ReportsPage />} />
             {/* Configuration — set-up-once authoring, nested sub-layout inside
                 the LMS module (its own left sub-sidebar, not a separate entry). */}
@@ -273,6 +301,26 @@ export default function App() {
               <Route path="/lms/admin/courses" element={<CourseListPage />} />
               <Route path="/lms/admin/curricula" element={<CurriculaPage />} />
               <Route path="/lms/admin/matrix" element={<TrainingMatrixPage />} />
+              <Route path="/lms/admin/bank" element={<TmBankPage />} />
+            </Route>
+            <Route path="/lms/classroom" element={<TrainingSectionRedirect name="classroom" />} />
+            <Route element={<TrainingSection name="classroom" />}>
+              <Route path="/lms/classroom/sessions" element={<TmSessionsPage />} />
+              <Route path="/lms/classroom/trainers" element={<TmTrainersPage />} />
+              <Route path="/lms/classroom/external" element={<TmExternalPage />} />
+            </Route>
+            <Route path="/lms/people" element={<TrainingSectionRedirect name="people" />} />
+            <Route element={<TrainingSection name="people" />}>
+              <Route path="/lms/people/team" element={<TmTeamPage />} />
+              <Route path="/lms/people/jobs" element={<TmJobsPage />} />
+              <Route path="/lms/people/inductions" element={<TmInductionsPage />} />
+            </Route>
+            <Route path="/lms/planning" element={<TrainingSectionRedirect name="planning" />} />
+            <Route element={<TrainingSection name="planning" />}>
+              <Route path="/lms/planning/requests" element={<TmNeedsPage />} />
+              <Route path="/lms/planning/plans" element={<TmPlansPage />} />
+              <Route path="/lms/planning/effectiveness" element={<TmEffectivenessPage />} />
+              <Route path="/lms/planning/rules" element={<TmRulesPage />} />
             </Route>
             {/* On-the-job training (task qualification): one LMS tab with its own row of sections. */}
             <Route path="/lms/ojt" element={<OjtIndexRedirect />} />
@@ -285,6 +333,18 @@ export default function App() {
             </Route>
           </Route>
           <Route path="/lms/ojt/qualifications/:id" element={<OjtQualificationPage />} />
+          <Route path="/lms/classroom/sessions/new" element={<TmSessionFormPage />} />
+          <Route path="/lms/classroom/sessions/:id" element={<TmSessionPage />} />
+          <Route path="/lms/classroom/sessions/:id/edit" element={<TmSessionFormPage />} />
+          <Route path="/lms/people/:id/file" element={<TmTrainingFilePage />} />
+          <Route path="/lms/people/jobs/new" element={<TmJobFormPage />} />
+          <Route path="/lms/people/jobs/:id" element={<TmJobPage />} />
+          <Route path="/lms/people/jobs/:id/edit" element={<TmJobFormPage />} />
+          <Route path="/lms/people/induction-templates/new" element={<TmTemplatePage />} />
+          <Route path="/lms/people/induction-templates/:id" element={<TmTemplatePage />} />
+          <Route path="/lms/people/inductions/:id" element={<TmInductionPage />} />
+          <Route path="/lms/planning/requests/new" element={<TmNeedFormPage />} />
+          <Route path="/lms/planning/plans/:id" element={<TmPlanPage />} />
           <Route path="/lms/learn/:id" element={<CoursePlayerPage />} />
           <Route path="/lms/learn/:id/exam" element={<ExamPlayerPage />} />
           <Route path="/lms/admin/courses/:id" element={<CourseBuilderPage />} />
@@ -354,6 +414,9 @@ export default function App() {
               <Route path="columns/:id" element={<ColumnDetailPage />} />
               <Route path="authorisations" element={<AuthorisationsPage />} />
             </Route>
+          </Route>
+          <Route element={<LimsRouteGuard permission="sample.create" />}>
+            <Route path="/lims/samples/new" element={<SampleRegisterPage />} />
           </Route>
           <Route element={<LimsRouteGuard permission="sample.read" />}>
             <Route path="/lims/samples/:id" element={<SampleDetailPage />} />

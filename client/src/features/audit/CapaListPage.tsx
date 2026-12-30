@@ -2,7 +2,7 @@ import { formatDate } from '@/lib/utils';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Input, Modal, Select, Tooltip, message } from 'antd';
-import { Plus, Search, SlidersHorizontal, Check, Eye, Trash2 } from 'lucide-react';
+import { ShieldCheck, Plus, Search, SlidersHorizontal, Check, Eye, Trash2 } from 'lucide-react';
 import { DataTable, type Column } from '@/components/ui';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 
@@ -22,6 +22,8 @@ import { useUserDirectory } from '@/features/admin/users/hooks';
 import { useDepartments } from '@/features/admin/departments/hooks';
 import { useHasPermission } from '@/stores/authStore';
 import { CapaStatusBadge } from './auditStatusBadge';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const STATUSES: (CapaStatus | 'ALL')[] = [
   'ALL',
@@ -40,16 +42,16 @@ export default function CapaListPage() {
   const canCreate = useHasPermission('capa.create');
   const canDelete = useHasPermission('capa.delete');
   const deleteMut = useDeleteCapa();
-  const [status, setStatus] = useState<CapaStatus | 'ALL'>('ALL');
+  const [status, setStatus] = usePageFilter<CapaStatus | 'ALL'>('audit.capa', 'status', 'ALL');
   /**
    * Four modules raise CAPAs into one register. This screen is the Audit
    * module's, so it defaults to CAPAs raised from audit non-conformances plus
    * ones raised by hand here — not risk-driven or OOS ones. "All sources" is
    * still one click away, so nothing becomes unreachable.
    */
-  const [source, setSource] = useState<'AUDIT_SCOPE' | 'ALL' | CapaSource>('AUDIT_SCOPE');
+  const [source, setSource] = usePageFilter<'AUDIT_SCOPE' | 'ALL' | CapaSource>('audit.capa', 'source', 'AUDIT_SCOPE');
   const sourceParam = source === 'ALL' ? undefined : source === 'AUDIT_SCOPE' ? 'AUDIT,MANUAL' : source;
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageFilter<string>('audit.capa', 'search', '');
   const [createOpen, setCreateOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -138,50 +140,45 @@ export default function CapaListPage() {
   return (
     <>
       {/* Single toolbar row: title + search + filter + create. */}
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-gray-900">CAPA</h2>
-          <p className="text-xs text-gray-500">
-            Corrective &amp; preventive actions raised from non-conformances
-          </p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Input
-            allowClear
-            prefix={<Search size={14} className="text-gray-400" />}
-            placeholder="Search CAPA # or title"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ width: 240 }}
-          />
-          <Select
-            value={source}
-            onChange={setSource}
-            style={{ width: 190 }}
-            options={[
-              { value: 'AUDIT_SCOPE', label: 'Audit CAPAs' },
-              { value: 'ALL', label: 'All sources' },
-              { value: 'RISK', label: 'From Risk' },
-              { value: 'OOS', label: 'From OOS' },
-              { value: 'FINDING', label: 'From Findings' },
-              { value: 'CALIBRATION', label: 'From Calibration' },
-            ]}
-          />
-          <Button icon={<SlidersHorizontal size={14} />} onClick={() => setFilterOpen(true)}>
-            Filter
-            {status !== 'ALL' && (
-              <span className="ml-1.5 inline-flex items-center rounded-full bg-gold-100 text-gold-700 text-[10px] font-semibold px-1.5 py-0.5 capitalize">
-                {activeStatusLabel.toLowerCase()}
-              </span>
-            )}
-          </Button>
-          {canCreate && (
-            <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
-              New CAPA
-            </Button>
+      <PageToolbar
+        icon={ShieldCheck} title="CAPA"
+        description="Corrective & preventive actions raised from non-conformances"
+      >
+        <Input
+          allowClear
+          prefix={<Search size={14} className="text-gray-400" />}
+          placeholder="Search CAPA # or title"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ width: 240 }}
+        />
+        <Select
+          value={source}
+          onChange={setSource}
+          style={{ width: 190 }}
+          options={[
+            { value: 'AUDIT_SCOPE', label: 'Audit CAPAs' },
+            { value: 'ALL', label: 'All sources' },
+            { value: 'RISK', label: 'From Risk' },
+            { value: 'OOS', label: 'From OOS' },
+            { value: 'FINDING', label: 'From Findings' },
+            { value: 'CALIBRATION', label: 'From Calibration' },
+          ]}
+        />
+        <Button icon={<SlidersHorizontal size={14} />} onClick={() => setFilterOpen(true)}>
+          Filter
+          {status !== 'ALL' && (
+            <span className="ml-1.5 inline-flex items-center rounded-full bg-gold-100 text-gold-700 text-[10px] font-semibold px-1.5 py-0.5 capitalize">
+              {activeStatusLabel.toLowerCase()}
+            </span>
           )}
-        </div>
-      </div>
+        </Button>
+        {canCreate && (
+          <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
+            New CAPA
+          </Button>
+        )}
+      </PageToolbar>
 
       {source === 'AUDIT_SCOPE' && (
         <p className="text-[11px] text-gray-500 -mt-1 mb-3">

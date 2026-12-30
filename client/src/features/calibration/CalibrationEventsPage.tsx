@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Empty, Input, Select, Table, Tag } from 'antd';
 import { ClipboardCheck, Search } from 'lucide-react';
@@ -14,14 +13,15 @@ import {
   type CalibrationEvent,
   type EventStatus,
 } from '@/lib/api/calibration';
+import { usePageFilter } from '@/store/usePageFilter';
 
 const OPEN_STATES = 'PLANNED,SCHEDULED,IN_PROGRESS,PENDING_REVIEW,PENDING_APPROVAL';
 
 export default function CalibrationEventsPage() {
   const nav = useNavigate();
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<string | undefined>(OPEN_STATES);
-  const [owner, setOwner] = useState<'all' | 'mine' | 'unassigned'>('all');
+  const [search, setSearch] = usePageFilter<string>('calibration.calibration-events', 'search', '');
+  const [status, setStatus] = usePageFilter<string | undefined>('calibration.calibration-events', 'status', OPEN_STATES);
+  const [owner, setOwner] = usePageFilter<'all' | 'mine' | 'unassigned'>('calibration.calibration-events', 'owner', 'all');
   const me = useAuthStore((st) => st.user?.id);
   const { data: users } = useAssignableUsers();
   const userName = (id: string | null) => (id ? users?.find((u) => u.id === id)?.name ?? '—' : null);

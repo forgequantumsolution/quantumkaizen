@@ -3,6 +3,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { allPages } from '@/lib/api/allPages';
 
 export interface SamplingPoint {
   id: string;
@@ -30,7 +31,7 @@ const keys = {
 export const useSamplingPoints = (params: { search?: string } = {}) =>
   useQuery<{ data: SamplingPoint[]; total: number }>({
     queryKey: keys.list(params),
-    queryFn: () => api.get('/lims-master/sampling-points', { params: { ...params, page_size: 200 } }).then((r) => r.data),
+    queryFn: () => allPages('/lims-master/sampling-points', params),
   });
 
 export const useCreateSamplingPoint = () => {

@@ -16,6 +16,9 @@ import {
 } from '@/lib/api/monitoring';
 import PointsTab from './PointsTab';
 import MediaFillsTab from './MediaFillsTab';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
+import { HeaderActions } from '@/components/layout/ModuleHeader';
 
 const { RangePicker } = DatePicker;
 const DAY_MS = 86_400_000;
@@ -38,14 +41,14 @@ export const limitText = (kind: PointKind, l: LimitSet | null | undefined, unit?
 export default function MonitoringPage() {
   const { data: catalog } = useMonitoringCatalog();
   const { data: summary } = useMonitoringSummary();
-  const [tab, setTab] = useState('em');
+  const [tab, setTab] = usePageFilter<string>('lims.monitoring.monitoring', 'tab', 'em');
 
   return (
     <PageContainer>
-      <div className="mb-4">
-        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Activity size={22} className="text-gray-500" />Monitoring</h1>
-        <p className="text-xs text-gray-500 mt-0.5">Environmental and water monitoring and media fills. Every result is compared with the built-in limit; an action-level result stays an open excursion until it is closed with a deviation.</p>
-      </div>
+      <PageToolbar
+        icon={Activity} title="Monitoring"
+        description="Environmental and water monitoring and media fills. Every result is compared with the built-in limit; an action-level result stays an open excursion until it is closed with a deviation."
+      />
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-4">
         <Stat label="Sampling points" value={summary ? summary.points.em + summary.points.water : '—'} sub={summary ? `${summary.points.em} rooms · ${summary.points.water} water` : undefined} />
@@ -99,9 +102,9 @@ function ResultsTab({ kind, catalog }: { kind: PointKind; catalog: MonitoringCat
   const canRecord = useHasPermission('monitoring.record');
   const canManage = useHasPermission('monitoring.manage');
   const isEm = kind === 'EM';
-  const [pointId, setPointId] = useState<string | undefined>();
-  const [status, setStatus] = useState<MonStatus | undefined>();
-  const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
+  const [pointId, setPointId] = usePageFilter<string | undefined>(`lims.monitoring.${kind}`, 'pointId', undefined);
+  const [status, setStatus] = usePageFilter<MonStatus | undefined>(`lims.monitoring.${kind}`, 'status', undefined);
+  const [range, setRange] = usePageFilter<[Dayjs | null, Dayjs | null] | null>(`lims.monitoring.${kind}`, 'range', null);
   const [trendParam, setTrendParam] = useState<string | undefined>();
   const [recordOpen, setRecordOpen] = useState(false);
   const [closing, setClosing] = useState<MonitoringResult | null>(null);
@@ -121,20 +124,18 @@ function ResultsTab({ kind, catalog }: { kind: PointKind; catalog: MonitoringCat
   const what = isEm ? 'Method' : 'Parameter';
   return (
     <div>
-      <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-        <div className="flex items-center gap-2 flex-wrap">
-          <Select
-            value={pointId} onChange={(v) => setPointId(v || undefined)} allowClear showSearch optionFilterProp="label" placeholder="All points" style={{ width: 260 }}
-            options={points.map((p) => ({ value: p.id, label: `${p.code} — ${p.location}` }))}
-          />
-          <Select
-            value={status} onChange={(v) => setStatus(v || undefined)} allowClear placeholder="All statuses" style={{ width: 160 }}
-            options={(Object.keys(MON_STATUS) as MonStatus[]).map((s) => ({ value: s, label: MON_STATUS[s].label }))}
-          />
-          <RangePicker value={range ?? undefined} onChange={(v) => setRange(v as [Dayjs | null, Dayjs | null] | null)} />
-        </div>
+      <HeaderActions>
+        <Select
+          value={pointId} onChange={(v) => setPointId(v || undefined)} allowClear showSearch optionFilterProp="label" placeholder="All points" style={{ width: 260 }}
+          options={points.map((p) => ({ value: p.id, label: `${p.code} — ${p.location}` }))}
+        />
+        <Select
+          value={status} onChange={(v) => setStatus(v || undefined)} allowClear placeholder="All statuses" style={{ width: 160 }}
+          options={(Object.keys(MON_STATUS) as MonStatus[]).map((s) => ({ value: s, label: MON_STATUS[s].label }))}
+        />
+        <RangePicker value={range ?? undefined} onChange={(v) => setRange(v as [Dayjs | null, Dayjs | null] | null)} />
         {canRecord && <Button type="primary" icon={<Plus size={14} />} onClick={() => setRecordOpen(true)}>Record result</Button>}
-      </div>
+      </HeaderActions>
 
       {point && param && (
         <TrendCard point={point} parameter={param} catalog={catalog} onParameter={setTrendParam} />

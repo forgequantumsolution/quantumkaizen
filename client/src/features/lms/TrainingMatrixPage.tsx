@@ -11,6 +11,8 @@ import {
 import { useRoleDirectory } from '@/features/admin/roles/hooks';
 import { useDepartments } from '@/features/admin/departments/hooks';
 import { useSites } from '@/lib/api/sites';
+import PageToolbar from '@/components/layout/PageToolbar';
+import { usePageFilter } from '@/store/usePageFilter';
 
 export default function TrainingMatrixPage() {
   const { message } = App.useApp();
@@ -28,7 +30,7 @@ export default function TrainingMatrixPage() {
   const { data: curricula } = useCurricula();
 
   const [open, setOpen] = useState(false);
-  const [targetFilter, setTargetFilter] = useState<MatrixTargetType>();
+  const [targetFilter, setTargetFilter] = usePageFilter<MatrixTargetType | undefined>('lms.training-matrix', 'targetFilter', undefined);
   const [targetType, setTargetType] = useState<MatrixTargetType>('ROLE');
   const [targetId, setTargetId] = useState<string>('');
   const [requiresType, setRequiresType] = useState<MatrixRequiresType>('COURSE');
@@ -128,28 +130,21 @@ export default function TrainingMatrixPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Grid3x3 size={22} className="text-gray-500" /> Qualification Matrix
-          </h1>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Select
-            allowClear
-            placeholder="All targets"
-            value={targetFilter}
-            onChange={setTargetFilter}
-            style={{ width: 170 }}
-            options={(['ROLE', 'DEPARTMENT', 'SITE', 'JOB_FUNCTION'] as MatrixTargetType[]).map((t) => ({
-              value: t,
-              label: t.replace('_', ' '),
-            }))}
-          />
-          {canWrite && <Button icon={<RefreshCw size={14} />} loading={sync.isPending} onClick={runSync}>Run sync</Button>}
-          {canWrite && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpen(true)}>Add rule</Button>}
-        </div>
-      </div>
+      <PageToolbar icon={Grid3x3} title="Qualification Matrix">
+        <Select
+          allowClear
+          placeholder="All targets"
+          value={targetFilter}
+          onChange={setTargetFilter}
+          style={{ width: 170 }}
+          options={(['ROLE', 'DEPARTMENT', 'SITE', 'JOB_FUNCTION'] as MatrixTargetType[]).map((t) => ({
+            value: t,
+            label: t.replace('_', ' '),
+          }))}
+        />
+        {canWrite && <Button icon={<RefreshCw size={14} />} loading={sync.isPending} onClick={runSync}>Run sync</Button>}
+        {canWrite && <Button type="primary" icon={<Plus size={14} />} onClick={() => setOpen(true)}>Add rule</Button>}
+      </PageToolbar>
 
       {isLoading ? null : (matrixRows.length === 0) ? (
         <Empty description={targetFilter ? 'No rules for this target type.' : 'No matrix rules yet.'} />

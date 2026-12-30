@@ -19,6 +19,7 @@ import { moduleActive } from '../../lib/modules/state';
 import { writeTrail } from '../audit/compliance.service';
 import { emitEvent } from '../integration/webhook.dispatch';
 import { assignCourse } from '../lms/lms-assign.service';
+import { retrainOnDocument } from '../lms/training-plan.service';
 import { dueEffectivities, isDcrImplemented, isFutureEffective, reviewDueFrom, VERSION_STATUS_WORDS } from './dms-control.rules';
 import { bestEffort, guarded, isNotSetUp, loadDoc, siteOf, statusOfVersion, userNames } from './dms-control.shared';
 import { flagCopiesForRetrieval } from './dms-copy.service';
@@ -306,6 +307,7 @@ export const afterEffective = async (i: { documentId: string; versionId: string;
   await bestEffort('flagging superseded copies', () => flagCopiesForRetrieval(i.documentId, `Version ${i.versionLabel} is now effective: copies of earlier versions are superseded`, i.versionId, i.userId), null);
   await bestEffort('distributing the effective version', () => distributeVersion(i.documentId, i.versionId, i.userId), null);
   await bestEffort('closing the change request', () => markRevisionEffective(i.versionId, new Date()), undefined);
+  await bestEffort('retraining on the new version', () => retrainOnDocument(i.documentId, i.versionLabel, i.userId), 0);
 };
 
 /** A retired document has no version in force: every copy out has to come back. */

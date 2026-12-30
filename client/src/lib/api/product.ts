@@ -3,6 +3,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { allPages } from '@/lib/api/allPages';
 
 export type MaterialType = 'RM' | 'PM' | 'IPC' | 'FP';
 
@@ -60,7 +61,7 @@ const keys = { all: ['lims-master', 'products'] as const, list: (p: object) => [
 export const useProducts = (params: { search?: string } = {}) =>
   useQuery<ListProductsResponse>({
     queryKey: keys.list(params),
-    queryFn: () => api.get('/lims-master/products', { params: { ...params, page_size: 200 } }).then((r) => r.data),
+    queryFn: () => allPages('/lims-master/products', params),
   });
 export const useCreateProduct = () => {
   const qc = useQueryClient();
